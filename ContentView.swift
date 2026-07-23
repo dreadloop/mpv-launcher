@@ -49,99 +49,56 @@ struct ContentView: View {
     @StateObject private var viewModel = LauncherViewModel()
 
     var body: some View {
-        VStack(spacing: 24) {
-            // Header Section
-            VStack(spacing: 8) {
-                ZStack {
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: [.purple.opacity(0.8), .indigo.opacity(0.9), .blue.opacity(0.8)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 64, height: 64)
-                        .shadow(color: .indigo.opacity(0.5), radius: 12, x: 0, y: 6)
-
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 28, weight: .bold))
-                        .foregroundColor(.white)
-                        .offset(x: 2)
-                }
-
-                Text("MPV Launcher")
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
-                    .foregroundColor(.primary)
-
-                Text("Select a media file or URL to launch in mpv")
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundColor(.secondary)
+        VStack(spacing: 14) {
+            // 1. Open File Button (Top)
+            Button(action: viewModel.openFilePicker) {
+                Label("Open File...", systemImage: "folder.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
             }
-            .padding(.top, 16)
+            .buttonStyle(.borderedProminent)
+            .tint(.indigo)
+            .controlSize(.large)
 
-            // Drag and Drop Zone
+            // 2. Open URL Button (Middle)
+            Button(action: {
+                viewModel.isShowingURLSheet = true
+                viewModel.checkClipboardForURL()
+            }) {
+                Label("Open URL...", systemImage: "link")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+
+            // 3. Drop Zone (Bottom)
             ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(
                         viewModel.isTargeted ? Color.indigo : Color.secondary.opacity(0.3),
-                        style: StrokeStyle(lineWidth: viewModel.isTargeted ? 2.5 : 1.5, dash: [8, 6])
+                        style: StrokeStyle(lineWidth: viewModel.isTargeted ? 2.5 : 1.5, dash: [6, 5])
                     )
                     .background(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(viewModel.isTargeted ? Color.indigo.opacity(0.12) : Color.primary.opacity(0.03))
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(viewModel.isTargeted ? Color.indigo.opacity(0.15) : Color.primary.opacity(0.03))
                     )
 
-                VStack(spacing: 12) {
-                    Image(systemName: viewModel.isTargeted ? "arrow.down.circle.fill" : "arrow.down.doc")
-                        .font(.system(size: 32, weight: .medium))
-                        .foregroundColor(viewModel.isTargeted ? .indigo : .secondary)
-
-                    VStack(spacing: 4) {
-                        Text(viewModel.isTargeted ? "Drop media file here" : "Drag and drop video or audio file here")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(viewModel.isTargeted ? .indigo : .primary)
-
-                        Text("Supports MP4, MKV, AVI, MOV, MP3, FLAC, and more")
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary)
-                    }
+                if viewModel.isTargeted {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.system(size: 28, weight: .semibold))
+                        .foregroundColor(.indigo)
                 }
-                .padding(24)
             }
-            .frame(height: 140)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onDrop(of: [.fileURL, .url], isTargeted: $viewModel.isTargeted) { providers in
                 viewModel.handleDrop(providers: providers)
             }
-
-            // Action Buttons
-            HStack(spacing: 16) {
-                Button(action: viewModel.openFilePicker) {
-                    Label("Open File...", systemImage: "folder.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.indigo)
-                .controlSize(.large)
-
-                Button(action: {
-                    viewModel.isShowingURLSheet = true
-                    viewModel.checkClipboardForURL()
-                }) {
-                    Label("Open URL...", systemImage: "link")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-            }
-            .padding(.bottom, 8)
         }
-        .padding(28)
-        .frame(width: 460, height: 380)
+        .padding(20)
+        .frame(width: 340, height: 250)
         .sheet(isPresented: $viewModel.isShowingURLSheet) {
             URLInputSheet(
                 urlText: $viewModel.inputURL,
@@ -172,20 +129,11 @@ struct URLInputSheet: View {
     var onCancel: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                Image(systemName: "link.circle.fill")
-                    .font(.system(size: 24))
-                    .foregroundColor(.indigo)
-                Text("Open URL in MPV")
-                    .font(.system(size: 18, weight: .bold))
-            }
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Open URL in MPV")
+                .font(.system(size: 16, weight: .bold))
 
-            Text("Enter a video or audio stream URL (YouTube, HLS, direct link):")
-                .font(.system(size: 12))
-                .foregroundColor(.secondary)
-
-            TextField("https://www.youtube.com/watch?v=...", text: $urlText)
+            TextField("https://...", text: $urlText)
                 .textFieldStyle(.roundedBorder)
                 .font(.system(size: 13, design: .monospaced))
                 .onSubmit {
@@ -193,7 +141,7 @@ struct URLInputSheet: View {
                 }
 
             HStack {
-                Button("Paste from Clipboard") {
+                Button("Paste Clipboard") {
                     if let string = NSPasteboard.general.string(forType: .string) {
                         urlText = string.trimmingCharacters(in: .whitespacesAndNewlines)
                     }
@@ -206,7 +154,7 @@ struct URLInputSheet: View {
                 Button("Cancel", action: onCancel)
                     .keyboardShortcut(.cancelAction)
 
-                Button("Launch MPV") {
+                Button("Launch") {
                     playIfValid()
                 }
                 .buttonStyle(.borderedProminent)
@@ -215,8 +163,8 @@ struct URLInputSheet: View {
                 .disabled(urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(24)
-        .frame(width: 440)
+        .padding(20)
+        .frame(width: 380)
     }
 
     private func playIfValid() {
