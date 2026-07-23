@@ -40,7 +40,7 @@ struct MPVProcessManager {
         return nil
     }
     
-    /// Spawns `mpv` with the given target (file path or URL) and optionally quits the launcher.
+    /// Spawns `mpv` with the given target (file path or URL) and exits the launcher cleanly.
     @discardableResult
     static func launch(target: String, quitAfterLaunch: Bool = true) -> Bool {
         guard let mpvPath = findMPVPath() else {
@@ -59,6 +59,14 @@ struct MPVProcessManager {
         process.executableURL = URL(fileURLWithPath: mpvPath)
         process.arguments = [target]
         
+        // 1. Set User Interactive Quality of Service to guarantee full CPU/GPU performance (prevents App Nap throttling)
+        process.qualityOfService = .userInteractive
+        
+        // 2. Decouple standard I/O pipes to prevent process group coupling with MPV Launcher
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        
         var env = ProcessInfo.processInfo.environment
         let path = env["PATH"] ?? ""
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(path)"
@@ -67,10 +75,8 @@ struct MPVProcessManager {
         do {
             try process.run()
             if quitAfterLaunch {
-                // Give process time to spawn, then exit cleanly
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                    NSApp.terminate(nil)
-                }
+                // Immediately terminate the process to instantly unregister MPV Launcher from Dock & LaunchServices
+                exit(0)
             }
             return true
         } catch {
