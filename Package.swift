@@ -1,0 +1,20 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "MPVLauncher",
+    platforms: [.macOS(.v12)],
+    targets: [
+        .executableTarget(
+            name: "MPVLauncher",
+            path: ".",
+            exclude: ["Info.plist", "build.sh"],
+            sources: [
+                "MPVProcessManager.swift",
+                "AppDelegate.swift",
+                "ContentView.swift",
+                "MPVLauncherApp.swift"
+            ]
+        )
+    ]
+)

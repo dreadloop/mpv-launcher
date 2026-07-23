@@ -1,0 +1,6 @@
+# Swift / macOS build artifacts
+.build/
+*.app/
+.DS_Store
+*.swp
+*.tmp
