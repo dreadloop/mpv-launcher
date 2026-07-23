@@ -18,9 +18,7 @@ final class LauncherViewModel: ObservableObject {
         
         if panel.runModal() == .OK, let url = panel.url {
             MPVProcessManager.launch(target: url.path)
-            DispatchQueue.main.async {
-                NSApp.terminate(nil)
-            }
+            exit(0)
         }
     }
     
@@ -39,7 +37,7 @@ final class LauncherViewModel: ObservableObject {
                 DispatchQueue.main.async {
                     let target = url.isFileURL ? url.path : url.absoluteString
                     MPVProcessManager.launch(target: target)
-                    NSApp.terminate(nil)
+                    exit(0)
                 }
             }
         }
@@ -150,9 +148,7 @@ struct ContentView: View {
                 onPlay: { urlString in
                     viewModel.isShowingURLSheet = false
                     MPVProcessManager.launch(target: urlString)
-                    DispatchQueue.main.async {
-                        NSApp.terminate(nil)
-                    }
+                    exit(0)
                 },
                 onCancel: {
                     viewModel.isShowingURLSheet = false
@@ -162,7 +158,7 @@ struct ContentView: View {
         .onAppear {
             if AppDelegate.isSilentLaunch {
                 NSApp.windows.forEach { $0.orderOut(nil) }
-                NSApp.terminate(nil)
+                exit(0)
             }
         }
     }

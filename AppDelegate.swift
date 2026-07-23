@@ -12,9 +12,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if let firstArg = args.first, !firstArg.isEmpty {
             AppDelegate.isSilentLaunch = true
             MPVProcessManager.launch(target: firstArg)
-            DispatchQueue.main.async {
-                NSApp.terminate(nil)
-            }
+            exit(0)
         }
     }
     
@@ -23,13 +21,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         for file in filenames {
             MPVProcessManager.launch(target: file)
         }
-        // Acknowledge openFiles AppleEvent back to LaunchServices
-        sender.reply(toOpenOrPrint: .success)
-        
-        // Defer termination to next runloop cycle so LaunchServices processes the reply cleanly
-        DispatchQueue.main.async {
-            NSApp.terminate(nil)
-        }
+        exit(0)
     }
     
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -38,16 +30,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let target = url.isFileURL ? url.path : url.absoluteString
             MPVProcessManager.launch(target: target)
         }
-        DispatchQueue.main.async {
-            NSApp.terminate(nil)
-        }
+        exit(0)
     }
     
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
         return !AppDelegate.isSilentLaunch
-    }
-    
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        return true
     }
 }
