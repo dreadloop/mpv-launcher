@@ -17,7 +17,10 @@ final class LauncherViewModel: ObservableObject {
         panel.prompt = "Open in MPV"
         
         if panel.runModal() == .OK, let url = panel.url {
-            MPVProcessManager.launch(target: url.path, quitAfterLaunch: true)
+            MPVProcessManager.launch(target: url.path)
+            DispatchQueue.main.async {
+                NSApp.terminate(nil)
+            }
         }
     }
     
@@ -35,7 +38,8 @@ final class LauncherViewModel: ObservableObject {
             if let url = url {
                 DispatchQueue.main.async {
                     let target = url.isFileURL ? url.path : url.absoluteString
-                    MPVProcessManager.launch(target: target, quitAfterLaunch: true)
+                    MPVProcessManager.launch(target: target)
+                    NSApp.terminate(nil)
                 }
             }
         }
@@ -145,7 +149,10 @@ struct ContentView: View {
                 urlText: $viewModel.inputURL,
                 onPlay: { urlString in
                     viewModel.isShowingURLSheet = false
-                    MPVProcessManager.launch(target: urlString, quitAfterLaunch: true)
+                    MPVProcessManager.launch(target: urlString)
+                    DispatchQueue.main.async {
+                        NSApp.terminate(nil)
+                    }
                 },
                 onCancel: {
                     viewModel.isShowingURLSheet = false

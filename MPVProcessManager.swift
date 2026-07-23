@@ -1,5 +1,9 @@
 import Foundation
 import AppKit
+import Darwin
+
+// C constant for posix_spawnattr_setflags to set child process group
+private let POSIX_SPAWN_SETPGRP_FLAG: Int16 = 0x0002
 
 struct MPVProcessManager {
     /// Discovers the location of the `mpv` binary on the system.
@@ -40,9 +44,9 @@ struct MPVProcessManager {
         return nil
     }
     
-    /// Spawns `mpv` with the given target (file path or URL) and exits the launcher cleanly.
+    /// Spawns `mpv` as a completely detached top-level process group via `posix_spawn`.
     @discardableResult
-    static func launch(target: String, quitAfterLaunch: Bool = true) -> Bool {
+    static func launch(target: String) -> Bool {
         guard let mpvPath = findMPVPath() else {
             DispatchQueue.main.async {
                 let alert = NSAlert()
@@ -55,40 +59,42 @@ struct MPVProcessManager {
             return false
         }
         
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: mpvPath)
-        process.arguments = [target]
+        // 1. Initialize posix_spawn attributes with POSIX_SPAWN_SETPGRP_FLAG (0x0002) to detach process group completely
+        var pid: pid_t = 0
+        var attr: posix_spawnattr_t? = nil
+        posix_spawnattr_init(&attr)
+        posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGRP_FLAG)
         
-        // 1. Set User Interactive Quality of Service to guarantee full CPU/GPU performance (prevents App Nap throttling)
-        process.qualityOfService = .userInteractive
+        // Prepare arguments: [mpvExecutablePath, target, nil]
+        let args = [mpvPath, target]
+        let cArgs = args.map { strdup($0) } + [nil]
         
-        // 2. Decouple standard I/O pipes to prevent process group coupling with MPV Launcher
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+        // Prepare environment with /opt/homebrew/bin in PATH
+        var envDict = ProcessInfo.processInfo.environment
+        let currentPath = envDict["PATH"] ?? ""
+        envDict["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(currentPath)"
+        let cEnv = envDict.map { strdup("\($0.key)=\($0.value)") } + [nil]
         
-        var env = ProcessInfo.processInfo.environment
-        let path = env["PATH"] ?? ""
-        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(path)"
-        process.environment = env
+        // 2. Spawn mpv process independently
+        let status = posix_spawn(&pid, mpvPath, nil, &attr, cArgs, cEnv)
         
-        do {
-            try process.run()
-            if quitAfterLaunch {
-                // Immediately terminate the process to instantly unregister MPV Launcher from Dock & LaunchServices
-                exit(0)
-            }
-            return true
-        } catch {
+        // Clean up C string allocations
+        for ptr in cArgs where ptr != nil { free(ptr) }
+        for ptr in cEnv where ptr != nil { free(ptr) }
+        posix_spawnattr_destroy(&attr)
+        
+        if status != 0 {
             DispatchQueue.main.async {
                 let alert = NSAlert()
                 alert.messageText = "Failed to Launch MPV"
-                alert.informativeText = error.localizedDescription
+                alert.informativeText = "posix_spawn failed with error code \(status)."
                 alert.alertStyle = .critical
                 alert.addButton(withTitle: "OK")
                 alert.runModal()
             }
             return false
         }
+        
+        return true
     }
 }
