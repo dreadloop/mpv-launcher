@@ -74,7 +74,7 @@ struct ContentView: View {
             .buttonStyle(.bordered)
             .controlSize(.large)
 
-            // 3. Drop Zone (Bottom)
+            // 3. Drop Zone with Icon (Bottom)
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(
@@ -86,11 +86,9 @@ struct ContentView: View {
                             .fill(viewModel.isTargeted ? Color.indigo.opacity(0.15) : Color.primary.opacity(0.03))
                     )
 
-                if viewModel.isTargeted {
-                    Image(systemName: "arrow.down.circle.fill")
-                        .font(.system(size: 28, weight: .semibold))
-                        .foregroundColor(.indigo)
-                }
+                Image(systemName: viewModel.isTargeted ? "arrow.down.circle.fill" : "arrow.down.doc")
+                    .font(.system(size: 32, weight: .medium))
+                    .foregroundColor(viewModel.isTargeted ? .indigo : .secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onDrop(of: [.fileURL, .url], isTargeted: $viewModel.isTargeted) { providers in
