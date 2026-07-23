@@ -18,14 +18,38 @@ struct MPVProcessManager {
         return "mpv"
     }
 
-    /// Invisibly launches `mpv [target]` in the background, exactly like typing `mpv "target" &` in terminal.
+    /// Resolves target string, extracting actual web URL if a .webloc file is dropped
+    static func resolveTarget(_ target: String) -> String {
+        let trimmed = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("file://"), let fileURL = URL(string: trimmed) {
+            return resolveTarget(fileURL.path)
+        }
+        if trimmed.hasSuffix(".webloc") {
+            let fileURL = URL(fileURLWithPath: trimmed)
+            if let plist = NSDictionary(contentsOf: fileURL),
+               let actualURL = plist["URL"] as? String {
+                return actualURL
+            }
+        }
+        return trimmed
+    }
+
+    /// Invisibly launches `mpv [target]` in the background with full PATH for yt-dlp support.
     static func launch(target: String) {
+        let resolved = resolveTarget(target)
         let mpvPath = findMPVPath()
-        let escapedTarget = target.replacingOccurrences(of: "'", with: "'\\''")
-        let command = "'\(mpvPath)' '\(escapedTarget)' >/dev/null 2>&1 &"
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        
+        var env = ProcessInfo.processInfo.environment
+        let currentPath = env["PATH"] ?? ""
+        env["PATH"] = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:\(currentPath)"
+        process.environment = env
+
+        let escapedTarget = resolved.replacingOccurrences(of: "'", with: "'\\''")
+        let command = "export PATH=\"/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$PATH\"; '\(mpvPath)' '\(escapedTarget)' >/dev/null 2>&1 &"
+
         process.arguments = ["-c", command]
         try? process.run()
     }

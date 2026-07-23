@@ -22,20 +22,14 @@ final class LauncherViewModel: ObservableObject {
         }
     }
     
-    func checkClipboardForURL() {
-        if let clipboardString = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
-           clipboardString.hasPrefix("http://") || clipboardString.hasPrefix("https://") || clipboardString.hasPrefix("rtmp://") || clipboardString.hasPrefix("ytdl://") {
-            inputURL = clipboardString
-        }
-    }
-    
     func handleDrop(providers: [NSItemProvider]) -> Bool {
         guard let provider = providers.first else { return false }
         
         _ = provider.loadObject(ofClass: URL.self) { url, _ in
             if let url = url {
                 DispatchQueue.main.async {
-                    let target = url.isFileURL ? url.path : url.absoluteString
+                    let rawTarget = url.isFileURL ? url.path : url.absoluteString
+                    let target = MPVProcessManager.resolveTarget(rawTarget)
                     MPVProcessManager.launch(target: target)
                     exit(0)
                 }
@@ -63,8 +57,8 @@ struct ContentView: View {
 
             // 2. Open URL Button (Middle)
             Button(action: {
+                viewModel.inputURL = "" // Reset URL field on open
                 viewModel.isShowingURLSheet = true
-                viewModel.checkClipboardForURL()
             }) {
                 Label("Open URL...", systemImage: "link")
                     .font(.system(size: 14, weight: .semibold))
@@ -139,12 +133,14 @@ struct URLInputSheet: View {
                 }
 
             HStack {
-                Button("Paste Clipboard") {
+                Button(action: {
                     if let string = NSPasteboard.general.string(forType: .string) {
                         urlText = string.trimmingCharacters(in: .whitespacesAndNewlines)
                     }
+                }) {
+                    Label("Paste from clipboard", systemImage: "doc.on.clipboard")
                 }
-                .buttonStyle(.link)
+                .buttonStyle(.borderless)
                 .font(.system(size: 12))
 
                 Spacer()
@@ -162,7 +158,7 @@ struct URLInputSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 380)
+        .frame(width: 400)
     }
 
     private func playIfValid() {

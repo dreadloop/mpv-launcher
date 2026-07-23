@@ -42,4 +42,8 @@ swiftc -O -parse-as-library \
   MPVLauncherApp.swift \
   -o "${BUNDLE_DIR}/Contents/MacOS/${APP_NAME}"
 
+# Touch bundle and notify LaunchServices to force Finder icon cache refresh
+touch "${BUNDLE_DIR}"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "${BUNDLE_DIR}" > /dev/null 2>&1 || true
+
 echo "✅ Successfully built ${BUNDLE_DIR}"
