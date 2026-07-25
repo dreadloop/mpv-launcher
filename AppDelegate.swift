@@ -73,7 +73,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         let contentRect = NSRect(
             origin: .zero,
-            size: NSSize(width: 340, height: 310)
+            size: NSSize(width: 340, height: 338)
         )
         var windowFrame = window.frameRect(forContentRect: contentRect)
         if let screenFrame = NSScreen.main?.visibleFrame {

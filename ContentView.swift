@@ -8,6 +8,7 @@ final class LauncherViewModel: ObservableObject {
     @Published var inputURL: String = ""
     @Published var isTargeted: Bool = false
     @Published var canReopenLastLaunch: Bool = MPVProcessManager.canReopenLastLaunch
+    @Published var isShowingConfigCreationAlert: Bool = false
     
     func openFilePicker() {
         let panel = NSOpenPanel()
@@ -43,6 +44,37 @@ final class LauncherViewModel: ObservableObject {
         if MPVProcessManager.reopenLastLaunch() {
             exit(0)
         }
+    }
+
+    func openMPVConfigDirectory() {
+        var isDirectory: ObjCBool = false
+        let exists = FileManager.default.fileExists(
+            atPath: mpvConfigDirectory.path,
+            isDirectory: &isDirectory
+        )
+
+        guard exists, isDirectory.boolValue else {
+            isShowingConfigCreationAlert = true
+            return
+        }
+
+        NSWorkspace.shared.open(mpvConfigDirectory)
+    }
+
+    func createMPVConfigDirectory() {
+        guard (try? FileManager.default.createDirectory(
+            at: mpvConfigDirectory,
+            withIntermediateDirectories: true
+        )) != nil else {
+            return
+        }
+
+        NSWorkspace.shared.open(mpvConfigDirectory)
+    }
+
+    private var mpvConfigDirectory: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".config/mpv", isDirectory: true)
     }
 }
 
@@ -110,9 +142,17 @@ struct ContentView: View {
             .onDrop(of: [.fileURL, .url], isTargeted: $viewModel.isTargeted) { providers in
                 viewModel.handleDrop(providers: providers)
             }
+
+            Button(action: viewModel.openMPVConfigDirectory) {
+                Label("Open MPV Config Folder", systemImage: "folder.badge.gearshape")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("Open ~/.config/mpv in Finder")
         }
         .padding(20)
-        .frame(width: 340, height: 310)
+        .frame(width: 340, height: 338)
         .sheet(isPresented: $viewModel.isShowingURLSheet) {
             URLInputSheet(
                 urlText: $viewModel.inputURL,
@@ -125,6 +165,15 @@ struct ContentView: View {
                     viewModel.isShowingURLSheet = false
                 }
             )
+        }
+        .alert(
+            "MPV Config Folder Not Found",
+            isPresented: $viewModel.isShowingConfigCreationAlert
+        ) {
+            Button("Cancel", role: .cancel) {}
+            Button("Create Folder", action: viewModel.createMPVConfigDirectory)
+        } message: {
+            Text("Would you like to create ~/.config/mpv and open it in Finder?")
         }
         .onAppear {
             if AppDelegate.isSilentLaunch {
