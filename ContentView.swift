@@ -7,6 +7,7 @@ final class LauncherViewModel: ObservableObject {
     @Published var isShowingURLSheet: Bool = false
     @Published var inputURL: String = ""
     @Published var isTargeted: Bool = false
+    @Published var canReopenLastLaunch: Bool = MPVProcessManager.canReopenLastLaunch
     
     func openFilePicker() {
         let panel = NSOpenPanel()
@@ -37,6 +38,12 @@ final class LauncherViewModel: ObservableObject {
         }
         return true
     }
+
+    func reopenLastLaunch() {
+        if MPVProcessManager.reopenLastLaunch() {
+            exit(0)
+        }
+    }
 }
 
 struct ContentView: View {
@@ -54,6 +61,7 @@ struct ContentView: View {
             .buttonStyle(.borderedProminent)
             .tint(.indigo)
             .controlSize(.large)
+            .keyboardShortcut("o", modifiers: .command)
 
             // 2. Open URL Button (Middle)
             Button(action: {
@@ -67,8 +75,22 @@ struct ContentView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.large)
+            .keyboardShortcut("o", modifiers: [.command, .shift])
 
-            // 3. Drop Zone with Icon (Bottom)
+            // 3. Reopen Last Button
+            Button(action: viewModel.reopenLastLaunch) {
+                Label("Reopen Last", systemImage: "arrow.counterclockwise")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(!viewModel.canReopenLastLaunch)
+            .help("Open MPV with the same target as the last launch")
+
+            // 4. Drop Zone with Icon (Bottom)
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(
@@ -90,7 +112,7 @@ struct ContentView: View {
             }
         }
         .padding(20)
-        .frame(width: 340, height: 250)
+        .frame(width: 340, height: 310)
         .sheet(isPresented: $viewModel.isShowingURLSheet) {
             URLInputSheet(
                 urlText: $viewModel.inputURL,

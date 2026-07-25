@@ -1,8 +1,10 @@
 import Foundation
 import AppKit
+import SwiftUI
 
 class AppDelegate: NSObject, NSApplicationDelegate {
     static var isSilentLaunch = false
+    private var launcherWindow: NSWindow?
     
     func applicationWillFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments.dropFirst().filter {
@@ -14,6 +16,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             MPVProcessManager.launch(target: firstArg)
             exit(0)
         }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !AppDelegate.isSilentLaunch else { return }
+        showLauncherWindow()
     }
     
     func application(_ sender: NSApplication, openFiles filenames: [String]) {
@@ -33,7 +40,52 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         exit(0)
     }
     
-    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
-        return !AppDelegate.isSilentLaunch
+    func applicationShouldHandleReopen(
+        _ sender: NSApplication,
+        hasVisibleWindows flag: Bool
+    ) -> Bool {
+        if !flag {
+            showLauncherWindow()
+        }
+        return true
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(
+        _ sender: NSApplication
+    ) -> Bool {
+        true
+    }
+
+    private func showLauncherWindow() {
+        if let launcherWindow {
+            launcherWindow.center()
+            launcherWindow.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let contentController = NSHostingController(rootView: ContentView())
+        let window = NSWindow(contentViewController: contentController)
+        window.title = "MPV Launcher"
+        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+
+        let contentRect = NSRect(
+            origin: .zero,
+            size: NSSize(width: 340, height: 310)
+        )
+        var windowFrame = window.frameRect(forContentRect: contentRect)
+        if let screenFrame = NSScreen.main?.visibleFrame {
+            windowFrame.origin = NSPoint(
+                x: screenFrame.midX - windowFrame.width / 2,
+                y: screenFrame.midY - windowFrame.height / 2
+            )
+        }
+        window.setFrame(windowFrame, display: false)
+
+        launcherWindow = window
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 }

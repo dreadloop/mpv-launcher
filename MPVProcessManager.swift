@@ -2,6 +2,16 @@ import Foundation
 import AppKit
 
 struct MPVProcessManager {
+    private static let lastTargetKey = "lastMPVLaunchTarget"
+
+    /// Whether MPV Launcher has a previous target that can be reopened.
+    static var canReopenLastLaunch: Bool {
+        guard let target = UserDefaults.standard.string(forKey: lastTargetKey) else {
+            return false
+        }
+        return !target.isEmpty
+    }
+
     /// Discovers the location of the `mpv` binary.
     static func findMPVPath() -> String {
         let candidates = [
@@ -35,8 +45,14 @@ struct MPVProcessManager {
     }
 
     /// Invisibly launches `mpv [target]` in the background with full PATH for yt-dlp support.
-    static func launch(target: String) {
+    static func launch(target: String, remember: Bool = true) {
         let resolved = resolveTarget(target)
+        guard !resolved.isEmpty else { return }
+
+        if remember {
+            UserDefaults.standard.set(resolved, forKey: lastTargetKey)
+        }
+
         let mpvPath = findMPVPath()
 
         let process = Process()
@@ -52,5 +68,17 @@ struct MPVProcessManager {
 
         process.arguments = ["-c", command]
         try? process.run()
+    }
+
+    /// Repeats the most recent MPV launch exactly as it was resolved at the time.
+    @discardableResult
+    static func reopenLastLaunch() -> Bool {
+        guard let target = UserDefaults.standard.string(forKey: lastTargetKey),
+              !target.isEmpty else {
+            return false
+        }
+
+        launch(target: target, remember: false)
+        return true
     }
 }

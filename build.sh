@@ -25,7 +25,14 @@ if [ -f "icon.jpg" ]; then
     sips -z 512 512 icon.png --out AppIcon.iconset/icon_256x256@2x.png > /dev/null 2>&1
     sips -z 512 512 icon.png --out AppIcon.iconset/icon_512x512.png > /dev/null 2>&1
     sips -z 1024 1024 icon.png --out AppIcon.iconset/icon_512x512@2x.png > /dev/null 2>&1
-    iconutil -c icns AppIcon.iconset -o "${BUNDLE_DIR}/Contents/Resources/AppIcon.icns"
+    if ! iconutil -c icns AppIcon.iconset -o "${BUNDLE_DIR}/Contents/Resources/AppIcon.icns"; then
+        if [ -f "${BUNDLE_DIR}/Contents/Resources/AppIcon.icns" ]; then
+            echo "⚠️  iconutil rejected the icon set; keeping the existing AppIcon.icns."
+        else
+            echo "❌ iconutil rejected the icon set and no existing AppIcon.icns is available."
+            exit 1
+        fi
+    fi
     rm -rf AppIcon.iconset icon.png
 fi
 
