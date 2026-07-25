@@ -2,44 +2,39 @@ import Foundation
 import AppKit
 import SwiftUI
 
-class AppDelegate: NSObject, NSApplicationDelegate {
-    static var isSilentLaunch = false
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let viewModel = LauncherViewModel()
     private var launcherWindow: NSWindow?
-    
+    private var pendingLaunchTarget: String?
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments.dropFirst().filter {
             !$0.hasPrefix("-psn") && !$0.hasPrefix("-NS") && !$0.hasPrefix("-apple")
         }
-        
-        if let firstArg = args.first, !firstArg.isEmpty {
-            AppDelegate.isSilentLaunch = true
-            MPVProcessManager.launch(target: firstArg)
-            exit(0)
-        }
+        pendingLaunchTarget = args.first
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        guard !AppDelegate.isSilentLaunch else { return }
         showLauncherWindow()
+        if let pendingLaunchTarget {
+            self.pendingLaunchTarget = nil
+            viewModel.launch(pendingLaunchTarget)
+        }
     }
-    
+
     func application(_ sender: NSApplication, openFiles filenames: [String]) {
-        AppDelegate.isSilentLaunch = true
-        for file in filenames {
-            MPVProcessManager.launch(target: file)
-        }
-        exit(0)
+        guard let filename = filenames.first else { return }
+        showLauncherWindow()
+        viewModel.launch(filename)
     }
-    
+
     func application(_ application: NSApplication, open urls: [URL]) {
-        AppDelegate.isSilentLaunch = true
-        for url in urls {
-            let target = url.isFileURL ? url.path : url.absoluteString
-            MPVProcessManager.launch(target: target)
-        }
-        exit(0)
+        guard let url = urls.first else { return }
+        showLauncherWindow()
+        let target = url.isFileURL ? url.path : url.absoluteString
+        viewModel.launch(target)
     }
-    
+
     func applicationShouldHandleReopen(
         _ sender: NSApplication,
         hasVisibleWindows flag: Bool
@@ -64,7 +59,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        let contentController = NSHostingController(rootView: ContentView())
+        let contentController = NSHostingController(rootView: ContentView(viewModel: viewModel))
         let window = NSWindow(contentViewController: contentController)
         window.title = "MPV Launcher"
         window.styleMask = [.titled, .closable, .miniaturizable]

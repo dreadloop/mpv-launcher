@@ -4,12 +4,61 @@ import Combine
 import UniformTypeIdentifiers
 
 final class LauncherViewModel: ObservableObject {
-    @Published var isShowingURLSheet: Bool = false
-    @Published var inputURL: String = ""
-    @Published var isTargeted: Bool = false
-    @Published var canReopenLastLaunch: Bool = MPVProcessManager.canReopenLastLaunch
-    @Published var isShowingConfigCreationAlert: Bool = false
-    
+    enum LaunchState {
+        case idle
+        case loading(target: String)
+        case failure(target: String, error: MPVLaunchFailure)
+    }
+
+    @Published var isShowingURLSheet = false
+    @Published var inputURL = ""
+    @Published var isTargeted = false
+    @Published var canReopenLastLaunch = MPVProcessManager.canReopenLastLaunch
+    @Published var isShowingConfigCreationAlert = false
+    @Published private(set) var launchState: LaunchState = .idle
+
+    private var launchSession: MPVLaunchSession?
+
+    func launch(_ target: String, remember: Bool = true) {
+        launchSession?.cancel()
+        launchSession = nil
+
+        let displayTarget = MPVProcessManager.resolveTarget(target)
+        isShowingURLSheet = false
+        launchState = .loading(target: displayTarget)
+
+        launchSession = MPVProcessManager.launch(
+            target: target,
+            remember: remember,
+            onReady: { [weak self] in
+                self?.launchSession = nil
+                NSApp.terminate(nil)
+            },
+            onFailure: { [weak self] failure in
+                guard let self else { return }
+                self.launchSession = nil
+                self.launchState = .failure(target: displayTarget, error: failure)
+                self.canReopenLastLaunch = MPVProcessManager.canReopenLastLaunch
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        )
+    }
+
+    func cancelLaunch() {
+        launchSession?.cancel()
+        launchSession = nil
+        launchState = .idle
+    }
+
+    func retryLaunch() {
+        guard case .failure(let target, _) = launchState else { return }
+        launch(target)
+    }
+
+    func dismissFailure() {
+        launchState = .idle
+    }
+
     func openFilePicker() {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
@@ -17,23 +66,30 @@ final class LauncherViewModel: ObservableObject {
         panel.canChooseFiles = true
         panel.title = "Select Media File for MPV"
         panel.prompt = "Open in MPV"
-        
+
         if panel.runModal() == .OK, let url = panel.url {
-            MPVProcessManager.launch(target: url.path)
-            exit(0)
+            launch(url.path)
         }
     }
-    
+
     func handleDrop(providers: [NSItemProvider]) -> Bool {
         guard let provider = providers.first else { return false }
-        
-        _ = provider.loadObject(ofClass: URL.self) { url, _ in
-            if let url = url {
-                DispatchQueue.main.async {
-                    let rawTarget = url.isFileURL ? url.path : url.absoluteString
-                    let target = MPVProcessManager.resolveTarget(rawTarget)
-                    MPVProcessManager.launch(target: target)
-                    exit(0)
+
+        _ = provider.loadObject(ofClass: URL.self) { [weak self] url, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let url {
+                    let target = url.isFileURL ? url.path : url.absoluteString
+                    self.launch(target)
+                } else {
+                    self.launchState = .failure(
+                        target: "Dropped item",
+                        error: MPVLaunchFailure(
+                            title: "Couldn’t Read Dropped Item",
+                            message: "MPV Launcher couldn’t obtain a file or URL from that item.",
+                            details: error?.localizedDescription
+                        )
+                    )
                 }
             }
         }
@@ -41,9 +97,11 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func reopenLastLaunch() {
-        if MPVProcessManager.reopenLastLaunch() {
-            exit(0)
+        guard let target = MPVProcessManager.lastLaunchTarget else {
+            canReopenLastLaunch = false
+            return
         }
+        launch(target, remember: false)
     }
 
     func openMPVConfigDirectory() {
@@ -79,11 +137,37 @@ final class LauncherViewModel: ObservableObject {
 }
 
 struct ContentView: View {
-    @StateObject private var viewModel = LauncherViewModel()
+    @ObservedObject var viewModel: LauncherViewModel
 
     var body: some View {
+        Group {
+            switch viewModel.launchState {
+            case .idle:
+                launcherContent
+            case .loading(let target):
+                LoadingView(target: target, onCancel: viewModel.cancelLaunch)
+            case .failure(_, let error):
+                LaunchFailureView(
+                    error: error,
+                    onRetry: viewModel.retryLaunch,
+                    onBack: viewModel.dismissFailure
+                )
+            }
+        }
+        .frame(width: 340, height: 338)
+        .alert(
+            "MPV Config Folder Not Found",
+            isPresented: $viewModel.isShowingConfigCreationAlert
+        ) {
+            Button("Cancel", role: .cancel) {}
+            Button("Create Folder", action: viewModel.createMPVConfigDirectory)
+        } message: {
+            Text("Would you like to create ~/.config/mpv and open it in Finder?")
+        }
+    }
+
+    private var launcherContent: some View {
         VStack(spacing: 14) {
-            // 1. Open File Button (Top)
             Button(action: viewModel.openFilePicker) {
                 Label("Open File...", systemImage: "folder.fill")
                     .font(.system(size: 14, weight: .semibold))
@@ -95,9 +179,8 @@ struct ContentView: View {
             .controlSize(.large)
             .keyboardShortcut("o", modifiers: .command)
 
-            // 2. Open URL Button (Middle)
             Button(action: {
-                viewModel.inputURL = "" // Reset URL field on open
+                viewModel.inputURL = ""
                 viewModel.isShowingURLSheet = true
             }) {
                 Label("Open URL...", systemImage: "link")
@@ -109,7 +192,6 @@ struct ContentView: View {
             .controlSize(.large)
             .keyboardShortcut("o", modifiers: [.command, .shift])
 
-            // 3. Reopen Last Button
             Button(action: viewModel.reopenLastLaunch) {
                 Label("Reopen Last", systemImage: "arrow.counterclockwise")
                     .font(.system(size: 14, weight: .semibold))
@@ -120,18 +202,24 @@ struct ContentView: View {
             .controlSize(.large)
             .keyboardShortcut("r", modifiers: .command)
             .disabled(!viewModel.canReopenLastLaunch)
-            .help("Open MPV with the same target as the last launch")
+            .help("Open MPV with the same target as the last successful launch")
 
-            // 4. Drop Zone with Icon (Bottom)
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(
                         viewModel.isTargeted ? Color.indigo : Color.secondary.opacity(0.3),
-                        style: StrokeStyle(lineWidth: viewModel.isTargeted ? 2.5 : 1.5, dash: [6, 5])
+                        style: StrokeStyle(
+                            lineWidth: viewModel.isTargeted ? 2.5 : 1.5,
+                            dash: [6, 5]
+                        )
                     )
                     .background(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(viewModel.isTargeted ? Color.indigo.opacity(0.15) : Color.primary.opacity(0.03))
+                            .fill(
+                                viewModel.isTargeted
+                                    ? Color.indigo.opacity(0.15)
+                                    : Color.primary.opacity(0.03)
+                            )
                     )
 
                 Image(systemName: viewModel.isTargeted ? "arrow.down.circle.fill" : "arrow.down.doc")
@@ -152,39 +240,99 @@ struct ContentView: View {
             .help("Open ~/.config/mpv in Finder")
         }
         .padding(20)
-        .frame(width: 340, height: 338)
         .sheet(isPresented: $viewModel.isShowingURLSheet) {
             URLInputSheet(
                 urlText: $viewModel.inputURL,
-                onPlay: { urlString in
-                    viewModel.isShowingURLSheet = false
-                    MPVProcessManager.launch(target: urlString)
-                    exit(0)
+                onPlay: { target in
+                    viewModel.launch(target)
                 },
                 onCancel: {
                     viewModel.isShowingURLSheet = false
                 }
             )
         }
-        .alert(
-            "MPV Config Folder Not Found",
-            isPresented: $viewModel.isShowingConfigCreationAlert
-        ) {
-            Button("Cancel", role: .cancel) {}
-            Button("Create Folder", action: viewModel.createMPVConfigDirectory)
-        } message: {
-            Text("Would you like to create ~/.config/mpv and open it in Finder?")
-        }
-        .onAppear {
-            if AppDelegate.isSilentLaunch {
-                NSApp.windows.forEach { $0.orderOut(nil) }
-                exit(0)
-            }
-        }
     }
 }
 
-// MARK: - Modal URL Input Sheet
+private struct LoadingView: View {
+    let target: String
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: 18) {
+            ProgressView()
+                .controlSize(.large)
+
+            Text("Opening in MPV…")
+                .font(.system(size: 18, weight: .semibold))
+
+            Text("The launcher will close after MPV has accepted the target and opened its window.")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text(target)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .lineLimit(3)
+                .truncationMode(.middle)
+                .multilineTextAlignment(.center)
+                .textSelection(.enabled)
+
+            Button("Cancel", action: onCancel)
+                .keyboardShortcut(.cancelAction)
+        }
+        .padding(28)
+    }
+}
+
+private struct LaunchFailureView: View {
+    let error: MPVLaunchFailure
+    let onRetry: () -> Void
+    let onBack: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 34))
+                .foregroundStyle(.orange)
+
+            Text(error.title)
+                .font(.system(size: 17, weight: .semibold))
+                .multilineTextAlignment(.center)
+
+            Text(error.message)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let details = error.details, !details.isEmpty {
+                ScrollView {
+                    Text(details)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(8)
+                .background(Color.primary.opacity(0.05))
+                .clipShape(RoundedRectangle(cornerRadius: 7))
+                .frame(maxHeight: 100)
+            }
+
+            HStack {
+                Button("Back", action: onBack)
+                    .keyboardShortcut(.cancelAction)
+                Button("Try Again", action: onRetry)
+                    .buttonStyle(.borderedProminent)
+                    .tint(.indigo)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(22)
+    }
+}
 
 struct URLInputSheet: View {
     @Binding var urlText: String
