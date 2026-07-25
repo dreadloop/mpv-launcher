@@ -72,6 +72,26 @@ final class LauncherViewModel: ObservableObject {
         }
     }
 
+    func launchURLFromClipboard() {
+        let target = NSPasteboard.general
+            .string(forType: .string)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard let target, !target.isEmpty else {
+            launchState = .failure(
+                target: "Clipboard",
+                error: MPVLaunchFailure(
+                    title: "No URL on Clipboard",
+                    message: "Copy a URL, then try the clipboard button again.",
+                    details: nil
+                )
+            )
+            return
+        }
+
+        launch(target)
+    }
+
     func handleDrop(providers: [NSItemProvider]) -> Bool {
         guard let provider = providers.first else { return false }
 
@@ -179,18 +199,36 @@ struct ContentView: View {
             .controlSize(.large)
             .keyboardShortcut("o", modifiers: .command)
 
-            Button(action: {
-                viewModel.inputURL = ""
-                viewModel.isShowingURLSheet = true
-            }) {
-                Label("Open URL...", systemImage: "link")
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
+            HStack(spacing: 10) {
+                Button(action: {
+                    viewModel.inputURL = ""
+                    viewModel.isShowingURLSheet = true
+                }) {
+                    Label("Open URL...", systemImage: "link")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+
+                Button(action: viewModel.launchURLFromClipboard) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "doc.on.clipboard")
+                        Image(systemName: "bolt.fill")
+                        Text("URL")
+                    }
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .keyboardShortcut("u", modifiers: .command)
+                .accessibilityLabel("Open Clipboard URL")
+                .help("Immediately open the URL currently on the clipboard")
             }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .keyboardShortcut("o", modifiers: [.command, .shift])
 
             Button(action: viewModel.reopenLastLaunch) {
                 Label("Reopen Last", systemImage: "arrow.counterclockwise")
