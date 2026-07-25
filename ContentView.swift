@@ -277,7 +277,8 @@ struct ContentView: View {
             .buttonStyle(.plain)
             .help("Open ~/.config/mpv in Finder")
         }
-        .padding(20)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 20)
         .sheet(isPresented: $viewModel.isShowingURLSheet) {
             URLInputSheet(
                 urlText: $viewModel.inputURL,
