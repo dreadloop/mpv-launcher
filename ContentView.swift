@@ -20,8 +20,7 @@ final class LauncherViewModel: ObservableObject {
     private var launchSession: MPVLaunchSession?
 
     func launch(_ target: String, remember: Bool = true) {
-        launchSession?.cancel()
-        launchSession = nil
+        cancelActiveLaunch()
 
         let displayTarget = MPVProcessManager.resolveTarget(target)
         isShowingURLSheet = false
@@ -45,9 +44,12 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func cancelLaunch() {
-        launchSession?.cancel()
-        launchSession = nil
+        cancelActiveLaunch()
         launchState = .idle
+    }
+
+    func prepareForApplicationTermination() {
+        cancelActiveLaunch()
     }
 
     func retryLaunch() {
@@ -153,6 +155,12 @@ final class LauncherViewModel: ObservableObject {
     private var mpvConfigDirectory: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".config/mpv", isDirectory: true)
+    }
+
+    private func cancelActiveLaunch() {
+        let session = launchSession
+        launchSession = nil
+        session?.cancel()
     }
 }
 

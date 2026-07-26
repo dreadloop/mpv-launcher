@@ -22,6 +22,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        viewModel.prepareForApplicationTermination()
+    }
+
     func application(_ sender: NSApplication, openFiles filenames: [String]) {
         guard let filename = filenames.first else { return }
         showLauncherWindow()
