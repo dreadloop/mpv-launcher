@@ -55,7 +55,6 @@ final class MPVLaunchSession {
 
     private var phase = Phase.initialized
     private var didLoadFile = false
-    private var didSeeWindow = false
     private var didConnectToIPC = false
     private var ipcFailureReason: String?
     private var activeIPCDescriptor: Int32?
@@ -63,10 +62,6 @@ final class MPVLaunchSession {
     private var windowTask: Task<Void, Never>?
     private var readinessFallbackTask: Task<Void, Never>?
     private var ipcStartupTimeoutTask: Task<Void, Never>?
-
-    var processIdentifier: Int32 {
-        process.processIdentifier
-    }
 
     init(
         executableURL: URL,
@@ -165,8 +160,9 @@ final class MPVLaunchSession {
     func start() throws {
         process.terminationHandler = { [weak self] process in
             let status = process.terminationStatus
+            let reason = process.terminationReason
             Task { @MainActor [weak self] in
-                self?.processDidTerminate(status: status)
+                self?.processDidTerminate(status: status, reason: reason)
             }
         }
 
@@ -198,7 +194,7 @@ final class MPVLaunchSession {
             while !Task.isCancelled {
                 guard let self, self.phase == .observing else { return }
                 if self.hasVisibleWindow(processIdentifier: self.process.processIdentifier) {
-                    self.recordWindowSeen()
+                    self.finishSuccessfully()
                     return
                 }
                 do {
@@ -514,10 +510,6 @@ final class MPVLaunchSession {
     private func recordFileLoaded() {
         guard phase == .observing else { return }
         didLoadFile = true
-        if didSeeWindow {
-            finishSuccessfully()
-            return
-        }
 
         // Window enumeration inspects the system-wide on-screen window list.
         // Delay it until MPV confirms the file loaded so slow targets do not
@@ -538,14 +530,6 @@ final class MPVLaunchSession {
         }
     }
 
-    private func recordWindowSeen() {
-        guard phase == .observing else { return }
-        didSeeWindow = true
-        if didLoadFile {
-            finishSuccessfully()
-        }
-    }
-
     private func finishSuccessfully() {
         guard phase == .observing else { return }
         phase = .succeeded
@@ -554,10 +538,25 @@ final class MPVLaunchSession {
         onReady()
     }
 
-    private func processDidTerminate(status: Int32) {
+    private func processDidTerminate(
+        status: Int32,
+        reason: Process.TerminationReason
+    ) {
         guard !phase.isTerminal else { return }
-        phase = .failed
         let eventFailureReason = ipcFailureReason
+
+        // A very short target can finish after MPV reports file-loaded but
+        // before the window/audio fallback declares the launch ready. That is a
+        // successful launch, not an early-startup failure.
+        if didLoadFile,
+           eventFailureReason == nil,
+           reason == .exit,
+           status == 0 {
+            finishSuccessfully()
+            return
+        }
+
+        phase = .failed
         stopObserving()
         cleanupIPCFile()
 
@@ -627,6 +626,7 @@ final class MPVLaunchSession {
 @MainActor
 enum MPVProcessManager {
     private static let lastTargetKey = "lastMPVLaunchTarget"
+    private static let maximumWeblocSize = 1_048_576
 
     static var canReopenLastLaunch: Bool {
         guard let target = UserDefaults.standard.string(forKey: lastTargetKey) else {
@@ -662,32 +662,149 @@ enum MPVProcessManager {
     }
 
     static func resolveTarget(_ target: String) -> String {
-        let trimmed = target.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.hasPrefix("file://"), let fileURL = URL(string: trimmed) {
-            return resolveTarget(fileURL.path)
+        switch targetResolution(target) {
+        case .success(let resolved):
+            return resolved
+        case .failure:
+            return normalizedTarget(target)
         }
-        if trimmed.lowercased().hasSuffix(".webloc") {
-            let fileURL = URL(fileURLWithPath: trimmed)
-            if let plist = NSDictionary(contentsOf: fileURL),
-               let actualURL = plist["URL"] as? String {
-                return actualURL.trimmingCharacters(in: .whitespacesAndNewlines)
-            }
+    }
+
+    private static func normalizedTarget(_ target: String) -> String {
+        var normalized = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        if normalized.hasPrefix("file://"),
+           let fileURL = URL(string: normalized) {
+            normalized = fileURL.path
         }
-        return trimmed
+        if normalized.hasPrefix("~/") {
+            normalized = NSString(string: normalized).expandingTildeInPath
+        }
+        return normalized
+    }
+
+    private static func targetResolution(
+        _ target: String
+    ) -> Result<String, MPVLaunchFailure> {
+        let normalized = normalizedTarget(target)
+        guard normalized.lowercased().hasSuffix(".webloc") else {
+            return .success(normalized)
+        }
+
+        let fileManager = FileManager.default
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(
+            atPath: normalized,
+            isDirectory: &isDirectory
+        ), !isDirectory.boolValue else {
+            // Let normal target validation report a missing file, or pass
+            // through the extremely rare directory whose name ends in .webloc.
+            return .success(normalized)
+        }
+
+        guard fileManager.isReadableFile(atPath: normalized) else {
+            return .failure(MPVLaunchFailure(
+                title: "Internet Shortcut Isn’t Readable",
+                message: "MPV Launcher doesn’t have permission to read this .webloc file.",
+                details: normalized
+            ))
+        }
+
+        let fileURL = URL(fileURLWithPath: normalized)
+        let resourceValues: URLResourceValues
+        do {
+            resourceValues = try fileURL.resourceValues(forKeys: [
+                .isRegularFileKey,
+                .fileSizeKey
+            ])
+        } catch {
+            return .failure(MPVLaunchFailure(
+                title: "Couldn’t Inspect Internet Shortcut",
+                message: "MPV Launcher couldn’t determine whether this .webloc file is safe to read.",
+                details: error.localizedDescription
+            ))
+        }
+
+        guard resourceValues.isRegularFile == true else {
+            return .success(normalized)
+        }
+
+        guard let fileSize = resourceValues.fileSize else {
+            return .failure(MPVLaunchFailure(
+                title: "Couldn’t Inspect Internet Shortcut",
+                message: "MPV Launcher couldn’t determine the size of this .webloc file.",
+                details: normalized
+            ))
+        }
+        guard fileSize <= maximumWeblocSize else {
+            return .failure(MPVLaunchFailure(
+                title: "Internet Shortcut Is Too Large",
+                message: "This .webloc file is unusually large and wasn’t opened.",
+                details: "MPV Launcher accepts .webloc files up to 1 MB."
+            ))
+        }
+
+        let data: Data
+        do {
+            let fileHandle = try FileHandle(forReadingFrom: fileURL)
+            defer { try? fileHandle.close() }
+            data = try fileHandle.read(upToCount: maximumWeblocSize + 1) ?? Data()
+        } catch {
+            return .failure(MPVLaunchFailure(
+                title: "Couldn’t Read Internet Shortcut",
+                message: "MPV Launcher couldn’t read this .webloc file.",
+                details: error.localizedDescription
+            ))
+        }
+        guard data.count <= maximumWeblocSize, data.count == fileSize else {
+            return .failure(MPVLaunchFailure(
+                title: "Internet Shortcut Changed While Opening",
+                message: "This .webloc file changed while MPV Launcher was reading it.",
+                details: "Try opening the shortcut again."
+            ))
+        }
+
+        guard
+            let propertyList = try? PropertyListSerialization.propertyList(
+                from: data,
+                options: [],
+                format: nil
+            ),
+            let dictionary = propertyList as? [String: Any],
+            let actualURL = dictionary["URL"] as? String
+        else {
+            return .failure(MPVLaunchFailure(
+                title: "Invalid Internet Shortcut",
+                message: "This .webloc file doesn’t contain a usable URL.",
+                details: normalized
+            ))
+        }
+
+        let trimmedURL = actualURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedURL.isEmpty else {
+            return .failure(MPVLaunchFailure(
+                title: "Invalid Internet Shortcut",
+                message: "This .webloc file doesn’t contain a usable URL.",
+                details: normalized
+            ))
+        }
+        return .success(trimmedURL)
     }
 
     static func validatedTarget(_ target: String) -> Result<String, MPVLaunchFailure> {
-        var resolved = resolveTarget(target)
+        let resolved: String
+        switch targetResolution(target) {
+        case .success(let target):
+            resolved = target
+        case .failure(let failure):
+            return .failure(failure)
+        }
+
         guard !resolved.isEmpty else {
             return .failure(MPVLaunchFailure(
                 title: "Nothing to Open",
                 message: "Enter a URL or choose a media file.",
                 details: nil
             ))
-        }
-
-        if resolved.hasPrefix("~/") {
-            resolved = NSString(string: resolved).expandingTildeInPath
         }
 
         let fileManager = FileManager.default
@@ -776,6 +893,10 @@ enum MPVProcessManager {
                 environment: environment,
                 onReady: {
                     if remember {
+                        // Reopen Last intentionally persists the complete
+                        // successful target for maximum convenience. This is
+                        // local UserDefaults data and can include a file path or
+                        // sensitive URL components such as query tokens.
                         UserDefaults.standard.set(resolved, forKey: lastTargetKey)
                     }
                     onReady()

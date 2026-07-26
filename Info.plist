@@ -64,7 +64,6 @@
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>mpv</string>
-                <string>mpvstream</string>
             </array>
         </dict>
     </array>

@@ -16,6 +16,8 @@ final class LauncherViewModel: ObservableObject {
     @Published var isTargeted = false
     @Published var canReopenLastLaunch = MPVProcessManager.canReopenLastLaunch
     @Published var isShowingConfigCreationAlert = false
+    @Published var isShowingConfigDirectoryError = false
+    @Published private(set) var configDirectoryErrorMessage = ""
     @Published private(set) var launchState: LaunchState = .idle
 
     private var launchSession: MPVLaunchSession?
@@ -139,23 +141,42 @@ final class LauncherViewModel: ObservableObject {
             return
         }
 
-        NSWorkspace.shared.open(mpvConfigDirectory)
+        openConfigDirectoryInFinder()
     }
 
     func createMPVConfigDirectory() {
-        guard (try? FileManager.default.createDirectory(
-            at: mpvConfigDirectory,
-            withIntermediateDirectories: true
-        )) != nil else {
+        do {
+            try FileManager.default.createDirectory(
+                at: mpvConfigDirectory,
+                withIntermediateDirectories: true
+            )
+        } catch {
+            showConfigDirectoryError(
+                "MPV Launcher couldn’t create “\(mpvConfigDirectory.path)”.\n\n\(error.localizedDescription)"
+            )
             return
         }
 
-        NSWorkspace.shared.open(mpvConfigDirectory)
+        openConfigDirectoryInFinder()
     }
 
     private var mpvConfigDirectory: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".config/mpv", isDirectory: true)
+    }
+
+    private func openConfigDirectoryInFinder() {
+        guard NSWorkspace.shared.open(mpvConfigDirectory) else {
+            showConfigDirectoryError(
+                "Finder couldn’t open “\(mpvConfigDirectory.path)”. Check the folder’s permissions and try again."
+            )
+            return
+        }
+    }
+
+    private func showConfigDirectoryError(_ message: String) {
+        configDirectoryErrorMessage = message
+        isShowingConfigDirectoryError = true
     }
 
     private func cancelActiveLaunch() {
@@ -192,6 +213,14 @@ struct ContentView: View {
             Button("Create Folder", action: viewModel.createMPVConfigDirectory)
         } message: {
             Text("Would you like to create ~/.config/mpv and open it in Finder?")
+        }
+        .alert(
+            "Couldn’t Open MPV Config Folder",
+            isPresented: $viewModel.isShowingConfigDirectoryError
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.configDirectoryErrorMessage)
         }
     }
 
