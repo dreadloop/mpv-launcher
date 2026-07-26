@@ -177,7 +177,10 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func retryLaunch() {
-        guard case .failure(let targets, _, _) = launchState else { return }
+        guard case .failure(let targets, _, _) = launchState,
+              !targets.isEmpty else {
+            return
+        }
         launch(targets)
     }
 
@@ -397,10 +400,12 @@ struct ContentView: View {
                 launcherContent
             case .loading(_, let description):
                 LoadingView(target: description, onCancel: viewModel.cancelLaunch)
-            case .failure(_, _, let error):
+            case .failure(let targets, _, let error):
                 LaunchFailureView(
                     error: error,
-                    onRetry: viewModel.retryLaunch,
+                    onRetry: targets.isEmpty
+                        ? nil
+                        : { viewModel.retryLaunch() },
                     onBack: viewModel.dismissFailure
                 )
             }
@@ -593,7 +598,7 @@ private struct LoadingView: View {
 
 private struct LaunchFailureView: View {
     let error: MPVLaunchFailure
-    let onRetry: () -> Void
+    let onRetry: (() -> Void)?
     let onBack: () -> Void
 
     var body: some View {
@@ -627,14 +632,17 @@ private struct LaunchFailureView: View {
 
             HStack {
                 Button("Back", action: onBack)
-                    .keyboardShortcut(.cancelAction)
-                Button("Try Again", action: onRetry)
                     .buttonStyle(.borderedProminent)
                     .tint(.mpvPurple)
                     .keyboardShortcut(.defaultAction)
+
+                if let onRetry {
+                    Button("Retry", action: onRetry)
+                }
             }
         }
         .padding(22)
+        .onExitCommand(perform: onBack)
     }
 }
 
