@@ -3,6 +3,14 @@ import AppKit
 import Combine
 import UniformTypeIdentifiers
 
+private extension Color {
+    static let mpvPurple = Color(
+        red: 0.56,
+        green: 0.33,
+        blue: 0.71
+    )
+}
+
 @MainActor
 final class LauncherViewModel: ObservableObject {
     enum LaunchState {
@@ -238,7 +246,7 @@ struct ContentView: View {
                     .padding(.vertical, 10)
             }
             .buttonStyle(.borderedProminent)
-            .tint(.indigo)
+            .tint(.mpvPurple)
             .controlSize(.large)
             .keyboardShortcut("o", modifiers: .command)
             .help("Choose a file to open in MPV")
@@ -425,7 +433,7 @@ private struct LaunchFailureView: View {
                     .keyboardShortcut(.cancelAction)
                 Button("Try Again", action: onRetry)
                     .buttonStyle(.borderedProminent)
-                    .tint(.indigo)
+                    .tint(.mpvPurple)
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -471,7 +479,7 @@ struct URLInputSheet: View {
                     playIfValid()
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.indigo)
+                .tint(.mpvPurple)
                 .keyboardShortcut(.defaultAction)
                 .disabled(urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .help("Open this URL in MPV")
