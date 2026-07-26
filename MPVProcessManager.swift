@@ -2,35 +2,58 @@ import Foundation
 import AppKit
 import Darwin
 
-struct MPVLaunchFailure: Error, Equatable {
+struct MPVLaunchFailure: Error, Equatable, Sendable {
     let title: String
     let message: String
     let details: String?
 }
 
-final class MPVLaunchSession: @unchecked Sendable {
+@MainActor
+final class MPVLaunchSession {
+    private enum Phase {
+        case initialized
+        case observing
+        case succeeded
+        case failed
+        case cancelled
+
+        var isTerminal: Bool {
+            switch self {
+            case .succeeded, .failed, .cancelled:
+                return true
+            case .initialized, .observing:
+                return false
+            }
+        }
+    }
+
     private enum IPCRequestID {
         static let fileFormatProbe = 1
         static let idleStateProbe = 2
     }
 
+    private enum IPCEvent: Sendable {
+        case fileLoaded
+        case idleBeforeLoad
+        case loadFailed(String?)
+    }
+
     private let process: Process
     private let ipcURL: URL
     private let targetDescription: String
-    private let onReady: () -> Void
-    private let onFailure: (MPVLaunchFailure) -> Void
+    private let onReady: @MainActor @Sendable () -> Void
+    private let onFailure: @MainActor @Sendable (MPVLaunchFailure) -> Void
 
-    private let lock = NSLock()
-    private var isFinished = false
-    private var isCancelled = false
+    private var phase = Phase.initialized
     private var didLoadFile = false
     private var didSeeWindow = false
     private var didConnectToIPC = false
     private var ipcFailureReason: String?
-    private var ipcFileDescriptor: Int32 = -1
-    private var windowTimer: DispatchSourceTimer?
-    private var readinessFallback: DispatchWorkItem?
-    private var ipcStartupTimeout: DispatchWorkItem?
+    private var activeIPCDescriptor: Int32?
+    private var ipcTask: Task<Void, Never>?
+    private var windowTask: Task<Void, Never>?
+    private var readinessFallbackTask: Task<Void, Never>?
+    private var ipcStartupTimeoutTask: Task<Void, Never>?
 
     var processIdentifier: Int32 {
         process.processIdentifier
@@ -40,9 +63,9 @@ final class MPVLaunchSession: @unchecked Sendable {
         executableURL: URL,
         target: String,
         environment: [String: String],
-        onReady: @escaping () -> Void,
-        onFailure: @escaping (MPVLaunchFailure) -> Void
-    ) throws {
+        onReady: @MainActor @escaping @Sendable () -> Void,
+        onFailure: @MainActor @escaping @Sendable (MPVLaunchFailure) -> Void
+    ) {
         self.targetDescription = target
         self.onReady = onReady
         self.onFailure = onFailure
@@ -68,7 +91,10 @@ final class MPVLaunchSession: @unchecked Sendable {
 
     func start() throws {
         process.terminationHandler = { [weak self] process in
-            self?.processDidTerminate(status: process.terminationStatus)
+            let status = process.terminationStatus
+            Task { @MainActor [weak self] in
+                self?.processDidTerminate(status: status)
+            }
         }
 
         do {
@@ -78,30 +104,16 @@ final class MPVLaunchSession: @unchecked Sendable {
             throw error
         }
 
+        phase = .observing
         watchForMPVWindow()
         watchIPCEvents()
         scheduleIPCStartupTimeout()
     }
 
     func cancel() {
-        let descriptor: Int32
-        lock.lock()
-        guard !isFinished else {
-            lock.unlock()
-            return
-        }
-        isFinished = true
-        isCancelled = true
-        descriptor = ipcFileDescriptor
-        ipcFileDescriptor = -1
-        lock.unlock()
-
-        windowTimer?.cancel()
-        readinessFallback?.cancel()
-        ipcStartupTimeout?.cancel()
-        if descriptor >= 0 {
-            Darwin.shutdown(descriptor, SHUT_RDWR)
-        }
+        guard !phase.isTerminal else { return }
+        phase = .cancelled
+        stopObserving()
         if process.isRunning {
             process.terminate()
         }
@@ -109,51 +121,91 @@ final class MPVLaunchSession: @unchecked Sendable {
     }
 
     private func watchForMPVWindow() {
-        let timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.schedule(deadline: .now(), repeating: .milliseconds(100))
-        timer.setEventHandler { [weak self] in
-            guard let self else { return }
-            if self.hasVisibleWindow(processIdentifier: self.process.processIdentifier) {
-                self.recordWindowSeen()
+        windowTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.phase == .observing else { return }
+                if self.hasVisibleWindow(processIdentifier: self.process.processIdentifier) {
+                    self.recordWindowSeen()
+                    return
+                }
+                do {
+                    try await Task.sleep(nanoseconds: 100_000_000)
+                } catch {
+                    return
+                }
             }
         }
-        windowTimer = timer
-        timer.resume()
     }
 
     private func watchIPCEvents() {
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        let ipcPath = ipcURL.path
+        ipcTask = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self else { return }
-
-            while self.shouldContinueWatching {
-                guard FileManager.default.fileExists(atPath: self.ipcURL.path),
-                      let descriptor = self.connectToIPCSocket() else {
-                    usleep(10_000)
-                    continue
-                }
-
-                self.lock.lock()
-                if self.isFinished {
-                    self.lock.unlock()
-                    Darwin.close(descriptor)
-                    return
-                }
-                self.ipcFileDescriptor = descriptor
-                self.lock.unlock()
-
-                guard self.sendMonitoringRequests(to: descriptor) else {
-                    self.closeIPCDescriptor(descriptor)
-                    usleep(10_000)
-                    continue
-                }
-
-                self.readIPCEvents(from: descriptor)
-                self.closeIPCDescriptor(descriptor)
-            }
+            await Self.runIPCWatcher(for: self, ipcPath: ipcPath)
         }
     }
 
-    private func sendMonitoringRequests(to descriptor: Int32) -> Bool {
+    private nonisolated static func runIPCWatcher(
+        for session: MPVLaunchSession,
+        ipcPath: String
+    ) async {
+        while !Task.isCancelled, await session.shouldContinueWatching {
+            guard Darwin.access(ipcPath, F_OK) == 0,
+                  let descriptor = connectToIPCSocket(at: ipcPath) else {
+                guard await pauseBeforeIPCRetry() else { return }
+                continue
+            }
+
+            guard await session.registerIPCDescriptor(descriptor) else {
+                Darwin.close(descriptor)
+                return
+            }
+
+            guard sendMonitoringRequests(to: descriptor) else {
+                await session.unregisterIPCDescriptor(descriptor)
+                Darwin.close(descriptor)
+                guard await pauseBeforeIPCRetry() else { return }
+                continue
+            }
+
+            await session.recordIPCConnected()
+            await readIPCEvents(from: descriptor, session: session)
+            await session.unregisterIPCDescriptor(descriptor)
+            Darwin.close(descriptor)
+        }
+    }
+
+    private nonisolated static func pauseBeforeIPCRetry() async -> Bool {
+        do {
+            try await Task.sleep(nanoseconds: 10_000_000)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func registerIPCDescriptor(_ descriptor: Int32) -> Bool {
+        guard phase == .observing else { return false }
+        activeIPCDescriptor = descriptor
+        return true
+    }
+
+    private func unregisterIPCDescriptor(_ descriptor: Int32) {
+        if activeIPCDescriptor == descriptor {
+            activeIPCDescriptor = nil
+        }
+    }
+
+    private func recordIPCConnected() {
+        guard phase == .observing else { return }
+        didConnectToIPC = true
+        ipcStartupTimeoutTask?.cancel()
+        ipcStartupTimeoutTask = nil
+    }
+
+    private nonisolated static func sendMonitoringRequests(
+        to descriptor: Int32
+    ) -> Bool {
         // The target is passed directly to MPV. These probes recover the current
         // state if a very fast load or failure completed before IPC connected.
         let requests: [[String: Any]] = [
@@ -173,14 +225,10 @@ final class MPVLaunchSession: @unchecked Sendable {
             }
         }
 
-        lock.lock()
-        didConnectToIPC = true
-        lock.unlock()
-        ipcStartupTimeout?.cancel()
         return true
     }
 
-    private func sendIPCMessage(
+    private nonisolated static func sendIPCMessage(
         _ message: [String: Any],
         to descriptor: Int32
     ) -> Bool {
@@ -210,30 +258,30 @@ final class MPVLaunchSession: @unchecked Sendable {
     }
 
     private func scheduleIPCStartupTimeout() {
-        let timeout = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-
-            self.lock.lock()
-            let didConnect = self.didConnectToIPC
-            let alreadyFinished = self.isFinished
-            self.lock.unlock()
-
-            guard !didConnect, !alreadyFinished else { return }
+        ipcStartupTimeoutTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: 5_000_000_000)
+            } catch {
+                return
+            }
+            guard let self,
+                  self.phase == .observing,
+                  !self.didConnectToIPC else {
+                return
+            }
             self.recordIPCFailure(
                 "MPV did not create its control socket, so the launcher could not observe the target opening."
             )
         }
-        ipcStartupTimeout = timeout
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: timeout)
     }
 
     private var shouldContinueWatching: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return !isFinished && process.isRunning
+        phase == .observing && process.isRunning
     }
 
-    private func connectToIPCSocket() -> Int32? {
+    private nonisolated static func connectToIPCSocket(
+        at path: String
+    ) -> Int32? {
         let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
         guard descriptor >= 0 else { return nil }
 
@@ -253,7 +301,6 @@ final class MPVLaunchSession: @unchecked Sendable {
         address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
         address.sun_family = sa_family_t(AF_UNIX)
 
-        let path = ipcURL.path
         let maximumPathLength = MemoryLayout.size(ofValue: address.sun_path)
         guard path.utf8.count < maximumPathLength else {
             Darwin.close(descriptor)
@@ -287,22 +334,19 @@ final class MPVLaunchSession: @unchecked Sendable {
         return descriptor
     }
 
-    private func closeIPCDescriptor(_ descriptor: Int32) {
-        lock.lock()
-        if ipcFileDescriptor == descriptor {
-            ipcFileDescriptor = -1
-        }
-        lock.unlock()
-        Darwin.close(descriptor)
-    }
-
-    private func readIPCEvents(from descriptor: Int32) {
+    private nonisolated static func readIPCEvents(
+        from descriptor: Int32,
+        session: MPVLaunchSession
+    ) async {
         var pending = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)
 
-        while shouldContinueWatching {
+        while !Task.isCancelled, await session.shouldContinueWatching {
             let byteCount = buffer.withUnsafeMutableBytes {
                 Darwin.read(descriptor, $0.baseAddress, $0.count)
+            }
+            if byteCount < 0, errno == EINTR {
+                continue
             }
             guard byteCount > 0 else { return }
             pending.append(buffer, count: byteCount)
@@ -310,60 +354,66 @@ final class MPVLaunchSession: @unchecked Sendable {
             while let newline = pending.firstIndex(of: 0x0A) {
                 let line = pending.prefix(upTo: newline)
                 pending.removeSubrange(...newline)
-                handleIPCEvent(Data(line))
+                if let event = parseIPCEvent(Data(line)) {
+                    await session.handleIPCEvent(event)
+                }
             }
         }
     }
 
-    private func handleIPCEvent(_ data: Data) {
+    private nonisolated static func parseIPCEvent(_ data: Data) -> IPCEvent? {
         guard
             let object = try? JSONSerialization.jsonObject(with: data),
             let event = object as? [String: Any]
         else {
-            return
+            return nil
         }
 
         if event["request_id"] as? Int == IPCRequestID.fileFormatProbe {
             if event["error"] as? String == "success" {
-                recordFileLoaded()
+                return .fileLoaded
             }
-            return
+            return nil
         }
 
         if event["request_id"] as? Int == IPCRequestID.idleStateProbe {
             if event["error"] as? String == "success",
                event["data"] as? Bool == true {
-                recordIdleBeforeLoad()
+                return .idleBeforeLoad
             }
-            return
+            return nil
         }
 
         if event["event"] as? String == "file-loaded" {
-            recordFileLoaded()
+            return .fileLoaded
         } else if event["event"] as? String == "end-file",
                   event["reason"] as? String == "error" {
-            recordIPCFailure(event["file_error"] as? String)
+            return .loadFailed(event["file_error"] as? String)
+        }
+        return nil
+    }
+
+    private func handleIPCEvent(_ event: IPCEvent) {
+        guard phase == .observing else { return }
+        switch event {
+        case .fileLoaded:
+            recordFileLoaded()
+        case .idleBeforeLoad:
+            recordIdleBeforeLoad()
+        case .loadFailed(let reason):
+            recordIPCFailure(reason)
         }
     }
 
     private func recordIdleBeforeLoad() {
-        lock.lock()
-        let shouldFail = !isFinished && !didLoadFile && ipcFailureReason == nil
-        lock.unlock()
-
-        if shouldFail {
+        if phase == .observing, !didLoadFile, ipcFailureReason == nil {
             recordIPCFailure("MPV returned to idle before it finished loading the target.")
         }
     }
 
     private func recordIPCFailure(_ reason: String?) {
-        lock.lock()
-        guard !isFinished, ipcFailureReason == nil else {
-            lock.unlock()
-            return
-        }
+        guard phase == .observing, ipcFailureReason == nil else { return }
         ipcFailureReason = reason ?? "MPV reported an error while loading the target."
-        lock.unlock()
 
         // Configurations using idle=yes can keep MPV alive after a failed load.
         // Terminating here guarantees the user sees the error instead of an
@@ -374,16 +424,9 @@ final class MPVLaunchSession: @unchecked Sendable {
     }
 
     private func recordFileLoaded() {
-        lock.lock()
-        guard !isFinished else {
-            lock.unlock()
-            return
-        }
+        guard phase == .observing else { return }
         didLoadFile = true
-        let windowIsReady = didSeeWindow
-        lock.unlock()
-
-        if windowIsReady {
+        if didSeeWindow {
             finishSuccessfully()
             return
         }
@@ -391,72 +434,39 @@ final class MPVLaunchSession: @unchecked Sendable {
         // Audio-only targets and user configurations using --force-window=no may
         // never create a window. A file-loaded event is still definitive proof
         // that MPV accepted the target, so do not leave the launcher stuck.
-        let fallback = DispatchWorkItem { [weak self] in
+        guard readinessFallbackTask == nil else { return }
+        readinessFallbackTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: 750_000_000)
+            } catch {
+                return
+            }
             self?.finishSuccessfully()
         }
-        readinessFallback = fallback
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(750), execute: fallback)
     }
 
     private func recordWindowSeen() {
-        lock.lock()
-        guard !isFinished else {
-            lock.unlock()
-            return
-        }
+        guard phase == .observing else { return }
         didSeeWindow = true
-        let fileIsReady = didLoadFile
-        lock.unlock()
-
-        if fileIsReady {
+        if didLoadFile {
             finishSuccessfully()
         }
     }
 
     private func finishSuccessfully() {
-        lock.lock()
-        guard !isFinished else {
-            lock.unlock()
-            return
-        }
-        isFinished = true
-        let descriptor = ipcFileDescriptor
-        ipcFileDescriptor = -1
-        lock.unlock()
-
-        windowTimer?.cancel()
-        readinessFallback?.cancel()
-        ipcStartupTimeout?.cancel()
-        if descriptor >= 0 {
-            Darwin.shutdown(descriptor, SHUT_RDWR)
-        }
+        guard phase == .observing else { return }
+        phase = .succeeded
+        stopObserving()
         cleanupIPCFile()
-        DispatchQueue.main.async(execute: onReady)
+        onReady()
     }
 
     private func processDidTerminate(status: Int32) {
-        lock.lock()
-        guard !isFinished else {
-            lock.unlock()
-            return
-        }
-        isFinished = true
-        let wasCancelled = isCancelled
+        guard !phase.isTerminal else { return }
+        phase = .failed
         let eventFailureReason = ipcFailureReason
-        let descriptor = ipcFileDescriptor
-        ipcFileDescriptor = -1
-        lock.unlock()
-
-        windowTimer?.cancel()
-        readinessFallback?.cancel()
-        ipcStartupTimeout?.cancel()
-        if descriptor >= 0 {
-            Darwin.shutdown(descriptor, SHUT_RDWR)
-        }
-
+        stopObserving()
         cleanupIPCFile()
-
-        guard !wasCancelled else { return }
 
         let failureMessage: String
         if eventFailureReason != nil {
@@ -471,8 +481,22 @@ final class MPVLaunchSession: @unchecked Sendable {
             message: failureMessage,
             details: eventFailureReason
         )
-        DispatchQueue.main.async {
-            self.onFailure(failure)
+        onFailure(failure)
+    }
+
+    private func stopObserving() {
+        windowTask?.cancel()
+        windowTask = nil
+        readinessFallbackTask?.cancel()
+        readinessFallbackTask = nil
+        ipcStartupTimeoutTask?.cancel()
+        ipcStartupTimeoutTask = nil
+        ipcTask?.cancel()
+        ipcTask = nil
+
+        if let descriptor = activeIPCDescriptor {
+            activeIPCDescriptor = nil
+            Darwin.shutdown(descriptor, SHUT_RDWR)
         }
     }
 
@@ -506,6 +530,7 @@ final class MPVLaunchSession: @unchecked Sendable {
 
 }
 
+@MainActor
 enum MPVProcessManager {
     private static let lastTargetKey = "lastMPVLaunchTarget"
 
@@ -625,28 +650,24 @@ enum MPVProcessManager {
     static func launch(
         target: String,
         remember: Bool = true,
-        onReady: @escaping () -> Void,
-        onFailure: @escaping (MPVLaunchFailure) -> Void
+        onReady: @MainActor @escaping @Sendable () -> Void,
+        onFailure: @MainActor @escaping @Sendable (MPVLaunchFailure) -> Void
     ) -> MPVLaunchSession? {
         let resolved: String
         switch validatedTarget(target) {
         case .success(let target):
             resolved = target
         case .failure(let failure):
-            DispatchQueue.main.async {
-                onFailure(failure)
-            }
+            onFailure(failure)
             return nil
         }
 
         guard let mpvURL = findMPVURL() else {
-            DispatchQueue.main.async {
-                onFailure(MPVLaunchFailure(
-                    title: "MPV Not Found",
-                    message: "MPV Launcher couldn’t find the mpv executable.",
-                    details: "Install mpv in /opt/homebrew/bin or /usr/local/bin, or add it to PATH."
-                ))
-            }
+            onFailure(MPVLaunchFailure(
+                title: "MPV Not Found",
+                message: "MPV Launcher couldn’t find the mpv executable.",
+                details: "Install mpv in /opt/homebrew/bin or /usr/local/bin, or add it to PATH."
+            ))
             return nil
         }
 
@@ -655,7 +676,7 @@ enum MPVProcessManager {
         environment["PATH"] = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:\(currentPath)"
 
         do {
-            let session = try MPVLaunchSession(
+            let session = MPVLaunchSession(
                 executableURL: mpvURL,
                 target: resolved,
                 environment: environment,
@@ -670,13 +691,11 @@ enum MPVProcessManager {
             try session.start()
             return session
         } catch {
-            DispatchQueue.main.async {
-                onFailure(MPVLaunchFailure(
-                    title: "MPV Couldn’t Start",
-                    message: "The mpv process could not be launched.",
-                    details: error.localizedDescription
-                ))
-            }
+            onFailure(MPVLaunchFailure(
+                title: "MPV Couldn’t Start",
+                message: "The mpv process could not be launched.",
+                details: error.localizedDescription
+            ))
             return nil
         }
     }

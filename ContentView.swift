@@ -3,6 +3,7 @@ import AppKit
 import Combine
 import UniformTypeIdentifiers
 
+@MainActor
 final class LauncherViewModel: ObservableObject {
     enum LaunchState {
         case idle
