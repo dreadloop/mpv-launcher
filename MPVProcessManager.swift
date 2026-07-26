@@ -631,6 +631,22 @@ final class MPVLaunchSession {
 
 @MainActor
 enum MPVProcessManager {
+    struct ValidatedTarget: Sendable {
+        let original: String
+        let resolved: String
+        let displayName: String
+
+        fileprivate init(
+            original: String,
+            resolved: String,
+            displayName: String
+        ) {
+            self.original = original
+            self.resolved = resolved
+            self.displayName = displayName
+        }
+    }
+
     private static let lastTargetKey = "lastMPVLaunchTarget"
     private static let lastTargetsKey = "lastMPVLaunchTargets"
     private static let maximumWeblocSize = 1_048_576
@@ -676,16 +692,7 @@ enum MPVProcessManager {
         }.map(URL.init(fileURLWithPath:))
     }
 
-    static func resolveTarget(_ target: String) -> String {
-        switch targetResolution(target) {
-        case .success(let resolved):
-            return resolved
-        case .failure:
-            return normalizedTarget(target)
-        }
-    }
-
-    private static func normalizedTarget(_ target: String) -> String {
+    static func normalizedTarget(_ target: String) -> String {
         var normalized = target.trimmingCharacters(in: .whitespacesAndNewlines)
         if normalized.hasPrefix("file://"),
            let fileURL = URL(string: normalized) {
@@ -805,7 +812,9 @@ enum MPVProcessManager {
         return .success(trimmedURL)
     }
 
-    static func validatedTarget(_ target: String) -> Result<String, MPVLaunchFailure> {
+    static func validatedTarget(
+        _ target: String
+    ) -> Result<ValidatedTarget, MPVLaunchFailure> {
         let resolved: String
         switch targetResolution(target) {
         case .success(let target):
@@ -831,7 +840,11 @@ enum MPVProcessManager {
                     details: "Check the file’s permissions and try again."
                 ))
             }
-            return .success(resolved)
+            return .success(ValidatedTarget(
+                original: target,
+                resolved: resolved,
+                displayName: URL(fileURLWithPath: resolved).lastPathComponent
+            ))
         }
 
         if resolved.hasPrefix("/") || resolved.hasPrefix("./") || resolved.hasPrefix("../") {
@@ -870,16 +883,20 @@ enum MPVProcessManager {
             ))
         }
 
-        return .success(resolved)
+        return .success(ValidatedTarget(
+            original: target,
+            resolved: resolved,
+            displayName: resolved
+        ))
     }
 
     static func launch(
-        targets: [String],
+        validatedTargets: [ValidatedTarget],
         remember: Bool = true,
         onReady: @MainActor @escaping @Sendable () -> Void,
         onFailure: @MainActor @escaping @Sendable (MPVLaunchFailure) -> Void
     ) -> MPVLaunchSession? {
-        guard !targets.isEmpty else {
+        guard !validatedTargets.isEmpty else {
             onFailure(MPVLaunchFailure(
                 title: "Nothing to Open",
                 message: "Choose one or more media files.",
@@ -888,17 +905,7 @@ enum MPVProcessManager {
             return nil
         }
 
-        var resolvedTargets: [String] = []
-        resolvedTargets.reserveCapacity(targets.count)
-        for target in targets {
-            switch validatedTarget(target) {
-            case .success(let resolved):
-                resolvedTargets.append(resolved)
-            case .failure(let failure):
-                onFailure(failure)
-                return nil
-            }
-        }
+        let resolvedTargets = validatedTargets.map(\.resolved)
 
         guard let mpvURL = findMPVURL() else {
             onFailure(MPVLaunchFailure(

@@ -41,7 +41,7 @@ private final class DropAccumulator {
 @MainActor
 final class LauncherViewModel: ObservableObject {
     private struct PendingPartialLaunch {
-        let targets: [String]
+        let targets: [MPVProcessManager.ValidatedTarget]
         let remember: Bool
     }
 
@@ -79,13 +79,13 @@ final class LauncherViewModel: ObservableObject {
         isShowingURLSheet = false
         launchState = .idle
 
-        var validTargets: [String] = []
+        var validTargets: [MPVProcessManager.ValidatedTarget] = []
         var skippedItems: [(target: String, failure: MPVLaunchFailure)] = []
 
         for target in targets {
             switch MPVProcessManager.validatedTarget(target) {
-            case .success:
-                validTargets.append(target)
+            case .success(let validTarget):
+                validTargets.append(validTarget)
             case .failure(let failure):
                 skippedItems.append((target, failure))
             }
@@ -104,7 +104,21 @@ final class LauncherViewModel: ObservableObject {
             return
         }
 
-        startLaunch(targets, remember: remember)
+        guard !validTargets.isEmpty else {
+            let failure = skippedItems.first?.failure ?? MPVLaunchFailure(
+                title: "Nothing to Open",
+                message: "Choose one or more media files.",
+                details: nil
+            )
+            launchState = .failure(
+                targets: targets,
+                description: targets.count == 1 ? targets[0] : "\(targets.count) items",
+                error: failure
+            )
+            return
+        }
+
+        startLaunch(validTargets, remember: remember)
     }
 
     func openRemainingItems() {
@@ -120,16 +134,20 @@ final class LauncherViewModel: ObservableObject {
         clearPendingPartialLaunch()
     }
 
-    private func startLaunch(_ targets: [String], remember: Bool) {
+    private func startLaunch(
+        _ targets: [MPVProcessManager.ValidatedTarget],
+        remember: Bool
+    ) {
+        let retryTargets = targets.map(\.original)
         let displayTarget = displayDescription(for: targets)
         isShowingURLSheet = false
         launchState = .loading(
-            targets: targets,
+            targets: retryTargets,
             description: displayTarget
         )
 
         launchSession = MPVProcessManager.launch(
-            targets: targets,
+            validatedTargets: targets,
             remember: remember,
             onReady: { [weak self] in
                 self?.launchSession = nil
@@ -139,7 +157,7 @@ final class LauncherViewModel: ObservableObject {
                 guard let self else { return }
                 self.launchSession = nil
                 self.launchState = .failure(
-                    targets: targets,
+                    targets: retryTargets,
                     description: displayTarget,
                     error: failure
                 )
@@ -348,25 +366,23 @@ final class LauncherViewModel: ObservableObject {
     }
 
     private func displayName(for target: String) -> String {
-        let resolved = MPVProcessManager.resolveTarget(target)
-        if FileManager.default.fileExists(atPath: resolved) {
-            return URL(fileURLWithPath: resolved).lastPathComponent
+        let normalized = MPVProcessManager.normalizedTarget(target)
+        if normalized.hasPrefix("/")
+            || normalized.hasPrefix("./")
+            || normalized.hasPrefix("../") {
+            return URL(fileURLWithPath: normalized).lastPathComponent
         }
-        return resolved
+        return normalized
     }
 
-    private func displayDescription(for targets: [String]) -> String {
+    private func displayDescription(
+        for targets: [MPVProcessManager.ValidatedTarget]
+    ) -> String {
         if targets.count == 1, let target = targets.first {
-            return MPVProcessManager.resolveTarget(target)
+            return target.resolved
         }
 
-        let names = targets.map { target in
-            let resolved = MPVProcessManager.resolveTarget(target)
-            if FileManager.default.fileExists(atPath: resolved) {
-                return URL(fileURLWithPath: resolved).lastPathComponent
-            }
-            return resolved
-        }
+        let names = targets.map(\.displayName)
         return "\(targets.count) items:\n\(names.joined(separator: "\n"))"
     }
 }
