@@ -178,7 +178,6 @@ final class MPVLaunchSession {
         }
 
         phase = .observing
-        watchForMPVWindow()
         watchIPCEvents()
         scheduleIPCStartupTimeout()
     }
@@ -194,6 +193,7 @@ final class MPVLaunchSession {
     }
 
     private func watchForMPVWindow() {
+        guard windowTask == nil else { return }
         windowTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self, self.phase == .observing else { return }
@@ -518,6 +518,11 @@ final class MPVLaunchSession {
             finishSuccessfully()
             return
         }
+
+        // Window enumeration inspects the system-wide on-screen window list.
+        // Delay it until MPV confirms the file loaded so slow targets do not
+        // trigger needless polling throughout their entire load.
+        watchForMPVWindow()
 
         // Audio-only targets and user configurations using --force-window=no may
         // never create a window. A file-loaded event is still definitive proof
