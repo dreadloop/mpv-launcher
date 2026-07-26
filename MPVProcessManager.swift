@@ -65,12 +65,12 @@ final class MPVLaunchSession {
 
     init(
         executableURL: URL,
-        target: String,
+        targets: [String],
         environment: [String: String],
         onReady: @MainActor @escaping @Sendable () -> Void,
         onFailure: @MainActor @escaping @Sendable (MPVLaunchFailure) -> Void
     ) throws {
-        self.targetDescription = target
+        self.targetDescription = Self.describe(targets)
         self.onReady = onReady
         self.onFailure = onFailure
 
@@ -82,12 +82,18 @@ final class MPVLaunchSession {
         process.executableURL = executableURL
         process.arguments = [
             "--input-ipc-server=\(ipcURL.path)",
-            "--",
-            target
-        ]
+            "--"
+        ] + targets
         process.environment = environment
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
+    }
+
+    private static func describe(_ targets: [String]) -> String {
+        if targets.count == 1 {
+            return targets[0]
+        }
+        return "\(targets.count) items"
     }
 
     private nonisolated static func createPrivateIPCURLs() throws -> (
@@ -626,24 +632,29 @@ final class MPVLaunchSession {
 @MainActor
 enum MPVProcessManager {
     private static let lastTargetKey = "lastMPVLaunchTarget"
+    private static let lastTargetsKey = "lastMPVLaunchTargets"
     private static let maximumWeblocSize = 1_048_576
 
     static var canReopenLastLaunch: Bool {
-        guard let target = UserDefaults.standard.string(forKey: lastTargetKey) else {
-            return false
-        }
-        return !target.isEmpty
+        !lastLaunchTargets.isEmpty
     }
 
-    static var lastLaunchTarget: String? {
-        guard let target = UserDefaults.standard.string(forKey: lastTargetKey),
-              !target.isEmpty else {
-            return nil
+    static var lastLaunchTargets: [String] {
+        if let targets = UserDefaults.standard.stringArray(forKey: lastTargetsKey) {
+            return targets.filter { !$0.isEmpty }
         }
-        return target
+
+        // Preserve "Reopen Last" for users upgrading from the single-target
+        // storage format.
+        if let target = UserDefaults.standard.string(forKey: lastTargetKey),
+           !target.isEmpty {
+            return [target]
+        }
+        return []
     }
 
     static func clearLastLaunch() {
+        UserDefaults.standard.removeObject(forKey: lastTargetsKey)
         UserDefaults.standard.removeObject(forKey: lastTargetKey)
     }
 
@@ -863,18 +874,30 @@ enum MPVProcessManager {
     }
 
     static func launch(
-        target: String,
+        targets: [String],
         remember: Bool = true,
         onReady: @MainActor @escaping @Sendable () -> Void,
         onFailure: @MainActor @escaping @Sendable (MPVLaunchFailure) -> Void
     ) -> MPVLaunchSession? {
-        let resolved: String
-        switch validatedTarget(target) {
-        case .success(let target):
-            resolved = target
-        case .failure(let failure):
-            onFailure(failure)
+        guard !targets.isEmpty else {
+            onFailure(MPVLaunchFailure(
+                title: "Nothing to Open",
+                message: "Choose one or more media files.",
+                details: nil
+            ))
             return nil
+        }
+
+        var resolvedTargets: [String] = []
+        resolvedTargets.reserveCapacity(targets.count)
+        for target in targets {
+            switch validatedTarget(target) {
+            case .success(let resolved):
+                resolvedTargets.append(resolved)
+            case .failure(let failure):
+                onFailure(failure)
+                return nil
+            }
         }
 
         guard let mpvURL = findMPVURL() else {
@@ -893,15 +916,19 @@ enum MPVProcessManager {
         do {
             let session = try MPVLaunchSession(
                 executableURL: mpvURL,
-                target: resolved,
+                targets: resolvedTargets,
                 environment: environment,
                 onReady: {
                     if remember {
                         // Reopen Last intentionally persists the complete
-                        // successful target for maximum convenience. This is
-                        // local UserDefaults data and can include a file path or
+                        // successful playlist for maximum convenience. This is
+                        // local UserDefaults data and can include file paths or
                         // sensitive URL components such as query tokens.
-                        UserDefaults.standard.set(resolved, forKey: lastTargetKey)
+                        UserDefaults.standard.set(
+                            resolvedTargets,
+                            forKey: lastTargetsKey
+                        )
+                        UserDefaults.standard.removeObject(forKey: lastTargetKey)
                     }
                     onReady()
                 },

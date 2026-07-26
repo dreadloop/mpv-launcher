@@ -12,11 +12,42 @@ private extension Color {
 }
 
 @MainActor
+private final class DropAccumulator {
+    private var targets: [String?]
+    private var remainingCount: Int
+    private var firstErrorDescription: String?
+
+    init(count: Int) {
+        targets = Array(repeating: nil, count: count)
+        remainingCount = count
+    }
+
+    func record(
+        target: String?,
+        errorDescription: String?,
+        at index: Int
+    ) -> (targets: [String], errorDescription: String?)? {
+        targets[index] = target
+        if target == nil, firstErrorDescription == nil {
+            firstErrorDescription = errorDescription
+        }
+
+        remainingCount -= 1
+        guard remainingCount == 0 else { return nil }
+        return (targets.compactMap { $0 }, firstErrorDescription)
+    }
+}
+
+@MainActor
 final class LauncherViewModel: ObservableObject {
     enum LaunchState {
         case idle
-        case loading(target: String)
-        case failure(target: String, error: MPVLaunchFailure)
+        case loading(targets: [String], description: String)
+        case failure(
+            targets: [String],
+            description: String,
+            error: MPVLaunchFailure
+        )
     }
 
     @Published var isShowingURLSheet = false
@@ -31,14 +62,21 @@ final class LauncherViewModel: ObservableObject {
     private var launchSession: MPVLaunchSession?
 
     func launch(_ target: String, remember: Bool = true) {
+        launch([target], remember: remember)
+    }
+
+    func launch(_ targets: [String], remember: Bool = true) {
         cancelActiveLaunch()
 
-        let displayTarget = MPVProcessManager.resolveTarget(target)
+        let displayTarget = displayDescription(for: targets)
         isShowingURLSheet = false
-        launchState = .loading(target: displayTarget)
+        launchState = .loading(
+            targets: targets,
+            description: displayTarget
+        )
 
         launchSession = MPVProcessManager.launch(
-            target: target,
+            targets: targets,
             remember: remember,
             onReady: { [weak self] in
                 self?.launchSession = nil
@@ -47,7 +85,11 @@ final class LauncherViewModel: ObservableObject {
             onFailure: { [weak self] failure in
                 guard let self else { return }
                 self.launchSession = nil
-                self.launchState = .failure(target: displayTarget, error: failure)
+                self.launchState = .failure(
+                    targets: targets,
+                    description: displayTarget,
+                    error: failure
+                )
                 self.canReopenLastLaunch = MPVProcessManager.canReopenLastLaunch
                 NSApp.activate(ignoringOtherApps: true)
             }
@@ -64,8 +106,8 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func retryLaunch() {
-        guard case .failure(let target, _) = launchState else { return }
-        launch(target)
+        guard case .failure(let targets, _, _) = launchState else { return }
+        launch(targets)
     }
 
     func dismissFailure() {
@@ -74,14 +116,14 @@ final class LauncherViewModel: ObservableObject {
 
     func openFilePicker() {
         let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = true
         panel.canChooseFiles = true
-        panel.title = "Select Media File for MPV"
+        panel.title = "Select Files or Folders for MPV"
         panel.prompt = "Open in MPV"
 
-        if panel.runModal() == .OK, let url = panel.url {
-            launch(url.path)
+        if panel.runModal() == .OK, !panel.urls.isEmpty {
+            launch(panel.urls.map(\.path))
         }
     }
 
@@ -92,7 +134,8 @@ final class LauncherViewModel: ObservableObject {
 
         guard let target, !target.isEmpty else {
             launchState = .failure(
-                target: "Clipboard",
+                targets: [],
+                description: "Clipboard",
                 error: MPVLaunchFailure(
                     title: "No URL on Clipboard",
                     message: "Copy a URL, then try the clipboard button again.",
@@ -106,23 +149,41 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func handleDrop(providers: [NSItemProvider]) -> Bool {
-        guard let provider = providers.first else { return false }
+        guard !providers.isEmpty else { return false }
 
-        _ = provider.loadObject(ofClass: URL.self) { [weak self] url, error in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                if let url {
-                    let target = url.isFileURL ? url.path : url.absoluteString
-                    self.launch(target)
-                } else {
-                    self.launchState = .failure(
-                        target: "Dropped item",
-                        error: MPVLaunchFailure(
-                            title: "Couldn’t Read Dropped Item",
-                            message: "MPV Launcher couldn’t obtain a file or URL from that item.",
-                            details: error?.localizedDescription
+        let providerCount = providers.count
+        let accumulator = DropAccumulator(count: providerCount)
+
+        for (index, provider) in providers.enumerated() {
+            _ = provider.loadObject(ofClass: URL.self) { [weak self] url, error in
+                let target = url.map {
+                    $0.isFileURL ? $0.path : $0.absoluteString
+                }
+                let errorDescription = error?.localizedDescription
+
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    guard let result = accumulator.record(
+                        target: target,
+                        errorDescription: errorDescription,
+                        at: index
+                    ) else {
+                        return
+                    }
+
+                    if result.targets.count == providerCount {
+                        self.launch(result.targets)
+                    } else {
+                        self.launchState = .failure(
+                            targets: [],
+                            description: "Dropped items",
+                            error: MPVLaunchFailure(
+                                title: "Couldn’t Read Dropped Items",
+                                message: "MPV Launcher couldn’t obtain every file or URL from that drop.",
+                                details: result.errorDescription
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -130,11 +191,12 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func reopenLastLaunch() {
-        guard let target = MPVProcessManager.lastLaunchTarget else {
+        let targets = MPVProcessManager.lastLaunchTargets
+        guard !targets.isEmpty else {
             canReopenLastLaunch = false
             return
         }
-        launch(target, remember: false)
+        launch(targets, remember: false)
     }
 
     func clearLastLaunch() {
@@ -197,6 +259,21 @@ final class LauncherViewModel: ObservableObject {
         launchSession = nil
         session?.cancel()
     }
+
+    private func displayDescription(for targets: [String]) -> String {
+        if targets.count == 1, let target = targets.first {
+            return MPVProcessManager.resolveTarget(target)
+        }
+
+        let names = targets.map { target in
+            let resolved = MPVProcessManager.resolveTarget(target)
+            if FileManager.default.fileExists(atPath: resolved) {
+                return URL(fileURLWithPath: resolved).lastPathComponent
+            }
+            return resolved
+        }
+        return "\(targets.count) items:\n\(names.joined(separator: "\n"))"
+    }
 }
 
 struct ContentView: View {
@@ -207,9 +284,9 @@ struct ContentView: View {
             switch viewModel.launchState {
             case .idle:
                 launcherContent
-            case .loading(let target):
-                LoadingView(target: target, onCancel: viewModel.cancelLaunch)
-            case .failure(_, let error):
+            case .loading(_, let description):
+                LoadingView(target: description, onCancel: viewModel.cancelLaunch)
+            case .failure(_, _, let error):
                 LaunchFailureView(
                     error: error,
                     onRetry: viewModel.retryLaunch,
@@ -249,7 +326,7 @@ struct ContentView: View {
             .tint(.mpvPurple)
             .controlSize(.large)
             .keyboardShortcut("o", modifiers: .command)
-            .help("Choose a file to open in MPV")
+            .help("Choose one or more files or folders to open in MPV")
 
             HStack(spacing: 10) {
                 Button(action: {
@@ -335,7 +412,7 @@ struct ContentView: View {
             .onDrop(of: [.fileURL, .url], isTargeted: $viewModel.isTargeted) { providers in
                 viewModel.handleDrop(providers: providers)
             }
-            .help("Drop a file or URL to open it in MPV")
+            .help("Drop one or more files or URLs to open them in MPV")
 
             Button(action: viewModel.openMPVConfigDirectory) {
                 Label("Open MPV Config Folder", systemImage: "folder.badge.gearshape")

@@ -6,20 +6,21 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let viewModel = LauncherViewModel()
     private var launcherWindow: NSWindow?
-    private var pendingLaunchTarget: String?
+    private var pendingLaunchTargets: [String] = []
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments.dropFirst().filter {
             !$0.hasPrefix("-psn") && !$0.hasPrefix("-NS") && !$0.hasPrefix("-apple")
         }
-        pendingLaunchTarget = args.first
+        pendingLaunchTargets = Array(args)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         showLauncherWindow()
-        if let pendingLaunchTarget {
-            self.pendingLaunchTarget = nil
-            viewModel.launch(pendingLaunchTarget)
+        if !pendingLaunchTargets.isEmpty {
+            let targets = pendingLaunchTargets
+            pendingLaunchTargets.removeAll()
+            viewModel.launch(targets)
         }
     }
 
@@ -28,16 +29,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ sender: NSApplication, openFiles filenames: [String]) {
-        guard let filename = filenames.first else { return }
+        guard !filenames.isEmpty else { return }
         showLauncherWindow()
-        viewModel.launch(filename)
+        viewModel.launch(filenames)
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let url = urls.first else { return }
+        guard !urls.isEmpty else { return }
         showLauncherWindow()
-        let target = url.isFileURL ? url.path : url.absoluteString
-        viewModel.launch(target)
+        let targets = urls.map { url in
+            url.isFileURL ? url.path : url.absoluteString
+        }
+        viewModel.launch(targets)
     }
 
     func applicationShouldHandleReopen(
