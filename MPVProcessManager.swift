@@ -32,6 +32,10 @@ final class MPVLaunchSession {
         static let idleStateProbe = 2
     }
 
+    private enum IPCObserverID {
+        static let idleState = 1
+    }
+
     private enum IPCProtocol {
         // MPV's normal JSON messages are only a few kilobytes. One mebibyte
         // leaves ample room for future fields while preventing an unterminated
@@ -41,7 +45,7 @@ final class MPVLaunchSession {
 
     private enum IPCEvent: Sendable {
         case fileLoaded
-        case idleBeforeLoad
+        case idleWithoutLoadedFile
         case loadFailed(String?)
         case monitoringFailed(String)
     }
@@ -55,8 +59,10 @@ final class MPVLaunchSession {
 
     private var phase = Phase.initialized
     private var didLoadFile = false
+    private var didEncounterLoadFailure = false
     private var didConnectToIPC = false
-    private var ipcFailureReason: String?
+    private var pendingLoadFailureReason: String?
+    private var terminalFailureReason: String?
     private var activeIPCDescriptor: Int32?
     private var ipcTask: Task<Void, Never>?
     private var windowTask: Task<Void, Never>?
@@ -291,6 +297,13 @@ final class MPVLaunchSession {
             [
                 "command": ["get_property", "idle-active"],
                 "request_id": IPCRequestID.idleStateProbe
+            ],
+            [
+                "command": [
+                    "observe_property",
+                    IPCObserverID.idleState,
+                    "idle-active"
+                ]
             ]
         ]
 
@@ -344,7 +357,7 @@ final class MPVLaunchSession {
                   !self.didConnectToIPC else {
                 return
             }
-            self.recordIPCFailure(
+            self.recordTerminalFailure(
                 "MPV did not create its control socket, so the launcher could not observe the target opening."
             )
         }
@@ -467,9 +480,16 @@ final class MPVLaunchSession {
         if event["request_id"] as? Int == IPCRequestID.idleStateProbe {
             if event["error"] as? String == "success",
                event["data"] as? Bool == true {
-                return .idleBeforeLoad
+                return .idleWithoutLoadedFile
             }
             return nil
+        }
+
+        if event["event"] as? String == "property-change",
+           event["id"] as? Int == IPCObserverID.idleState,
+           event["name"] as? String == "idle-active",
+           event["data"] as? Bool == true {
+            return .idleWithoutLoadedFile
         }
 
         if event["event"] as? String == "file-loaded" {
@@ -486,28 +506,46 @@ final class MPVLaunchSession {
         switch event {
         case .fileLoaded:
             recordFileLoaded()
-        case .idleBeforeLoad:
-            recordIdleBeforeLoad()
+        case .idleWithoutLoadedFile:
+            recordIdleWithoutLoadedFile()
         case .loadFailed(let reason):
-            recordIPCFailure(reason)
+            recordLoadFailure(reason)
         case .monitoringFailed(let reason):
-            recordIPCFailure(reason)
+            recordTerminalFailure(reason)
         }
     }
 
-    private func recordIdleBeforeLoad() {
-        if phase == .observing, !didLoadFile, ipcFailureReason == nil {
-            recordIPCFailure("MPV returned to idle before it finished loading the target.")
+    private func recordIdleWithoutLoadedFile() {
+        guard phase == .observing,
+              !didLoadFile,
+              terminalFailureReason == nil else {
+            return
         }
+        recordTerminalFailure(
+            pendingLoadFailureReason
+                ?? "MPV returned to idle before it finished loading the target."
+        )
     }
 
-    private func recordIPCFailure(_ reason: String?) {
-        guard phase == .observing, ipcFailureReason == nil else { return }
-        ipcFailureReason = reason ?? "MPV reported an error while loading the target."
+    private func recordLoadFailure(_ reason: String?) {
+        guard phase == .observing else { return }
+        didEncounterLoadFailure = true
 
-        // Configurations using idle=yes can keep MPV alive after a failed load.
-        // Terminating here guarantees the user sees the error instead of an
-        // indefinite loading screen.
+        // MPV normally advances to the next playlist entry after an error.
+        // Retain the failure for the all-failed case, but do not interrupt that
+        // normal playlist behavior.
+        guard !didLoadFile, pendingLoadFailureReason == nil else { return }
+        pendingLoadFailureReason =
+            reason ?? "MPV reported an error while loading the target."
+    }
+
+    private func recordTerminalFailure(_ reason: String) {
+        guard phase == .observing, terminalFailureReason == nil else { return }
+        terminalFailureReason = reason
+
+        // Configurations using idle=yes keep MPV alive after every playlist
+        // entry fails. Once MPV reports that it is idle, terminate it so the
+        // launcher can present the retained error instead of waiting forever.
         if process.isRunning {
             process.terminate()
         }
@@ -516,6 +554,7 @@ final class MPVLaunchSession {
     private func recordFileLoaded() {
         guard phase == .observing else { return }
         didLoadFile = true
+        pendingLoadFailureReason = nil
 
         // Window enumeration inspects the system-wide on-screen window list.
         // Delay it until MPV confirms the file loaded so slow targets do not
@@ -549,15 +588,18 @@ final class MPVLaunchSession {
         reason: Process.TerminationReason
     ) {
         guard !phase.isTerminal else { return }
-        let eventFailureReason = ipcFailureReason
+        let eventFailureReason =
+            terminalFailureReason ?? pendingLoadFailureReason
 
         // A very short target can finish after MPV reports file-loaded but
         // before the window/audio fallback declares the launch ready. That is a
-        // successful launch, not an early-startup failure.
+        // successful launch, not an early-startup failure. MPV can exit with a
+        // nonzero status after successfully loading a later playlist entry if
+        // an earlier entry failed.
         if didLoadFile,
            eventFailureReason == nil,
            reason == .exit,
-           status == 0 {
+           (status == 0 || didEncounterLoadFailure) {
             finishSuccessfully()
             return
         }
