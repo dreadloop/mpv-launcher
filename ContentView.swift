@@ -40,6 +40,11 @@ private final class DropAccumulator {
 
 @MainActor
 final class LauncherViewModel: ObservableObject {
+    private struct PendingPartialLaunch {
+        let targets: [String]
+        let remember: Bool
+    }
+
     enum LaunchState {
         case idle
         case loading(targets: [String], description: String)
@@ -56,10 +61,13 @@ final class LauncherViewModel: ObservableObject {
     @Published var canReopenLastLaunch = MPVProcessManager.canReopenLastLaunch
     @Published var isShowingConfigCreationAlert = false
     @Published var isShowingConfigDirectoryError = false
+    @Published var isShowingPartialValidationAlert = false
     @Published private(set) var configDirectoryErrorMessage = ""
+    @Published private(set) var partialValidationMessage = ""
     @Published private(set) var launchState: LaunchState = .idle
 
     private var launchSession: MPVLaunchSession?
+    private var pendingPartialLaunch: PendingPartialLaunch?
 
     func launch(_ target: String, remember: Bool = true) {
         launch([target], remember: remember)
@@ -67,7 +75,52 @@ final class LauncherViewModel: ObservableObject {
 
     func launch(_ targets: [String], remember: Bool = true) {
         cancelActiveLaunch()
+        clearPendingPartialLaunch()
+        isShowingURLSheet = false
+        launchState = .idle
 
+        var validTargets: [String] = []
+        var skippedItems: [(target: String, failure: MPVLaunchFailure)] = []
+
+        for target in targets {
+            switch MPVProcessManager.validatedTarget(target) {
+            case .success:
+                validTargets.append(target)
+            case .failure(let failure):
+                skippedItems.append((target, failure))
+            }
+        }
+
+        if !validTargets.isEmpty, !skippedItems.isEmpty {
+            pendingPartialLaunch = PendingPartialLaunch(
+                targets: validTargets,
+                remember: remember
+            )
+            partialValidationMessage = partialValidationDescription(
+                skippedItems: skippedItems,
+                validCount: validTargets.count
+            )
+            isShowingPartialValidationAlert = true
+            return
+        }
+
+        startLaunch(targets, remember: remember)
+    }
+
+    func openRemainingItems() {
+        guard let pendingPartialLaunch else { return }
+        clearPendingPartialLaunch()
+        startLaunch(
+            pendingPartialLaunch.targets,
+            remember: pendingPartialLaunch.remember
+        )
+    }
+
+    func cancelPartialLaunch() {
+        clearPendingPartialLaunch()
+    }
+
+    private func startLaunch(_ targets: [String], remember: Bool) {
         let displayTarget = displayDescription(for: targets)
         isShowingURLSheet = false
         launchState = .loading(
@@ -260,6 +313,48 @@ final class LauncherViewModel: ObservableObject {
         session?.cancel()
     }
 
+    private func clearPendingPartialLaunch() {
+        pendingPartialLaunch = nil
+        partialValidationMessage = ""
+        isShowingPartialValidationAlert = false
+    }
+
+    private func partialValidationDescription(
+        skippedItems: [(target: String, failure: MPVLaunchFailure)],
+        validCount: Int
+    ) -> String {
+        let maximumListedItems = 5
+        var lines = skippedItems.prefix(maximumListedItems).map { item in
+            "• \(displayName(for: item.target)): \(item.failure.message)"
+        }
+
+        if skippedItems.count > maximumListedItems {
+            let remainingCount = skippedItems.count - maximumListedItems
+            let remainingWord = remainingCount == 1 ? "item" : "items"
+            lines.append(
+                "• \(remainingCount) more \(remainingWord)"
+            )
+        }
+
+        let skippedWord = skippedItems.count == 1 ? "item" : "items"
+        let itemWord = validCount == 1 ? "item" : "items"
+        return """
+        \(skippedItems.count) \(skippedWord) can’t be opened and will be skipped:
+
+        \(lines.joined(separator: "\n"))
+
+        Open the remaining \(validCount) \(itemWord)?
+        """
+    }
+
+    private func displayName(for target: String) -> String {
+        let resolved = MPVProcessManager.resolveTarget(target)
+        if FileManager.default.fileExists(atPath: resolved) {
+            return URL(fileURLWithPath: resolved).lastPathComponent
+        }
+        return resolved
+    }
+
     private func displayDescription(for targets: [String]) -> String {
         if targets.count == 1, let target = targets.first {
             return MPVProcessManager.resolveTarget(target)
@@ -295,6 +390,15 @@ struct ContentView: View {
             }
         }
         .frame(width: 340, height: 338)
+        .alert(
+            "Some Items Can’t Be Opened",
+            isPresented: $viewModel.isShowingPartialValidationAlert
+        ) {
+            Button("Cancel", role: .cancel, action: viewModel.cancelPartialLaunch)
+            Button("Open Remaining", action: viewModel.openRemainingItems)
+        } message: {
+            Text(viewModel.partialValidationMessage)
+        }
         .alert(
             "MPV Config Folder Not Found",
             isPresented: $viewModel.isShowingConfigCreationAlert
