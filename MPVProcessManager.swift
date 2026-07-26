@@ -32,13 +32,22 @@ final class MPVLaunchSession {
         static let idleStateProbe = 2
     }
 
+    private enum IPCProtocol {
+        // MPV's normal JSON messages are only a few kilobytes. One mebibyte
+        // leaves ample room for future fields while preventing an unterminated
+        // or corrupt message from growing memory without bound.
+        static let maximumMessageSize = 1_048_576
+    }
+
     private enum IPCEvent: Sendable {
         case fileLoaded
         case idleBeforeLoad
         case loadFailed(String?)
+        case monitoringFailed(String)
     }
 
     private let process: Process
+    private let ipcDirectoryURL: URL
     private let ipcURL: URL
     private let targetDescription: String
     private let onReady: @MainActor @Sendable () -> Void
@@ -65,17 +74,14 @@ final class MPVLaunchSession {
         environment: [String: String],
         onReady: @MainActor @escaping @Sendable () -> Void,
         onFailure: @MainActor @escaping @Sendable (MPVLaunchFailure) -> Void
-    ) {
+    ) throws {
         self.targetDescription = target
         self.onReady = onReady
         self.onFailure = onFailure
 
-        let sessionID = UUID().uuidString
-        // sockaddr_un paths are limited to roughly 104 bytes on macOS. The
-        // per-user temporary directory is often already long enough that adding
-        // a UUID makes MPV reject the socket before launch observation begins.
-        let shortSessionID = sessionID.prefix(12)
-        ipcURL = URL(fileURLWithPath: "/tmp/mpvl-\(shortSessionID).sock")
+        let ipcURLs = try Self.createPrivateIPCURLs()
+        ipcDirectoryURL = ipcURLs.directory
+        ipcURL = ipcURLs.socket
 
         process = Process()
         process.executableURL = executableURL
@@ -87,6 +93,73 @@ final class MPVLaunchSession {
         process.environment = environment
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
+    }
+
+    private nonisolated static func createPrivateIPCURLs() throws -> (
+        directory: URL,
+        socket: URL
+    ) {
+        let directoryPath = "/tmp/mpvl-\(geteuid())-\(UUID().uuidString)"
+        guard Darwin.mkdir(directoryPath, mode_t(0o700)) == 0 else {
+            throw ipcSetupError(
+                code: errno,
+                description: "The launcher could not create its private MPV control directory."
+            )
+        }
+
+        guard Darwin.chmod(directoryPath, mode_t(0o700)) == 0 else {
+            let errorCode = errno
+            Darwin.rmdir(directoryPath)
+            throw ipcSetupError(
+                code: errorCode,
+                description: "The launcher could not secure its private MPV control directory."
+            )
+        }
+
+        var directoryInfo = stat()
+        guard Darwin.lstat(directoryPath, &directoryInfo) == 0 else {
+            let errorCode = errno
+            Darwin.rmdir(directoryPath)
+            throw ipcSetupError(
+                code: errorCode,
+                description: "The launcher could not verify its private MPV control directory."
+            )
+        }
+        guard directoryInfo.st_uid == geteuid(),
+              (directoryInfo.st_mode & mode_t(S_IFMT)) == mode_t(S_IFDIR),
+              (directoryInfo.st_mode & mode_t(0o077)) == 0 else {
+            Darwin.rmdir(directoryPath)
+            throw ipcSetupError(
+                code: EACCES,
+                description: "The launcher could not verify its private MPV control directory."
+            )
+        }
+
+        let socketPath = "\(directoryPath)/ipc.sock"
+        let socketAddress = sockaddr_un()
+        guard socketPath.utf8.count < MemoryLayout.size(ofValue: socketAddress.sun_path) else {
+            Darwin.rmdir(directoryPath)
+            throw ipcSetupError(
+                code: ENAMETOOLONG,
+                description: "The private MPV control socket path is too long."
+            )
+        }
+
+        return (
+            URL(fileURLWithPath: directoryPath, isDirectory: true),
+            URL(fileURLWithPath: socketPath)
+        )
+    }
+
+    private nonisolated static func ipcSetupError(
+        code: Int32,
+        description: String
+    ) -> NSError {
+        NSError(
+            domain: NSPOSIXErrorDomain,
+            code: Int(code),
+            userInfo: [NSLocalizedDescriptionKey: description]
+        )
     }
 
     func start() throws {
@@ -353,10 +426,23 @@ final class MPVLaunchSession {
 
             while let newline = pending.firstIndex(of: 0x0A) {
                 let line = pending.prefix(upTo: newline)
+                guard line.count <= IPCProtocol.maximumMessageSize else {
+                    await session.handleIPCEvent(.monitoringFailed(
+                        "MPV’s control socket sent an oversized message."
+                    ))
+                    return
+                }
                 pending.removeSubrange(...newline)
                 if let event = parseIPCEvent(Data(line)) {
                     await session.handleIPCEvent(event)
                 }
+            }
+
+            guard pending.count <= IPCProtocol.maximumMessageSize else {
+                await session.handleIPCEvent(.monitoringFailed(
+                    "MPV’s control socket sent an oversized unterminated message."
+                ))
+                return
             }
         }
     }
@@ -401,6 +487,8 @@ final class MPVLaunchSession {
         case .idleBeforeLoad:
             recordIdleBeforeLoad()
         case .loadFailed(let reason):
+            recordIPCFailure(reason)
+        case .monitoringFailed(let reason):
             recordIPCFailure(reason)
         }
     }
@@ -501,7 +589,8 @@ final class MPVLaunchSession {
     }
 
     private func cleanupIPCFile() {
-        try? FileManager.default.removeItem(at: ipcURL)
+        Darwin.unlink(ipcURL.path)
+        Darwin.rmdir(ipcDirectoryURL.path)
     }
 
     private func hasVisibleWindow(processIdentifier: Int32) -> Bool {
@@ -676,7 +765,7 @@ enum MPVProcessManager {
         environment["PATH"] = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:\(currentPath)"
 
         do {
-            let session = MPVLaunchSession(
+            let session = try MPVLaunchSession(
                 executableURL: mpvURL,
                 target: resolved,
                 environment: environment,
