@@ -207,6 +207,7 @@ struct ContentView: View {
             .tint(.indigo)
             .controlSize(.large)
             .keyboardShortcut("o", modifiers: .command)
+            .help("Choose a file to open in MPV")
 
             HStack(spacing: 10) {
                 Button(action: {
@@ -221,6 +222,7 @@ struct ContentView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.large)
                 .keyboardShortcut("o", modifiers: [.command, .shift])
+                .help("Enter a URL to open in MPV")
 
                 Button(action: viewModel.launchURLFromClipboard) {
                     HStack(spacing: 5) {
@@ -236,7 +238,7 @@ struct ContentView: View {
                 .controlSize(.large)
                 .keyboardShortcut("u", modifiers: .command)
                 .accessibilityLabel("Open Clipboard URL")
-                .help("Immediately open the URL currently on the clipboard")
+                .help("Open URL from clipboard")
             }
 
             Button(action: viewModel.reopenLastLaunch) {
@@ -249,7 +251,7 @@ struct ContentView: View {
             .controlSize(.large)
             .keyboardShortcut("r", modifiers: .command)
             .disabled(!viewModel.canReopenLastLaunch)
-            .help("Open MPV with the same target as the last successful launch")
+            .help("Open the last file or URL again")
 
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -277,6 +279,7 @@ struct ContentView: View {
             .onDrop(of: [.fileURL, .url], isTargeted: $viewModel.isTargeted) { providers in
                 viewModel.handleDrop(providers: providers)
             }
+            .help("Drop a file or URL to open it in MPV")
 
             Button(action: viewModel.openMPVConfigDirectory) {
                 Label("Open MPV Config Folder", systemImage: "folder.badge.gearshape")
@@ -284,7 +287,7 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
-            .help("Open ~/.config/mpv in Finder")
+            .help("Show the MPV config folder in Finder")
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 20)
@@ -409,6 +412,7 @@ struct URLInputSheet: View {
                 }
                 .buttonStyle(.borderless)
                 .font(.system(size: 12))
+                .help("Paste a URL from the clipboard")
 
                 Spacer()
 
@@ -422,6 +426,7 @@ struct URLInputSheet: View {
                 .tint(.indigo)
                 .keyboardShortcut(.defaultAction)
                 .disabled(urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .help("Open this URL in MPV")
             }
         }
         .padding(20)
