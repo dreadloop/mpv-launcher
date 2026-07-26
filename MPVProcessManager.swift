@@ -9,8 +9,12 @@ struct MPVLaunchFailure: Error, Equatable {
 }
 
 final class MPVLaunchSession: @unchecked Sendable {
+    private enum IPCRequestID {
+        static let fileFormatProbe = 1
+        static let idleStateProbe = 2
+    }
+
     private let process: Process
-    private let logURL: URL
     private let ipcURL: URL
     private let targetDescription: String
     private let onReady: () -> Void
@@ -21,7 +25,7 @@ final class MPVLaunchSession: @unchecked Sendable {
     private var isCancelled = false
     private var didLoadFile = false
     private var didSeeWindow = false
-    private var didRequestLoad = false
+    private var didConnectToIPC = false
     private var ipcFailureReason: String?
     private var ipcFileDescriptor: Int32 = -1
     private var windowTimer: DispatchSourceTimer?
@@ -44,8 +48,6 @@ final class MPVLaunchSession: @unchecked Sendable {
         self.onFailure = onFailure
 
         let sessionID = UUID().uuidString
-        let temporaryDirectory = FileManager.default.temporaryDirectory
-        logURL = temporaryDirectory.appendingPathComponent("mpv-launcher-\(sessionID).log")
         // sockaddr_un paths are limited to roughly 104 bytes on macOS. The
         // per-user temporary directory is often already long enough that adding
         // a UUID makes MPV reject the socket before launch observation begins.
@@ -55,10 +57,9 @@ final class MPVLaunchSession: @unchecked Sendable {
         process = Process()
         process.executableURL = executableURL
         process.arguments = [
-            "--msg-color=no",
-            "--log-file=\(logURL.path)",
             "--input-ipc-server=\(ipcURL.path)",
-            "--idle=once"
+            "--",
+            target
         ]
         process.environment = environment
         process.standardOutput = FileHandle.nullDevice
@@ -73,7 +74,7 @@ final class MPVLaunchSession: @unchecked Sendable {
         do {
             try process.run()
         } catch {
-            cleanupFiles()
+            cleanupIPCFile()
             throw error
         }
 
@@ -104,7 +105,7 @@ final class MPVLaunchSession: @unchecked Sendable {
         if process.isRunning {
             process.terminate()
         }
-        cleanupFiles()
+        cleanupIPCFile()
     }
 
     private func watchForMPVWindow() {
@@ -127,7 +128,7 @@ final class MPVLaunchSession: @unchecked Sendable {
             while self.shouldContinueWatching {
                 guard FileManager.default.fileExists(atPath: self.ipcURL.path),
                       let descriptor = self.connectToIPCSocket() else {
-                    usleep(100_000)
+                    usleep(10_000)
                     continue
                 }
 
@@ -140,45 +141,55 @@ final class MPVLaunchSession: @unchecked Sendable {
                 self.ipcFileDescriptor = descriptor
                 self.lock.unlock()
 
-                guard self.sendLoadRequestIfNeeded(to: descriptor) else {
-                    Darwin.close(descriptor)
-                    self.lock.lock()
-                    if self.ipcFileDescriptor == descriptor {
-                        self.ipcFileDescriptor = -1
-                    }
-                    self.lock.unlock()
-                    usleep(100_000)
+                guard self.sendMonitoringRequests(to: descriptor) else {
+                    self.closeIPCDescriptor(descriptor)
+                    usleep(10_000)
                     continue
                 }
 
                 self.readIPCEvents(from: descriptor)
-                Darwin.close(descriptor)
-
-                self.lock.lock()
-                if self.ipcFileDescriptor == descriptor {
-                    self.ipcFileDescriptor = -1
-                }
-                self.lock.unlock()
+                self.closeIPCDescriptor(descriptor)
             }
         }
     }
 
-    private func sendLoadRequestIfNeeded(to descriptor: Int32) -> Bool {
-        lock.lock()
-        let needsRequest = !didRequestLoad
-        lock.unlock()
-        guard needsRequest else { return true }
-
-        let command: [String: Any] = [
-            "command": ["loadfile", targetDescription, "replace"],
-            "request_id": 1
+    private func sendMonitoringRequests(to descriptor: Int32) -> Bool {
+        // The target is passed directly to MPV. These probes recover the current
+        // state if a very fast load or failure completed before IPC connected.
+        let requests: [[String: Any]] = [
+            [
+                "command": ["get_property", "file-format"],
+                "request_id": IPCRequestID.fileFormatProbe
+            ],
+            [
+                "command": ["get_property", "idle-active"],
+                "request_id": IPCRequestID.idleStateProbe
+            ]
         ]
-        guard var data = try? JSONSerialization.data(withJSONObject: command) else {
+
+        for request in requests {
+            guard sendIPCMessage(request, to: descriptor) else {
+                return false
+            }
+        }
+
+        lock.lock()
+        didConnectToIPC = true
+        lock.unlock()
+        ipcStartupTimeout?.cancel()
+        return true
+    }
+
+    private func sendIPCMessage(
+        _ message: [String: Any],
+        to descriptor: Int32
+    ) -> Bool {
+        guard var data = try? JSONSerialization.data(withJSONObject: message) else {
             return false
         }
         data.append(0x0A)
 
-        let sentSuccessfully = data.withUnsafeBytes { bytes -> Bool in
+        return data.withUnsafeBytes { bytes -> Bool in
             guard let baseAddress = bytes.baseAddress else { return false }
             var sent = 0
             while sent < bytes.count {
@@ -196,14 +207,6 @@ final class MPVLaunchSession: @unchecked Sendable {
             }
             return true
         }
-
-        if sentSuccessfully {
-            lock.lock()
-            didRequestLoad = true
-            lock.unlock()
-            ipcStartupTimeout?.cancel()
-        }
-        return sentSuccessfully
     }
 
     private func scheduleIPCStartupTimeout() {
@@ -211,13 +214,13 @@ final class MPVLaunchSession: @unchecked Sendable {
             guard let self else { return }
 
             self.lock.lock()
-            let didConnect = self.didRequestLoad
+            let didConnect = self.didConnectToIPC
             let alreadyFinished = self.isFinished
             self.lock.unlock()
 
             guard !didConnect, !alreadyFinished else { return }
             self.recordIPCFailure(
-                "MPV did not create its control socket, so the launcher could not observe the file opening."
+                "MPV did not create its control socket, so the launcher could not observe the target opening."
             )
         }
         ipcStartupTimeout = timeout
@@ -233,6 +236,18 @@ final class MPVLaunchSession: @unchecked Sendable {
     private func connectToIPCSocket() -> Int32? {
         let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
         guard descriptor >= 0 else { return nil }
+
+        var noSignal: Int32 = 1
+        guard setsockopt(
+            descriptor,
+            SOL_SOCKET,
+            SO_NOSIGPIPE,
+            &noSignal,
+            socklen_t(MemoryLayout.size(ofValue: noSignal))
+        ) == 0 else {
+            Darwin.close(descriptor)
+            return nil
+        }
 
         var address = sockaddr_un()
         address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
@@ -272,6 +287,15 @@ final class MPVLaunchSession: @unchecked Sendable {
         return descriptor
     }
 
+    private func closeIPCDescriptor(_ descriptor: Int32) {
+        lock.lock()
+        if ipcFileDescriptor == descriptor {
+            ipcFileDescriptor = -1
+        }
+        lock.unlock()
+        Darwin.close(descriptor)
+    }
+
     private func readIPCEvents(from descriptor: Int32) {
         var pending = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)
@@ -299,10 +323,18 @@ final class MPVLaunchSession: @unchecked Sendable {
             return
         }
 
-        if event["request_id"] as? Int == 1,
-           let commandError = event["error"] as? String,
-           commandError != "success" {
-            recordIPCFailure("MPV rejected the load command: \(commandError)")
+        if event["request_id"] as? Int == IPCRequestID.fileFormatProbe {
+            if event["error"] as? String == "success" {
+                recordFileLoaded()
+            }
+            return
+        }
+
+        if event["request_id"] as? Int == IPCRequestID.idleStateProbe {
+            if event["error"] as? String == "success",
+               event["data"] as? Bool == true {
+                recordIdleBeforeLoad()
+            }
             return
         }
 
@@ -311,6 +343,16 @@ final class MPVLaunchSession: @unchecked Sendable {
         } else if event["event"] as? String == "end-file",
                   event["reason"] as? String == "error" {
             recordIPCFailure(event["file_error"] as? String)
+        }
+    }
+
+    private func recordIdleBeforeLoad() {
+        lock.lock()
+        let shouldFail = !isFinished && !didLoadFile && ipcFailureReason == nil
+        lock.unlock()
+
+        if shouldFail {
+            recordIPCFailure("MPV returned to idle before it finished loading the target.")
         }
     }
 
@@ -388,7 +430,7 @@ final class MPVLaunchSession: @unchecked Sendable {
         if descriptor >= 0 {
             Darwin.shutdown(descriptor, SHUT_RDWR)
         }
-        cleanupFiles()
+        cleanupIPCFile()
         DispatchQueue.main.async(execute: onReady)
     }
 
@@ -412,17 +454,10 @@ final class MPVLaunchSession: @unchecked Sendable {
             Darwin.shutdown(descriptor, SHUT_RDWR)
         }
 
-        let log = (try? String(contentsOf: logURL, encoding: .utf8)) ?? ""
-        try? FileManager.default.removeItem(at: logURL)
-        try? FileManager.default.removeItem(at: ipcURL)
+        cleanupIPCFile()
 
         guard !wasCancelled else { return }
 
-        let usefulDetails = Self.usefulErrorDetails(from: log)
-        let combinedDetails = [eventFailureReason, usefulDetails]
-            .compactMap { $0 }
-            .filter { !$0.isEmpty }
-            .joined(separator: "\n")
         let failureMessage: String
         if eventFailureReason != nil {
             failureMessage = "MPV reported that it could not load “\(targetDescription)”."
@@ -434,15 +469,14 @@ final class MPVLaunchSession: @unchecked Sendable {
         let failure = MPVLaunchFailure(
             title: "MPV Couldn’t Open This Target",
             message: failureMessage,
-            details: combinedDetails.isEmpty ? nil : combinedDetails
+            details: eventFailureReason
         )
         DispatchQueue.main.async {
             self.onFailure(failure)
         }
     }
 
-    private func cleanupFiles() {
-        try? FileManager.default.removeItem(at: logURL)
+    private func cleanupIPCFile() {
         try? FileManager.default.removeItem(at: ipcURL)
     }
 
@@ -470,53 +504,6 @@ final class MPVLaunchSession: @unchecked Sendable {
         }
     }
 
-    private static func usefulErrorDetails(from log: String) -> String? {
-        let ansiPattern = #"\u{001B}\[[0-9;]*[A-Za-z]"#
-        let cleaned = log
-            .replacingOccurrences(of: ansiPattern, with: "", options: .regularExpression)
-            .replacingOccurrences(of: "\r", with: "\n")
-
-        let ignoredPhrases = [
-            "Exiting... (Errors when loading file)",
-            "Exiting... (End of file)",
-            "Resuming playback.",
-            "Error received in message reply handler:",
-            "Connection Invalid error for service"
-        ]
-        let lines = cleaned
-            .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter {
-                !$0.isEmpty
-                    && !ignoredPhrases.contains(where: $0.contains)
-                    && !$0.contains("scheduleApplicationNotification")
-            }
-
-        guard !lines.isEmpty else { return nil }
-
-        let importantTerms = [
-            "][e][", "][w][", "error", "failed", "unable",
-            "could not", "not found", "no video or audio"
-        ]
-        let importantLines = lines.filter { line in
-            let lowercased = line.lowercased()
-            return importantTerms.contains(where: lowercased.contains)
-                && !lowercased.contains("json-subprocess-result")
-        }
-
-        let selected = importantLines.isEmpty ? Array(lines.suffix(8)) : importantLines
-        var seen = Set<String>()
-        let unique = selected.compactMap { line -> String? in
-            let displayLine = line.replacingOccurrences(
-                of: #"^\[[^\]]+\]\[[^\]]+\]\[[^\]]+\]\s*"#,
-                with: "",
-                options: .regularExpression
-            )
-            guard seen.insert(displayLine).inserted else { return nil }
-            return displayLine
-        }
-        return unique.suffix(8).joined(separator: "\n")
-    }
 }
 
 enum MPVProcessManager {
