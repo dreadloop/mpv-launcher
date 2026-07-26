@@ -643,6 +643,10 @@ enum MPVProcessManager {
         return target
     }
 
+    static func clearLastLaunch() {
+        UserDefaults.standard.removeObject(forKey: lastTargetKey)
+    }
+
     static func findMPVURL() -> URL? {
         let fileManager = FileManager.default
         let candidates = [

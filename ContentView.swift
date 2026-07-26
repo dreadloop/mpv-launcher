@@ -129,6 +129,11 @@ final class LauncherViewModel: ObservableObject {
         launch(target, remember: false)
     }
 
+    func clearLastLaunch() {
+        MPVProcessManager.clearLastLaunch()
+        canReopenLastLaunch = false
+    }
+
     func openMPVConfigDirectory() {
         var isDirectory: ObjCBool = false
         let exists = FileManager.default.fileExists(
@@ -270,17 +275,31 @@ struct ContentView: View {
                 .help("Open URL from clipboard")
             }
 
-            Button(action: viewModel.reopenLastLaunch) {
-                Label("Reopen Last", systemImage: "arrow.counterclockwise")
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
+            HStack(spacing: 8) {
+                Button(action: viewModel.reopenLastLaunch) {
+                    Label("Reopen Last", systemImage: "arrow.counterclockwise")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(!viewModel.canReopenLastLaunch)
+                .help("Open the last file or URL again")
+
+                Button(action: viewModel.clearLastLaunch) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 18)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .disabled(!viewModel.canReopenLastLaunch)
+                .accessibilityLabel("Clear Last Launch")
+                .help("Forget the last file or URL")
             }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .keyboardShortcut("r", modifiers: .command)
-            .disabled(!viewModel.canReopenLastLaunch)
-            .help("Open the last file or URL again")
 
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
