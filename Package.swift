@@ -8,13 +8,27 @@ let package = Package(
         .executableTarget(
             name: "MPVLauncher",
             path: ".",
-            exclude: ["Info.plist", "build.sh"],
+            exclude: [
+                "AppIcon.icns",
+                "Info.plist",
+                "MPV Launcher.app",
+                "README.md",
+                "Tests",
+                "build.sh",
+                "icon.jpg",
+                "icon.png"
+            ],
             sources: [
                 "MPVProcessManager.swift",
                 "AppDelegate.swift",
                 "ContentView.swift",
                 "MPVLauncherApp.swift"
             ]
+        ),
+        .testTarget(
+            name: "MPVLauncherTests",
+            dependencies: ["MPVLauncher"],
+            path: "Tests"
         )
     ]
 )

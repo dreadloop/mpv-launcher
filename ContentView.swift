@@ -73,6 +73,13 @@ final class LauncherViewModel: ObservableObject {
         launch([target], remember: remember)
     }
 
+    func launchURL(_ target: String, remember: Bool = true) {
+        launch(
+            MPVProcessManager.normalizedWebURLInput(target),
+            remember: remember
+        )
+    }
+
     func launch(_ targets: [String], remember: Bool = true) {
         cancelActiveLaunch()
         clearPendingPartialLaunch()
@@ -219,7 +226,7 @@ final class LauncherViewModel: ObservableObject {
             return
         }
 
-        launch(target)
+        launchURL(target)
     }
 
     func handleDrop(providers: [NSItemProvider]) -> Bool {
@@ -553,7 +560,7 @@ struct ContentView: View {
             URLInputSheet(
                 urlText: $viewModel.inputURL,
                 onPlay: { target in
-                    viewModel.launch(target)
+                    viewModel.launchURL(target)
                 },
                 onCancel: {
                     viewModel.isShowingURLSheet = false
@@ -656,12 +663,18 @@ struct URLInputSheet: View {
             Text("Open URL in MPV")
                 .font(.system(size: 16, weight: .bold))
 
-            TextField("https://...", text: $urlText)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 13, design: .monospaced))
-                .onSubmit {
-                    playIfValid()
-                }
+            VStack(alignment: .leading, spacing: 5) {
+                TextField("example.com/video", text: $urlText)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 13, design: .monospaced))
+                    .onSubmit {
+                        playIfValid()
+                    }
+
+                Text("You can leave off https:// — it will be added automatically.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
 
             HStack {
                 Button(action: {

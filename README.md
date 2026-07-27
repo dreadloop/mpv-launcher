@@ -27,6 +27,7 @@ distribution build.
 
 - Pick one or more files or folders.
 - Enter a URL, use the clipboard shortcut, or drag items onto the window.
+  For normal web addresses, `https://` is optional.
 - Use **Reopen Last** to repeat the last successful launch.
 - Use **Open MPV Config Folder** to open or create `~/.config/mpv`.
 
@@ -47,6 +48,7 @@ trash button to clear them.
 
 - **MPV Not Found:** install mpv in `/opt/homebrew/bin` or `/usr/local/bin`, or
   add it to `PATH`.
-- **A URL fails:** include its scheme, such as `https://`.
+- **A URL fails:** check that the address is complete and doesn’t contain spaces
+  or other invalid characters.
 - **Custom mpv behavior:** inspect your configuration with **Open MPV Config
   Folder**.

@@ -746,6 +746,22 @@ enum MPVProcessManager {
         return normalized
     }
 
+    /// Normalizes text from explicit URL entry points, not general launch input.
+    nonisolated static func normalizedWebURLInput(_ input: String) -> String {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return trimmed }
+
+        if trimmed.hasPrefix("//") {
+            return "https:\(trimmed)"
+        }
+
+        if URLComponents(string: trimmed)?.scheme != nil {
+            return trimmed
+        }
+
+        return "https://\(trimmed)"
+    }
+
     private static func targetResolution(
         _ target: String
     ) -> Result<String, MPVLaunchFailure> {
