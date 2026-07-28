@@ -65,6 +65,10 @@ The bundle registers `mpv://`, but the code does not unwrap wrapped web URLs.
 Never document `mpv://https://…` as supported unless translation is implemented
 and tested.
 
+Startup command-line arguments are deliberately not a media-target entry point.
+Do not reintroduce argument parsing unless the user explicitly requests that
+product behavior.
+
 ## Where changes belong
 
 - `MPVLauncherApp.swift`: app entry only.

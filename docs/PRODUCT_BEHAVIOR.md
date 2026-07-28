@@ -30,7 +30,6 @@ whether the media itself is supported.
 | File picker | File-system paths | One batch |
 | Finder / LaunchServices files | File-system paths | One batch |
 | macOS open-URL event | File URL → path; other URL → absolute URL string | One batch |
-| Command-line arguments at app startup | Argument strings after macOS flags are removed | One batch |
 | Drag and drop | File URL → path; other URL → absolute URL string | One batch after every provider loads |
 | URL sheet | Trimmed text, with `https://` added if no scheme exists | Single target |
 | Clipboard URL button | Trimmed clipboard text, with `https://` added if no scheme exists | Single target |
@@ -196,6 +195,8 @@ implementation and this contract are intentionally changed.
   it has no Developer ID signature or notarization.
 - There is no updater, installer, preferences UI, telemetry, or media playback
   engine.
+- Startup command-line arguments are deliberately not accepted as media
+  targets. Terminal automation should invoke mpv directly.
 - mpv output is not captured for a diagnostic log.
 - Bare scheme-less web text is normalized only in explicit URL entry points.
 - The app does not verify that a target's codec, site, directory contents, or

@@ -12,7 +12,7 @@ observable behavior. This document explains how the implementation produces it.
 | File | Responsibility |
 | --- | --- |
 | `MPVLauncherApp.swift` | SwiftUI entry point; installs `AppDelegate` and suppresses an unused Settings window |
-| `AppDelegate.swift` | Owns the single shared view model and window; receives startup arguments, Finder files, and URL events |
+| `AppDelegate.swift` | Owns the single shared view model and window; receives Finder files and URL events |
 | `ContentView.swift` | UI, `LauncherViewModel`, launch-state transitions, input gathering, partial-validation prompts, config-folder actions |
 | `MPVProcessManager.swift` | Target normalization/resolution/validation, mpv discovery, persistence, child-process launch, IPC observation, cleanup |
 | `Info.plist` | Bundle identity, deployment target, icon, document types, URL scheme |
@@ -52,10 +52,6 @@ flowchart TD
 creates one `LauncherViewModel`, then embeds `ContentView` in a manually
 configured `NSWindow`. Reopening the app reuses and recenters this window.
 Closing the last window terminates the app.
-
-Startup arguments are captured during `applicationWillFinishLaunching`, after
-filtering macOS-injected `-psn`, `-NS`, and `-apple` flags. They are launched
-only after the app has finished launching and the window exists.
 
 Finder file events and URL events reuse the same view model and batch pipeline.
 The delegate does not launch one process per target.

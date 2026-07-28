@@ -6,22 +6,9 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let viewModel = LauncherViewModel()
     private var launcherWindow: NSWindow?
-    private var pendingLaunchTargets: [String] = []
-
-    func applicationWillFinishLaunching(_ notification: Notification) {
-        let args = CommandLine.arguments.dropFirst().filter {
-            !$0.hasPrefix("-psn") && !$0.hasPrefix("-NS") && !$0.hasPrefix("-apple")
-        }
-        pendingLaunchTargets = Array(args)
-    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         showLauncherWindow()
-        if !pendingLaunchTargets.isEmpty {
-            let targets = pendingLaunchTargets
-            pendingLaunchTargets.removeAll()
-            viewModel.launch(targets)
-        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
