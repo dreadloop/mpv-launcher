@@ -114,6 +114,40 @@ include:
 Keep tests deterministic: use temporary directories and synthetic data rather
 than network media or the user's real mpv configuration.
 
+### Deferred local test-toolchain setup
+
+Full Xcode installation is intentionally deferred on the primary development
+machine until macOS 27 leaves beta. The standalone Command Line Tools remain
+enough to build the app bundle, but they are not enough to compile this
+project's Swift Testing suites.
+
+With the macOS 27 beta Command Line Tools and Swift 6.4, the default SwiftBuild
+engine currently fails during initialization with the misleading diagnostic
+`Unknown error parsing property list`. The package manifest, project
+`Info.plist`, SDK settings, and SwiftBuild framework property lists have been
+validated; using a fresh build directory produces the same error. Selecting the
+deprecated native build system gets past that initialization failure, then
+correctly reports `no such module 'Testing'`.
+
+Do not respond by converting the suite to XCTest, adding a homegrown test
+runner, or weakening the package. Until the deferred setup is complete:
+
+- continue to run `./build.sh`, `plutil -lint Info.plist`,
+  `git diff --check`, and the relevant manual regression checks;
+- test planning, fixture design, and pure-logic boundaries may be prepared, but
+  new Swift Testing coverage is not complete until it compiles and passes; and
+- report `swift test` as unverified because the selected toolchain lacks the
+  `Testing` module, rather than reporting a project test failure.
+
+After macOS 27 is stable:
+
+1. Install a current full Xcode release compatible with the installed macOS.
+2. Select its developer directory with `xcode-select`.
+3. Complete Xcode's first-launch setup and confirm `xcodebuild -version`.
+4. Run `swift test` using the normal default build system.
+5. Only after that succeeds, begin or validate the broader automated test
+   expansion described above and remove this machine-specific deferral note.
+
 ## Manual smoke tests
 
 The app coordinates LaunchServices, AppKit, Finder, a real child process, Unix
