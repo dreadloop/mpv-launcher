@@ -1,0 +1,237 @@
+# Architecture
+
+MPV Launcher is a Swift 6, SwiftUI/AppKit macOS app with no third-party
+dependencies. It builds a conventional `.app` bundle with a small SwiftUI
+surface and launches mpv as a separate child process.
+
+The [product behavior contract](PRODUCT_BEHAVIOR.md) is the best reference for
+observable behavior. This document explains how the implementation produces it.
+
+## Component map
+
+| File | Responsibility |
+| --- | --- |
+| `MPVLauncherApp.swift` | SwiftUI entry point; installs `AppDelegate` and suppresses an unused Settings window |
+| `AppDelegate.swift` | Owns the single shared view model and window; receives startup arguments, Finder files, and URL events |
+| `ContentView.swift` | UI, `LauncherViewModel`, launch-state transitions, input gathering, partial-validation prompts, config-folder actions |
+| `MPVProcessManager.swift` | Target normalization/resolution/validation, mpv discovery, persistence, child-process launch, IPC observation, cleanup |
+| `Info.plist` | Bundle identity, deployment target, icon, document types, URL scheme |
+| `Package.swift` | Swift Package Manager targets used for compilation and tests |
+| `build.sh` | Optimized arm64 app-bundle assembly and LaunchServices registration |
+| `Tests/` | Swift Testing suites |
+
+There is no Xcode project. Any production source added or removed must be kept
+in sync in both `Package.swift` and `build.sh`.
+
+## End-to-end flow
+
+```mermaid
+flowchart TD
+    A["AppDelegate or UI entry point"] --> B{"Explicit URL text?"}
+    B -- "Yes" --> C["Trim and add https:// when scheme-less"]
+    B -- "No" --> D["Use general target normalization"]
+    C --> E["Resolve .webloc when applicable"]
+    D --> E
+    E --> F["Validate every target"]
+    F --> G{"Valid batch?"}
+    G -- "None valid" --> H["Show validation failure"]
+    G -- "Mixed" --> I["Ask whether to skip invalid items"]
+    I -- "Cancel" --> J["Return to idle"]
+    I -- "Open Remaining" --> K["Find mpv and create launch session"]
+    G -- "All valid" --> K
+    K --> L["Start mpv with private IPC socket and -- separator"]
+    L --> M{"Observed outcome"}
+    M -- "At least one file loaded" --> N["Remember resolved batch; terminate launcher"]
+    M -- "Startup/load failure" --> O["Keep launcher open; show failure"]
+    M -- "User cancel" --> P["Terminate pending mpv; return to idle"]
+```
+
+## App and UI ownership
+
+`MPVLauncherApp` delegates lifecycle handling to one `AppDelegate`. The delegate
+creates one `LauncherViewModel`, then embeds `ContentView` in a manually
+configured `NSWindow`. Reopening the app reuses and recenters this window.
+Closing the last window terminates the app.
+
+Startup arguments are captured during `applicationWillFinishLaunching`, after
+filtering macOS-injected `-psn`, `-NS`, and `-apple` flags. They are launched
+only after the app has finished launching and the window exists.
+
+Finder file events and URL events reuse the same view model and batch pipeline.
+The delegate does not launch one process per target.
+
+## View-model state and input coordination
+
+`LauncherViewModel` is isolated to `@MainActor` and owns:
+
+- the idle/loading/failure state shown by the root view;
+- modal sheets and alerts;
+- the active `MPVLaunchSession`;
+- a validated batch waiting for the user's mixed-input decision; and
+- the current availability of **Reopen Last**.
+
+Calling `launch` first cancels an existing active session and discards any
+pending mixed-batch decision. It validates targets once, keeps
+`ValidatedTarget` values, and passes those exact resolved values into process
+creation. This avoids validation-to-launch drift and prevents a `.webloc` file
+from being parsed twice.
+
+Drag providers load asynchronously. `DropAccumulator` preserves provider order
+by recording each result at its original index and launches only after all
+providers finish.
+
+## Target pipeline
+
+`MPVProcessManager.ValidatedTarget` separates:
+
+- `original`: input retained for retry;
+- `resolved`: the path or URL passed to mpv and stored after success; and
+- `displayName`: a concise batch label.
+
+`normalizedTarget` handles whitespace, `file://`, and `~/`. The separate
+`normalizedWebURLInput` function exists specifically for explicit web-input
+controls. Keeping them separate prevents a missing local filename from being
+silently converted into an HTTPS URL.
+
+`targetResolution` handles bounded `.webloc` parsing. `validatedTarget` then
+distinguishes existing local items, missing path-shaped items, and URLs. See
+[Target normalization and validation](PRODUCT_BEHAVIOR.md#target-normalization-and-validation)
+for the ordered rules.
+
+## Process launch
+
+`findMPVURL` checks fixed common installation paths first, then every directory
+on the app process's `PATH`. The child environment prepends common Homebrew
+`bin` and `sbin` locations so mpv can find tools such as `yt-dlp` in a GUI-app
+environment.
+
+The child is created with Foundation `Process`, not a shell:
+
+```text
+<mpv executable> --input-ipc-server=<private socket> -- <target 1> <target 2> …
+```
+
+The `--` separator is a security and correctness boundary: every user-controlled
+target after it is an operand, even if it begins with a hyphen. The launcher
+adds only its IPC option and otherwise leaves mpv configuration in control.
+
+Standard output and standard error are directed to the null device.
+
+## Launch-session state machine
+
+`MPVLaunchSession` is `@MainActor`-isolated. It owns the child `Process`, IPC
+resources, watcher tasks, accumulated outcome flags, and callbacks.
+
+```mermaid
+stateDiagram-v2
+    [*] --> initialized
+    initialized --> observing: "process.run succeeds"
+    initialized --> failed: "process.run fails"
+    observing --> succeeded: "load + window or fallback"
+    observing --> failed: "terminal load/startup outcome"
+    observing --> cancelled: "user/app cancellation"
+    succeeded --> [*]
+    failed --> [*]
+    cancelled --> [*]
+```
+
+Terminal phases are guarded so racing window, IPC, process-termination, timeout,
+and cancellation events cannot complete the session more than once.
+
+### IPC setup and watcher
+
+Before the child starts, the session creates a unique directory resembling
+`/tmp/mpvl-<uid>-<uuid>`:
+
+- `mkdir` and `chmod` set mode `0700`;
+- `lstat` verifies it is a directory owned by the effective user with no
+  group/other permissions; and
+- the socket path is checked against `sockaddr_un.sun_path` capacity.
+
+The actual socket is created by mpv. A detached task retries connecting every
+10 ms while the session is active. Once connected, it:
+
+1. probes `file-format` to recover a load that completed before connection;
+2. probes `idle-active` to recover an early all-failed state;
+3. observes future `idle-active` changes; and
+4. reads newline-delimited JSON events.
+
+Socket messages and unterminated buffers are limited to 1 MiB. Socket work is
+performed off the main thread; parsed events are delivered back to the
+main-actor session.
+
+If no connection is made within five seconds, the session records a terminal
+monitoring failure and terminates the child.
+
+### Success detection
+
+An IPC `file-loaded` event or successful `file-format` probe sets
+`didLoadFile`. Only then does the app start polling the on-screen window list.
+This avoids global window polling while a slow network target is loading.
+
+Success completes on the first of:
+
+- a visible, nontrivial, layer-zero window owned by the child PID;
+- a 750 ms post-load fallback for audio or suppressed windows; or
+- qualifying normal process termination after a confirmed load.
+
+Completion cancels the observers and removes the socket and directory. It does
+not terminate mpv.
+
+### Failure accumulation
+
+An `end-file` event with reason `error` is retained, but does not immediately
+fail a multi-target launch; mpv can advance to the next entry. If no entry ever
+loads and mpv becomes idle, the retained error becomes terminal. A successful
+later load clears the pending error.
+
+Process termination combines exit status, termination reason, confirmed-load
+state, and retained IPC errors into the final user-facing failure.
+
+### Cancellation and cleanup
+
+Cancellation moves the session to a terminal state, cancels watcher tasks,
+shuts down any active IPC descriptor to unblock its reader, terminates a running
+child, and unlinks the socket and directory. Cleanup functions tolerate already
+absent paths.
+
+## Persistence
+
+After `MPVLaunchSession` reports success, `MPVProcessManager.launch` stores the
+entire resolved target array in `UserDefaults` when `remember` is true.
+
+The current key is `lastMPVLaunchTargets`. A legacy
+`lastMPVLaunchTarget` string remains readable. Clearing removes both keys.
+Reopening passes `remember: false`, preventing a failed retry from modifying
+the stored launch.
+
+## Concurrency model
+
+- App delegate, view model, process manager, and launch-session mutation live on
+  `@MainActor`.
+- The blocking Unix-socket read loop lives in a detached task.
+- Cross-actor queries and IPC events use `await`.
+- Process termination callbacks hop explicitly back to `MainActor`.
+- UI callbacks capture owners weakly so a terminal session does not keep the UI
+  alive.
+
+When changing concurrency, preserve the single terminal transition and ensure a
+blocked socket read can still be interrupted during cancellation.
+
+## Architectural invariants
+
+These are design constraints, not incidental implementation details:
+
+1. There is at most one active launch session per view model.
+2. A batch creates at most one mpv process.
+3. Validation finishes before process creation.
+4. The resolved values validated are the values launched.
+5. Explicit web normalization is not general path normalization.
+6. User-controlled targets remain after an mpv `--` separator.
+7. Process creation alone is never considered launch success.
+8. One failed playlist item does not preempt a later valid item.
+9. mpv remains alive after successful handoff.
+10. The pending mpv child is terminated on cancellation or terminal all-failed
+    behavior.
+11. Persistence happens only after observed acceptance.
+12. IPC paths stay private, bounded, unique, verified, and cleaned up.

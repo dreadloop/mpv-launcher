@@ -1,54 +1,147 @@
 # MPV Launcher
 
-A tiny native macOS launcher for opening files, folders, playlists, and URLs in
-[mpv](https://mpv.io/). It stays out of the way: choose or drop something, and
-the launcher closes once mpv accepts it.
+MPV Launcher is a small native macOS front end for opening files, folders,
+playlists, and network URLs in [mpv](https://mpv.io/). It validates the input,
+starts mpv, waits until mpv has accepted at least one target, and then gets out
+of the way.
+
+The project is intentionally narrow: it does not play media itself or replace
+mpv's configuration. It makes common launch workflows feel like a normal Mac
+app.
+
+## Features
+
+- Open one or many files or folders with a picker, Finder, or drag and drop.
+- Open URLs from a text field or the clipboard; `https://` is added when the
+  explicit URL input has no scheme.
+- Resolve macOS `.webloc` internet shortcuts before passing them to mpv.
+- Send a valid multi-item batch to one mpv process as a playlist.
+- Offer to skip invalid items when the rest of a batch is usable.
+- Reopen or forget the most recently accepted launch.
+- Open, or offer to create, `~/.config/mpv`.
+- Report startup and load failures instead of closing optimistically.
 
 ## Requirements
 
 - macOS 12 or newer
-- Apple Silicon (the current build script targets `arm64`)
-- [mpv](https://mpv.io/installation/) installed in Homebrew’s standard location
-  or available on `PATH`
+- Apple Silicon for the provided build script
+- [mpv](https://mpv.io/installation/) installed in one of these locations:
+  `/opt/homebrew/bin/mpv`, `/usr/local/bin/mpv`, `/usr/bin/mpv`,
+  `~/.homebrew/bin/mpv`, or a directory on `PATH`
 - Xcode Command Line Tools to build the app
+- A current full Xcode installation to run the Swift Testing-based test suite
 
-## Build and run
+## Build and install
+
+From the repository root:
 
 ```sh
 ./build.sh
 open "MPV Launcher.app"
 ```
 
-Move `MPV Launcher.app` to `/Applications` if you want it available system-wide.
-Build the app locally; the script does not create a signed or notarized
-distribution build.
+The script creates `MPV Launcher.app` in the repository. Move that bundle to
+`/Applications` if you want it available system-wide or in Finder's **Open
+With** menu.
+
+The build is:
+
+- compiled for `arm64-apple-macosx12.0`;
+- optimized;
+- assembled directly with `swiftc`, rather than through an Xcode project; and
+- ad hoc linker-signed, with no Developer ID signature or notarization.
+
+It is therefore a local development build, not a distribution-ready release.
 
 ## Use
 
-- Pick one or more files or folders.
-- Enter a URL, use the clipboard shortcut, or drag items onto the window.
-  For normal web addresses, `https://` is optional.
-- Use **Reopen Last** to repeat the last successful launch.
-- Use **Open MPV Config Folder** to open or create `~/.config/mpv`.
+| Action | Control | Shortcut |
+| --- | --- | --- |
+| Choose files or folders | **Open File…** | <kbd>⌘O</kbd> |
+| Enter a URL | **Open URL…** | <kbd>⇧⌘O</kbd> |
+| Open a URL from the clipboard | **URL** clipboard button | <kbd>⌘U</kbd> |
+| Repeat the stored launch | **Reopen Last** | <kbd>⌘R</kbd> |
+| Forget the stored launch | Trash button | — |
 
-The registered `mpv://` URL handler can wrap another URL, for example:
+You can also:
 
-```sh
-open "mpv://https://example.com/video"
-```
+- drop one or more files or URLs onto the drop area;
+- use **Open With → MPV Launcher** in Finder; or
+- click **Open MPV Config Folder** to reveal `~/.config/mpv`. If the directory
+  does not exist, the app asks before creating it.
+
+The loading screen remains visible until mpv reports a loaded target. For video,
+the launcher normally closes as soon as mpv's window appears. Audio-only media
+or configurations that suppress the video window use a short fallback after
+mpv confirms the load.
+
+### Accepted input
+
+MPV Launcher checks that local paths exist and are readable. It does not decide
+whether mpv supports a particular file, directory layout, playlist, codec, or
+URL service; mpv remains the authority on media compatibility.
+
+URLs entered in the URL sheet or read from the clipboard are trimmed and gain
+an `https://` prefix if they do not already have a scheme. Other entry points
+must already provide a complete URL.
+
+For a mixed batch, the app lists the invalid items and asks whether to open the
+remaining valid ones. Once handed to mpv, the batch follows mpv's normal
+playlist behavior, including advancing past an entry that fails.
+
+> **Custom URL scheme limitation:** the app bundle currently registers the
+> `mpv://` scheme, but the implementation passes such a URL to mpv verbatim. It
+> does not decode `mpv://https://…` into an `https://…` target, so that wrapper
+> form is not a supported way to open web media.
 
 ## Privacy
 
-MPV Launcher has no telemetry and makes no network requests itself. Network
-playback is handled by mpv. **Reopen Last** stores the resolved file paths or
-full URLs from the last successful launch in local macOS preferences; use the
-trash button to clear them.
+MPV Launcher contains no telemetry and makes no network requests itself.
+Network access and playback are performed by the separate mpv process.
+
+After mpv accepts a launch, the app stores the complete resolved target list in
+local macOS preferences for **Reopen Last**. That data can contain local file
+paths or full URLs, including private query parameters or tokens. Use the trash
+button beside **Reopen Last** to remove it.
 
 ## Troubleshooting
 
-- **MPV Not Found:** install mpv in `/opt/homebrew/bin` or `/usr/local/bin`, or
-  add it to `PATH`.
-- **A URL fails:** check that the address is complete and doesn’t contain spaces
-  or other invalid characters.
-- **Custom mpv behavior:** inspect your configuration with **Open MPV Config
-  Folder**.
+### MPV is not found
+
+Install mpv with Homebrew or make sure the executable is in one of the locations
+listed under [Requirements](#requirements). GUI apps often inherit a smaller
+`PATH` than your interactive shell, which is why the common Homebrew locations
+are checked explicitly.
+
+### A URL is rejected
+
+Use **Open URL…** or the clipboard URL button if you want the app to add
+`https://`. URLs delivered through other entry points need a scheme. HTTP(S),
+FTP(S), RTMP, and RTSP URLs also need a host name.
+
+### MPV starts but the launcher reports a failure
+
+MPV Launcher requires mpv's JSON IPC socket to observe whether a target loads.
+The app reports a failure if that socket never appears within five seconds, if
+every playlist entry fails, or if mpv exits before accepting a target. Check
+your mpv configuration and try the same target directly with mpv.
+
+### Finder does not show the app
+
+Move the built bundle to `/Applications`, launch it once, or rebuild it so the
+build script can register it with LaunchServices. The document registration is
+broad, but mpv still determines whether a selected item is playable.
+
+## Project documentation
+
+- [Product behavior](docs/PRODUCT_BEHAVIOR.md) — the user-visible contract and
+  regression checklist
+- [Architecture](docs/ARCHITECTURE.md) — launch flow, component boundaries,
+  lifecycle, security, and persistence
+- [Development](docs/DEVELOPMENT.md) — setup, build/test commands, manual
+  checks, and release hygiene
+- [AGENTS.md](AGENTS.md) — repository-specific operating instructions for
+  coding agents
+
+The implementation is the final authority. If behavior changes, update the
+relevant documentation and tests in the same change.

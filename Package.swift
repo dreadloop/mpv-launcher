@@ -10,11 +10,13 @@ let package = Package(
             path: ".",
             exclude: [
                 "AppIcon.icns",
+                "AGENTS.md",
                 "Info.plist",
                 "MPV Launcher.app",
                 "README.md",
                 "Tests",
                 "build.sh",
+                "docs",
                 "icon.jpg",
                 "icon.png"
             ],

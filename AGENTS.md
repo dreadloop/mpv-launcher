@@ -1,0 +1,137 @@
+# Agent instructions
+
+These instructions apply to the entire repository.
+
+## Start here
+
+Before changing code:
+
+1. Read `README.md` for the user-facing scope.
+2. Read `docs/PRODUCT_BEHAVIOR.md` for the current behavioral contract.
+3. Read `docs/ARCHITECTURE.md` for ownership and lifecycle details.
+4. Read the complete source file(s) involved; documentation is context, while
+   the implementation is the final authority.
+5. Check `git status` and preserve unrelated user changes.
+
+Use `docs/DEVELOPMENT.md` for commands, smoke tests, and change-specific
+guidance.
+
+## Project facts
+
+- Native macOS app written in Swift 6 with SwiftUI and AppKit.
+- Minimum runtime is macOS 12.
+- `build.sh` produces an optimized Apple Silicon `.app` with only the linker's
+  ad hoc signature, not a Developer ID signature or notarization.
+- There are no third-party source dependencies and no Xcode project.
+- `Package.swift` exists for package compilation and Swift Testing.
+- mpv is a separate child process; this app is a launcher, not a player.
+- UI/process/session mutation is main-actor isolated; blocking IPC reads run
+  outside the main actor.
+
+Do not claim that a command passed unless it was run successfully in the
+current environment. Distinguish project failures from environment/toolchain
+failures.
+
+## Behavior invariants
+
+Preserve these unless the requested change explicitly replaces them:
+
+1. One submitted batch launches at most one mpv process.
+2. Validate the whole batch before process creation; mixed batches require a
+   user decision before invalid items are skipped.
+3. Launch the already validated/resolved values. Do not re-resolve `.webloc`
+   files between validation and launch.
+4. Add `https://` only at explicit URL entry points. General input may be a file
+   path and must not be rewritten as web input.
+5. Preserve input order.
+6. Invoke mpv with Foundation `Process`, never by interpolating targets into a
+   shell command.
+7. Keep every user-controlled target after the mpv `--` argument separator.
+8. Do not treat successful process creation as successful handoff. At least one
+   target must be observed as loaded.
+9. Allow mpv to advance past a failed playlist entry; fail the launch only when
+   no target loads or another terminal startup condition occurs.
+10. Keep the no-window fallback for audio and `force-window=no`.
+11. A successful handoff terminates the launcher but leaves mpv running.
+12. Canceling a pending launch terminates that child and cleans up its IPC
+    resources.
+13. Store **Reopen Last** only after observed acceptance. Store the complete
+    resolved submitted batch, and keep it user-clearable.
+14. Preserve the private IPC directory's uniqueness, `0700` mode, ownership/type
+    verification, path-length check, 1 MiB message bounds, and cleanup.
+15. Preserve the 1 MiB `.webloc` bound and the changed-during-read check.
+
+The bundle registers `mpv://`, but the code does not unwrap wrapped web URLs.
+Never document `mpv://https://…` as supported unless translation is implemented
+and tested.
+
+## Where changes belong
+
+- `MPVLauncherApp.swift`: app entry only.
+- `AppDelegate.swift`: macOS lifecycle, window ownership, Finder/open-URL
+  delivery.
+- `ContentView.swift`: SwiftUI presentation, view-model state, input collection,
+  batch prompts, config-folder interaction.
+- `MPVProcessManager.swift`: normalization, `.webloc`, validation, mpv discovery,
+  persistence, process/IPC lifecycle.
+- `Tests/`: deterministic behavior tests using Swift Testing.
+
+Keep UI details out of the process layer and process/Unix-socket mechanics out
+of views.
+
+If a production Swift file is added, removed, or renamed, update both:
+
+- the target source list in `Package.swift`; and
+- the `swiftc` source list in `build.sh`.
+
+## Change workflow
+
+1. Trace every entry point into the behavior being changed.
+2. State the current invariant and the intended new behavior before making a
+   broad lifecycle or validation edit.
+3. Prefer a small pure function for new parsing/validation rules so it can be
+   tested without launching the UI or mpv.
+4. Add or update tests in the same change.
+5. Run the narrowest relevant tests, then the full validation set below.
+6. Perform the relevant manual smoke checks from `docs/DEVELOPMENT.md`.
+7. Update documentation in the same change. Do not leave aspirational claims.
+
+## Validation
+
+Run from the repository root:
+
+```sh
+swift test
+./build.sh
+plutil -lint Info.plist
+git diff --check
+git status --short
+```
+
+`swift test` requires a current full Xcode toolchain that includes the Swift
+Testing module. If the environment lacks it, report that exact limitation; do
+not convert tests or modify the package merely to hide an environment issue.
+
+At minimum, manually exercise one successful video launch, one failure, cancel
+during loading, and **Reopen Last**. Use the targeted matrix in
+`docs/DEVELOPMENT.md` for the area changed.
+
+## Documentation contract
+
+- Human setup and usage: `README.md`
+- Observable contract and known limitations: `docs/PRODUCT_BEHAVIOR.md`
+- Implementation model and invariants: `docs/ARCHITECTURE.md`
+- Commands and verification: `docs/DEVELOPMENT.md`
+- Durable instructions for future agents: this file
+
+When code and documentation disagree, inspect and test the code, correct the
+documentation, and mention the discrepancy in the handoff. Never use old prose
+as the sole evidence for behavior.
+
+Keep documentation useful:
+
+- link to one authoritative explanation instead of copying it everywhere;
+- use exact commands and paths;
+- separate current behavior from future work;
+- explain why non-obvious security/lifecycle constraints exist; and
+- remove stale examples rather than surrounding them with contradictory notes.

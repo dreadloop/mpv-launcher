@@ -1,0 +1,224 @@
+# Product behavior
+
+This document is the behavioral contract for MPV Launcher. It describes what
+the current implementation does, including edge cases that are easy to lose
+during a refactor. It is not a roadmap.
+
+For implementation details, see [Architecture](ARCHITECTURE.md). For validation
+steps, see [Development](DEVELOPMENT.md).
+
+## Core contract
+
+Given one or more candidate targets, MPV Launcher:
+
+1. normalizes input according to its entry point;
+2. resolves `.webloc` files;
+3. validates every target before creating an mpv process;
+4. offers to skip invalid members of a mixed batch;
+5. launches all accepted targets in one mpv process;
+6. observes mpv over a private JSON IPC socket;
+7. closes only after mpv loads at least one target; and
+8. otherwise remains open and presents an actionable error.
+
+MPV Launcher validates the shape and accessibility of a target. mpv decides
+whether the media itself is supported.
+
+## Entry points
+
+| Entry point | Value passed into validation | Multi-item behavior |
+| --- | --- | --- |
+| File picker | File-system paths | One batch |
+| Finder / LaunchServices files | File-system paths | One batch |
+| macOS open-URL event | File URL → path; other URL → absolute URL string | One batch |
+| Command-line arguments at app startup | Argument strings after macOS flags are removed | One batch |
+| Drag and drop | File URL → path; other URL → absolute URL string | One batch after every provider loads |
+| URL sheet | Trimmed text, with `https://` added if no scheme exists | Single target |
+| Clipboard URL button | Trimmed clipboard text, with `https://` added if no scheme exists | Single target |
+| Reopen Last | Stored resolved strings | One batch; does not overwrite storage |
+
+Only the explicit URL sheet and clipboard URL button add a missing web scheme.
+General launch input must not silently become an HTTPS URL because it may be a
+file path.
+
+If any dropped item provider cannot produce a URL object, the entire drop is
+rejected. If every provider produces a target but some targets fail validation,
+the normal mixed-batch prompt applies.
+
+## Target normalization and validation
+
+Rules run in this order:
+
+1. Trim surrounding whitespace and newlines.
+2. Convert a valid `file://` string to a path.
+3. Expand a leading `~/`.
+4. If the normalized value ends in `.webloc` (case-insensitive) and points to an
+   existing non-directory, resolve its `URL` property.
+5. Reject an empty result.
+6. If the result exists on disk, require it to be readable and accept it.
+7. If it looks like an absolute or explicitly relative path (`/`, `./`, or
+   `../`) but does not exist, report **File Not Found**.
+8. Otherwise require a URL scheme.
+9. For HTTP(S), FTP(S), RTMP, and RTSP, also require a host.
+10. Require Foundation to be able to construct a URL from the full string.
+
+Existing local directories pass validation. Relative bare file names such as
+`video.mp4` are not treated as paths if they do not exist in the process's
+working directory; without a scheme, they produce an invalid-URL error.
+
+### `.webloc` safety rules
+
+An existing regular `.webloc` file:
+
+- must be readable;
+- must have a known size no larger than 1 MiB;
+- is read through a bounded file handle;
+- must not change size while being read;
+- must contain a property-list dictionary with a nonempty string under `URL`;
+  and
+- contributes the resolved URL, not the shortcut's file path, to mpv and
+  **Reopen Last**.
+
+A directory whose name ends in `.webloc` is passed through as a directory.
+
+## Batch behavior
+
+- All targets are validated before mpv starts.
+- If all targets are invalid, no process starts and the first validation failure
+  is shown.
+- If valid and invalid targets are mixed, the app shows up to five invalid
+  items, reports any additional count, and asks whether to open the valid
+  remainder.
+- Accepted targets keep their original order.
+- One mpv process receives the accepted values after a `--` argument separator,
+  so the values form one playlist and cannot be interpreted as launcher-added
+  mpv options.
+- A failed playlist entry is retained as a possible diagnostic while mpv is
+  allowed to advance. Loading any later entry makes the launch successful.
+- The stored **Reopen Last** value is the entire validated, resolved playlist
+  that was submitted—not only the entry that loaded.
+
+## Launch lifecycle
+
+The UI has three primary states:
+
+| State | Meaning | Allowed transition |
+| --- | --- | --- |
+| Idle | Waiting for input | Validate and launch |
+| Loading | A new mpv process is being observed | Success, failure, or cancel |
+| Failure | Nothing was accepted, startup failed, or every target failed | Retry when targets exist, or return |
+
+Starting a new launch cancels the currently observed launch first.
+
+### Success
+
+A `file-loaded` event or successful `file-format` probe proves that mpv accepted
+a target. After that:
+
+- a visible layer-zero mpv window completes the launch immediately;
+- otherwise a 750 ms fallback completes it for audio-only targets and
+  `force-window=no` configurations; or
+- an extremely short target that exits after loading is still treated as
+  successful when mpv exits normally. A nonzero exit can also count as success
+  if an earlier playlist entry failed but a later one loaded.
+
+On success, observers and the temporary IPC resources are removed, the target
+list is stored when appropriate, and MPV Launcher terminates. The mpv process is
+left running.
+
+### Failure
+
+The launch fails when, among other cases:
+
+- mpv cannot be found or started;
+- the private IPC directory or socket cannot be prepared;
+- mpv does not create its IPC socket within five seconds;
+- IPC sends an individual or unterminated message larger than 1 MiB;
+- mpv becomes idle without ever loading a target; or
+- mpv exits before a target is accepted.
+
+If all playlist entries fail and an `idle=yes` configuration keeps mpv alive,
+the launcher terminates that mpv process so it can surface the retained error.
+Standard output and standard error from mpv are discarded; the displayed
+details come from validation, process errors, or IPC events.
+
+### Cancellation
+
+Canceling the loading screen, closing the app during a pending launch, or
+starting another launch stops observation, removes the private IPC resources,
+and terminates the mpv process created for that pending launch. Cancellation
+after success is not possible because the session is already terminal.
+
+## Reopen Last and privacy
+
+`UserDefaults` stores a string array under `lastMPVLaunchTargets`. A legacy
+single string under `lastMPVLaunchTarget` remains readable for upgrades. The
+trash control removes both keys.
+
+Storage happens only after mpv accepts at least one target. Reopening uses the
+stored resolved values with `remember: false`, so a failed reopen does not
+destroy or replace the prior entry.
+
+The values are local but not redacted. They may include private paths, URL query
+strings, fragments, credentials, or access tokens.
+
+## Configuration folder behavior
+
+**Open MPV Config Folder** targets `~/.config/mpv`:
+
+- an existing directory is opened in Finder;
+- a missing path prompts for permission to create the directory hierarchy;
+- creation or Finder failures are shown in an alert; and
+- an existing non-directory at that path is treated as missing, after which a
+  creation attempt will fail and be reported.
+
+The launcher does not read, write, or validate mpv configuration files.
+
+## Bundle integration
+
+`Info.plist` declares:
+
+- macOS 12 as the minimum system version;
+- an alternate Viewer role for a broad set of movie, video, audio, item, and
+  data types; and
+- the custom `mpv` URL scheme.
+
+The broad document declaration makes the app eligible for many **Open With**
+requests; it does not imply mpv compatibility.
+
+The custom scheme is registered but not translated. A value such as
+`mpv://https://example.com/video` is passed to mpv as an `mpv://` URL, not
+unwrapped into HTTPS. Treat wrapped web URLs as unsupported unless both the
+implementation and this contract are intentionally changed.
+
+## Current non-goals and limitations
+
+- The provided app build is Apple Silicon-only and only ad hoc linker-signed;
+  it has no Developer ID signature or notarization.
+- There is no updater, installer, preferences UI, telemetry, or media playback
+  engine.
+- mpv output is not captured for a diagnostic log.
+- Bare scheme-less web text is normalized only in explicit URL entry points.
+- The app does not verify that a target's codec, site, directory contents, or
+  playlist format is playable.
+- Automated tests currently cover URL-input normalization only. Launch
+  lifecycle, IPC, file validation, `.webloc`, persistence, and UI behavior rely
+  on manual checks until tests are added.
+
+## Regression checklist
+
+When changing launch behavior, explicitly verify:
+
+- Which entry points are affected?
+- Does URL normalization remain scoped to explicit URL entry?
+- Are all members of a batch still validated before process creation?
+- Is target order preserved and is `--` still before user-controlled targets?
+- Can one failed playlist entry still advance to a valid later entry?
+- Is success based on an observed load rather than process creation alone?
+- Do audio-only and no-window configurations still complete?
+- Does cancel terminate only the pending mpv child?
+- Are stored values written only after acceptance and clearable by the user?
+- Are the private IPC permissions, ownership check, size bounds, and cleanup
+  preserved?
+- Do `Package.swift` and `build.sh` still compile the same production sources?
+- Were tests, this contract, architecture notes, and user-facing docs updated
+  where their claims changed?
