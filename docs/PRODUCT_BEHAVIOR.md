@@ -145,8 +145,17 @@ The launch fails when, among other cases:
 
 If all playlist entries fail and an `idle=yes` configuration keeps mpv alive,
 the launcher terminates that mpv process so it can surface the retained error.
-Standard output and standard error from mpv are discarded; the displayed
-details come from validation, process errors, or IPC events.
+Standard output and standard error from mpv remain discarded. After the JSON
+IPC connection is established, the launcher requests warning and error log
+events from mpv and keeps only the newest 50 nonempty lines, bounded to 64 KiB.
+If the launch fails, those human-readable messages are appended to the existing
+structured failure reason in the selectable details area. They are hints for
+the user and are never parsed to determine launch success or failure.
+
+Diagnostics are unavailable for failures that happen before IPC connects. The
+in-memory log tail is discarded on success, cancellation, and after constructing
+a failure; it is never written to preferences or another file. The text comes
+from mpv and may contain private paths, URLs, query parameters, or tokens.
 
 ### Cancellation
 
@@ -209,15 +218,17 @@ wrapped launch is stored in its `mpv://…` form for **Reopen Last**.
   engine.
 - Startup command-line arguments are deliberately not accepted as media
   targets. Terminal automation should invoke mpv directly.
-- mpv output is not captured for a diagnostic log.
+- Diagnostics include only warning and error events emitted after the launcher
+  connects to mpv's JSON IPC socket, not pre-connection or full debug output.
 - Bare scheme-less web text is normalized only in explicit URL entry points.
 - The app does not verify that a target's codec, site, directory contents, or
   playlist format is playable.
 - Automated tests cover explicit URL-input normalization, preservation of
-  `mpv://` targets through launcher validation, and URL/plain-text drop
-  provider loading. mpv's own protocol handling, launch lifecycle, IPC, broader
-  file validation, `.webloc`, persistence, and UI behavior rely on manual
-  checks until tests are added.
+  `mpv://` targets through launcher validation, URL/plain-text drop provider
+  loading, and diagnostic log parsing, bounds, and failure-detail composition.
+  mpv's own protocol handling, launch lifecycle, live IPC, broader file
+  validation, `.webloc`, persistence, and UI behavior rely on manual checks
+  until tests are added.
 
 ## Regression checklist
 

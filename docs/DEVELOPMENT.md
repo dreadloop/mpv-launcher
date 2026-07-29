@@ -94,7 +94,9 @@ swift test
 The tests use Apple's Swift Testing framework (`import Testing`), not XCTest.
 The current suite covers explicit web-URL normalization, its integration with
 target validation, and preservation of `mpv://` targets for mpv to interpret.
-It does not re-test mpv's own protocol implementation.
+It also covers drop-provider behavior and the pure parsing, retention bounds,
+and failure-detail composition used for mpv diagnostics. It does not re-test
+mpv's own protocol implementation or a live IPC session.
 
 If the tool reports `no such module 'Testing'`, the selected Command Line Tools
 toolchain does not provide the framework used by this package. Use a current
@@ -190,7 +192,9 @@ Use the rows related to the code you changed:
 | Invalid `.webloc` | Open malformed or oversized shortcut data | A specific shortcut failure is shown; mpv does not start |
 | Audio-only | Open a known audio file with no mpv window | Launcher exits shortly after `file-loaded` |
 | Suppressed window | Use `force-window=no` | Successful load still completes |
-| Load failure | Open an existing but unplayable file | Launcher remains and reports that mpv could not load it |
+| Load failure | Open an existing but unplayable file | Launcher remains, reports that mpv could not load it, and shows a bounded selectable diagnostic tail when mpv emitted warnings or errors |
+| Network extractor failure | Open a URL that produces a known yt-dlp error | Failure details include mpv's relevant warning or error without saving it |
+| Diagnostic success cleanup | Open a valid item after mpv emits an unrelated startup warning | Successful handoff is unchanged; launcher exits and leaves mpv running |
 | Reopen privacy | Launch a URL, inspect Reopen, then clear it | Reopen repeats the resolved batch; trash disables it |
 | Config directory | Test with `~/.config/mpv` present | Finder opens it |
 | Missing config | Test without that directory in an isolated account | App asks before creation |

@@ -126,7 +126,10 @@ The `--` separator is a security and correctness boundary: every user-controlled
 target after it is an operand, even if it begins with a hyphen. The launcher
 adds only its IPC option and otherwise leaves mpv configuration in control.
 
-Standard output and standard error are directed to the null device.
+Standard output and standard error are directed to the null device. This
+remains true while collecting failure diagnostics: using a child-process pipe
+would be unsafe because the launcher exits after handoff while mpv continues
+running.
 
 ## Launch-session state machine
 
@@ -162,10 +165,11 @@ Before the child starts, the session creates a unique directory resembling
 The actual socket is created by mpv. A detached task retries connecting every
 10 ms while the session is active. Once connected, it:
 
-1. probes `file-format` to recover a load that completed before connection;
-2. probes `idle-active` to recover an early all-failed state;
-3. observes future `idle-active` changes; and
-4. reads newline-delimited JSON events.
+1. requests warning and error `log-message` events;
+2. probes `file-format` to recover a load that completed before connection;
+3. probes `idle-active` to recover an early all-failed state;
+4. observes future `idle-active` changes; and
+5. reads newline-delimited JSON events.
 
 Socket messages and unterminated buffers are limited to 1 MiB. Socket work is
 performed off the main thread; parsed events are delivered back to the
@@ -196,8 +200,17 @@ fail a multi-target launch; mpv can advance to the next entry. If no entry ever
 loads and mpv becomes idle, the retained error becomes terminal. A successful
 later load clears the pending error.
 
+Human-readable `log-message` events are retained separately in a bounded
+in-memory tail. The session keeps at most 50 nonempty rendered lines and 64 KiB.
+The log is never interpreted as state: existing IPC events and process
+termination remain authoritative. On failure, the tail is appended to the
+structured reason; on success or cancellation it is discarded. Because the
+text may repeat private paths or URLs supplied to mpv, it is never persisted.
+Failures before IPC connection retain the existing generic details.
+
 Process termination combines exit status, termination reason, confirmed-load
-state, and retained IPC errors into the final user-facing failure.
+state, retained IPC errors, and any diagnostic log tail into the final
+user-facing failure.
 
 ### Cancellation and cleanup
 

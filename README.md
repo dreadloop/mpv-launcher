@@ -19,7 +19,8 @@ app.
 - Offer to skip invalid items when the rest of a batch is usable.
 - Reopen or forget the most recently accepted launch.
 - Open, or offer to create, `~/.config/mpv`.
-- Report startup and load failures instead of closing optimistically.
+- Report startup and load failures with recent mpv diagnostics instead of
+  closing optimistically.
 
 ## Requirements
 
@@ -106,6 +107,10 @@ local macOS preferences for **Reopen Last**. That data can contain local file
 paths or full URLs, including private query parameters or tokens. Use the trash
 button beside **Reopen Last** to remove it.
 
+While a launch is pending, MPV Launcher keeps a small in-memory tail of mpv
+warning and error messages. It displays that text only if the launch fails and
+does not save it. Diagnostic text can still contain private paths or URLs.
+
 ## Troubleshooting
 
 ### MPV is not found
@@ -125,8 +130,11 @@ FTP(S), RTMP, and RTSP URLs also need a host name.
 
 MPV Launcher requires mpv's JSON IPC socket to observe whether a target loads.
 The app reports a failure if that socket never appears within five seconds, if
-every playlist entry fails, or if mpv exits before accepting a target. Check
-your mpv configuration and try the same target directly with mpv.
+every playlist entry fails, or if mpv exits before accepting a target. When
+available, recent mpv warning and error messages appear in the selectable
+details area. They may identify configuration, yt-dlp, network, format, or codec
+problems. If no diagnostic text appears, check your mpv configuration and try
+the same target directly with mpv.
 
 ### Finder does not show the app
 

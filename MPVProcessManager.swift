@@ -8,6 +8,93 @@ struct MPVLaunchFailure: Error, Equatable, Sendable {
     let details: String?
 }
 
+struct MPVDiagnosticLogBuffer: Sendable {
+    private let maximumLineCount: Int
+    private let maximumByteCount: Int
+    private var lines: [String] = []
+
+    init(
+        maximumLineCount: Int = 50,
+        maximumByteCount: Int = 65_536
+    ) {
+        self.maximumLineCount = max(1, maximumLineCount)
+        self.maximumByteCount = max(1, maximumByteCount)
+    }
+
+    var renderedText: String? {
+        guard !lines.isEmpty else { return nil }
+        return lines.joined(separator: "\n")
+    }
+
+    mutating func append(
+        prefix: String?,
+        level: String?,
+        text: String
+    ) {
+        for rawLine in text.split(whereSeparator: \.isNewline) {
+            let line = String(rawLine)
+            guard !line.trimmingCharacters(in: .whitespaces).isEmpty else {
+                continue
+            }
+
+            var labels: [String] = []
+            if let level, !level.isEmpty {
+                labels.append("[\(level)]")
+            }
+            if let prefix, !prefix.isEmpty {
+                labels.append("\(prefix):")
+            }
+
+            let label = labels.joined(separator: " ")
+            lines.append(label.isEmpty ? line : "\(label) \(line)")
+            trimToBounds()
+        }
+    }
+
+    func failureDetails(reason: String?) -> String? {
+        var sections: [String] = []
+        if let reason, !reason.isEmpty {
+            sections.append(reason)
+        }
+        if let renderedText {
+            sections.append("MPV diagnostics:\n\(renderedText)")
+        }
+        guard !sections.isEmpty else { return nil }
+        return sections.joined(separator: "\n\n")
+    }
+
+    mutating func removeAll() {
+        lines.removeAll(keepingCapacity: false)
+    }
+
+    private mutating func trimToBounds() {
+        while lines.count > maximumLineCount {
+            lines.removeFirst()
+        }
+
+        while lines.count > 1, renderedByteCount > maximumByteCount {
+            lines.removeFirst()
+        }
+
+        if let onlyLine = lines.first,
+           onlyLine.utf8.count > maximumByteCount {
+            var suffix = String(
+                decoding: onlyLine.utf8.suffix(maximumByteCount),
+                as: UTF8.self
+            )
+            while suffix.utf8.count > maximumByteCount, !suffix.isEmpty {
+                suffix.removeFirst()
+            }
+            lines[0] = suffix
+        }
+    }
+
+    private var renderedByteCount: Int {
+        guard !lines.isEmpty else { return 0 }
+        return lines.reduce(0) { $0 + $1.utf8.count } + lines.count - 1
+    }
+}
+
 @MainActor
 final class MPVLaunchSession {
     private enum Phase {
@@ -43,10 +130,11 @@ final class MPVLaunchSession {
         static let maximumMessageSize = 1_048_576
     }
 
-    private enum IPCEvent: Sendable {
+    enum IPCEvent: Equatable, Sendable {
         case fileLoaded
         case idleWithoutLoadedFile
         case loadFailed(String?)
+        case logMessage(prefix: String?, level: String?, text: String)
         case monitoringFailed(String)
     }
 
@@ -63,6 +151,7 @@ final class MPVLaunchSession {
     private var didConnectToIPC = false
     private var pendingLoadFailureReason: String?
     private var terminalFailureReason: String?
+    private var diagnosticLog = MPVDiagnosticLogBuffer()
     private var activeIPCDescriptor: Int32?
     private var ipcTask: Task<Void, Never>?
     private var windowTask: Task<Void, Never>?
@@ -194,6 +283,7 @@ final class MPVLaunchSession {
         guard !phase.isTerminal else { return }
         phase = .cancelled
         stopObserving()
+        diagnosticLog.removeAll()
         if process.isRunning {
             process.terminate()
         }
@@ -290,6 +380,9 @@ final class MPVLaunchSession {
         // The target is passed directly to MPV. These probes recover the current
         // state if a very fast load or failure completed before IPC connected.
         let requests: [[String: Any]] = [
+            [
+                "command": ["request_log_messages", "warn"]
+            ],
             [
                 "command": ["get_property", "file-format"],
                 "request_id": IPCRequestID.fileFormatProbe
@@ -462,7 +555,7 @@ final class MPVLaunchSession {
         }
     }
 
-    private nonisolated static func parseIPCEvent(_ data: Data) -> IPCEvent? {
+    nonisolated static func parseIPCEvent(_ data: Data) -> IPCEvent? {
         guard
             let object = try? JSONSerialization.jsonObject(with: data),
             let event = object as? [String: Any]
@@ -497,6 +590,14 @@ final class MPVLaunchSession {
         } else if event["event"] as? String == "end-file",
                   event["reason"] as? String == "error" {
             return .loadFailed(event["file_error"] as? String)
+        } else if event["event"] as? String == "log-message",
+                  let text = event["text"] as? String,
+                  !text.isEmpty {
+            return .logMessage(
+                prefix: event["prefix"] as? String,
+                level: event["level"] as? String,
+                text: text
+            )
         }
         return nil
     }
@@ -510,6 +611,8 @@ final class MPVLaunchSession {
             recordIdleWithoutLoadedFile()
         case .loadFailed(let reason):
             recordLoadFailure(reason)
+        case .logMessage(let prefix, let level, let text):
+            diagnosticLog.append(prefix: prefix, level: level, text: text)
         case .monitoringFailed(let reason):
             recordTerminalFailure(reason)
         }
@@ -579,6 +682,7 @@ final class MPVLaunchSession {
         guard phase == .observing else { return }
         phase = .succeeded
         stopObserving()
+        diagnosticLog.removeAll()
         cleanupIPCFile()
         onReady()
     }
@@ -619,8 +723,11 @@ final class MPVLaunchSession {
         let failure = MPVLaunchFailure(
             title: "MPV Couldn’t Open This Target",
             message: failureMessage,
-            details: eventFailureReason
+            details: diagnosticLog.failureDetails(
+                reason: eventFailureReason
+            )
         )
+        diagnosticLog.removeAll()
         onFailure(failure)
     }
 
