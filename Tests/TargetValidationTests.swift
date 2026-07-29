@@ -1,0 +1,131 @@
+import Foundation
+import Testing
+@testable import MPVLauncher
+
+@Suite("Target normalization and validation")
+struct TargetValidationTests {
+    @Test("Trims whitespace and converts a file URL")
+    @MainActor
+    func normalizesFileURL() throws {
+        let directory = try TestSupport.temporaryDirectory()
+        defer { TestSupport.removeTemporaryItem(directory) }
+        let file = directory.appendingPathComponent("a file.mp4")
+        try Data().write(to: file)
+
+        let result = MPVProcessManager.validatedTarget(
+            " \n\(file.absoluteString)\t "
+        )
+        let target = try #require(try success(result))
+
+        #expect(target.resolved == file.path)
+        #expect(target.displayName == "a file.mp4")
+    }
+
+    @Test("Expands a leading tilde")
+    @MainActor
+    func expandsTilde() {
+        let normalized = MPVProcessManager.normalizedTarget("~/video.mp4")
+        #expect(normalized.hasPrefix(
+            FileManager.default.homeDirectoryForCurrentUser.path
+        ))
+        #expect(normalized.hasSuffix("/video.mp4"))
+    }
+
+    @Test("Accepts an existing directory")
+    @MainActor
+    func acceptsDirectory() throws {
+        let directory = try TestSupport.temporaryDirectory()
+        defer { TestSupport.removeTemporaryItem(directory) }
+
+        let target = try #require(
+            try success(MPVProcessManager.validatedTarget(directory.path))
+        )
+        #expect(target.resolved == directory.path)
+        #expect(target.displayName == directory.lastPathComponent)
+    }
+
+    @Test("Classifies missing path-shaped input as a file")
+    @MainActor
+    func rejectsMissingPath() throws {
+        let path = "/tmp/does-not-exist-\(UUID().uuidString).mp4"
+        let failure = try #require(
+            try failure(MPVProcessManager.validatedTarget(path))
+        )
+        #expect(failure.title == "File Not Found")
+        #expect(failure.details == path)
+    }
+
+    @Test("Classifies a bare missing filename as an incomplete URL")
+    @MainActor
+    func rejectsBareMissingFilename() throws {
+        let failure = try #require(
+            try failure(MPVProcessManager.validatedTarget("video.mp4"))
+        )
+        #expect(failure.title == "Invalid URL")
+        #expect(failure.details == "Include a scheme, such as https://.")
+    }
+
+    @Test(
+        "Accepts complete URLs",
+        arguments: [
+            "https://example.com/video",
+            "ftp://files.example.com/media",
+            "rtsp://camera.example.com/live",
+            "magnet:?xt=urn:btih:abc",
+            "custom:value"
+        ]
+    )
+    @MainActor
+    func acceptsCompleteURL(_ value: String) throws {
+        let target = try #require(
+            try success(MPVProcessManager.validatedTarget(value))
+        )
+        #expect(target.original == value)
+        #expect(target.resolved == value)
+        #expect(target.displayName == value)
+    }
+
+    @Test(
+        "Requires a host for network schemes",
+        arguments: ["https:///video", "ftp:/file", "rtmp://", "rtsp:path"]
+    )
+    @MainActor
+    func rejectsMissingNetworkHost(_ value: String) throws {
+        let failure = try #require(
+            try failure(MPVProcessManager.validatedTarget(value))
+        )
+        #expect(failure.title == "Invalid URL")
+        #expect(failure.message == "The URL is missing a valid host name.")
+    }
+
+    @Test("Rejects empty input before URL classification")
+    @MainActor
+    func rejectsEmptyInput() throws {
+        let failure = try #require(
+            try failure(MPVProcessManager.validatedTarget(" \n\t "))
+        )
+        #expect(failure.title == "Nothing to Open")
+    }
+
+    @MainActor
+    private func success(
+        _ result: Result<
+            MPVProcessManager.ValidatedTarget,
+            MPVLaunchFailure
+        >
+    ) throws -> MPVProcessManager.ValidatedTarget? {
+        guard case .success(let value) = result else { return nil }
+        return value
+    }
+
+    @MainActor
+    private func failure(
+        _ result: Result<
+            MPVProcessManager.ValidatedTarget,
+            MPVLaunchFailure
+        >
+    ) throws -> MPVLaunchFailure? {
+        guard case .failure(let value) = result else { return nil }
+        return value
+    }
+}

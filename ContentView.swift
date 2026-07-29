@@ -96,6 +96,49 @@ enum DropTargetLoader {
 
 @MainActor
 final class LauncherViewModel: ObservableObject {
+    struct Dependencies {
+        typealias Launch = @MainActor (
+            [MPVProcessManager.ValidatedTarget],
+            Bool,
+            @MainActor @escaping @Sendable () -> Void,
+            @MainActor @escaping @Sendable (MPVLaunchFailure) -> Void
+        ) -> (any MPVLaunchSessionControlling)?
+
+        var validatedTarget: @MainActor (String) -> Result<
+            MPVProcessManager.ValidatedTarget,
+            MPVLaunchFailure
+        >
+        var launch: Launch
+        var lastLaunchTargets: @MainActor () -> [String]
+        var canReopenLastLaunch: @MainActor () -> Bool
+        var clearLastLaunch: @MainActor () -> Void
+        var terminateApplication: @MainActor () -> Void
+        var activateApplication: @MainActor () -> Void
+
+        static var live: Self {
+            Self(
+                validatedTarget: MPVProcessManager.validatedTarget,
+                launch: { targets, remember, onReady, onFailure in
+                    MPVProcessManager.launch(
+                        validatedTargets: targets,
+                        remember: remember,
+                        onReady: onReady,
+                        onFailure: onFailure
+                    )
+                },
+                lastLaunchTargets: { MPVProcessManager.lastLaunchTargets },
+                canReopenLastLaunch: {
+                    MPVProcessManager.canReopenLastLaunch
+                },
+                clearLastLaunch: MPVProcessManager.clearLastLaunch,
+                terminateApplication: { NSApp.terminate(nil) },
+                activateApplication: {
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+            )
+        }
+    }
+
     private struct PendingPartialLaunch {
         let targets: [MPVProcessManager.ValidatedTarget]
         let remember: Bool
@@ -114,7 +157,7 @@ final class LauncherViewModel: ObservableObject {
     @Published var isShowingURLSheet = false
     @Published var inputURL = ""
     @Published var isTargeted = false
-    @Published var canReopenLastLaunch = MPVProcessManager.canReopenLastLaunch
+    @Published var canReopenLastLaunch: Bool
     @Published var isShowingConfigCreationAlert = false
     @Published var isShowingConfigDirectoryError = false
     @Published var isShowingPartialValidationAlert = false
@@ -122,8 +165,14 @@ final class LauncherViewModel: ObservableObject {
     @Published private(set) var partialValidationMessage = ""
     @Published private(set) var launchState: LaunchState = .idle
 
-    private var launchSession: MPVLaunchSession?
+    private let dependencies: Dependencies
+    private var launchSession: (any MPVLaunchSessionControlling)?
     private var pendingPartialLaunch: PendingPartialLaunch?
+
+    init(dependencies: Dependencies = .live) {
+        self.dependencies = dependencies
+        canReopenLastLaunch = dependencies.canReopenLastLaunch()
+    }
 
     func launch(_ target: String, remember: Bool = true) {
         launch([target], remember: remember)
@@ -146,7 +195,7 @@ final class LauncherViewModel: ObservableObject {
         var skippedItems: [(target: String, failure: MPVLaunchFailure)] = []
 
         for target in targets {
-            switch MPVProcessManager.validatedTarget(target) {
+            switch dependencies.validatedTarget(target) {
             case .success(let validTarget):
                 validTargets.append(validTarget)
             case .failure(let failure):
@@ -209,14 +258,14 @@ final class LauncherViewModel: ObservableObject {
             description: displayTarget
         )
 
-        launchSession = MPVProcessManager.launch(
-            validatedTargets: targets,
-            remember: remember,
-            onReady: { [weak self] in
+        launchSession = dependencies.launch(
+            targets,
+            remember,
+            { [weak self] in
                 self?.launchSession = nil
-                NSApp.terminate(nil)
+                self?.dependencies.terminateApplication()
             },
-            onFailure: { [weak self] failure in
+            { [weak self] failure in
                 guard let self else { return }
                 self.launchSession = nil
                 self.launchState = .failure(
@@ -224,8 +273,9 @@ final class LauncherViewModel: ObservableObject {
                     description: displayTarget,
                     error: failure
                 )
-                self.canReopenLastLaunch = MPVProcessManager.canReopenLastLaunch
-                NSApp.activate(ignoringOtherApps: true)
+                self.canReopenLastLaunch =
+                    self.dependencies.canReopenLastLaunch()
+                self.dependencies.activateApplication()
             }
         )
     }
@@ -324,7 +374,7 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func reopenLastLaunch() {
-        let targets = MPVProcessManager.lastLaunchTargets
+        let targets = dependencies.lastLaunchTargets()
         guard !targets.isEmpty else {
             canReopenLastLaunch = false
             return
@@ -333,7 +383,7 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func clearLastLaunch() {
-        MPVProcessManager.clearLastLaunch()
+        dependencies.clearLastLaunch()
         canReopenLastLaunch = false
     }
 

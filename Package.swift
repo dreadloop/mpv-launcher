@@ -27,10 +27,15 @@ let package = Package(
                 "MPVLauncherApp.swift"
             ]
         ),
+        .executableTarget(
+            name: "FakeMPV",
+            path: "Tests/FakeMPV"
+        ),
         .testTarget(
             name: "MPVLauncherTests",
-            dependencies: ["MPVLauncher"],
-            path: "Tests"
+            dependencies: ["MPVLauncher", "FakeMPV"],
+            path: "Tests",
+            exclude: ["FakeMPV"]
         )
     ]
 )

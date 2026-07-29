@@ -92,11 +92,17 @@ swift test
 ```
 
 The tests use Apple's Swift Testing framework (`import Testing`), not XCTest.
-The current suite covers explicit web-URL normalization, its integration with
-target validation, and preservation of `mpv://` targets for mpv to interpret.
-It also covers drop-provider behavior and the pure parsing, retention bounds,
-and failure-detail composition used for mpv diagnostics. It does not re-test
-mpv's own protocol implementation or a live IPC session.
+The suite covers target and explicit web-URL normalization, broader file and URL
+validation, `.webloc` parsing and bounds, mixed-batch view-model decisions,
+Reopen Last persistence formats, launch-outcome transitions, drop-provider
+behavior, IPC event parsing, and diagnostic retention.
+
+A test-only `FakeMPV` executable also exercises the real Foundation `Process`
+and Unix-socket boundary. It verifies the private IPC directory, argument
+separator and target order, successful no-window handoff, all-failed
+diagnostics, cancellation, child termination, and cleanup. It uses synthetic
+events and temporary files; it does not read the user's mpv configuration,
+launch real media, or access the network.
 
 If the tool reports `no such module 'Testing'`, the selected Command Line Tools
 toolchain does not provide the framework used by this package. Use a current
@@ -104,59 +110,31 @@ full Xcode toolchain. Cache or sandbox warnings from an automation environment
 are environment problems, not reasons to weaken the package or commit generated
 cache directories.
 
-Add focused automated coverage for every pure rule you touch. High-value gaps
-include:
-
-- target normalization and missing-path classification;
-- URL scheme and host validation;
-- `.webloc` resolution and size/change checks;
-- mixed-batch decision behavior;
-- legacy and current persistence formats;
-- IPC event parsing and launch outcome transitions; and
-- cancellation cleanup.
-
 Keep tests deterministic: use temporary directories and synthetic data rather
-than network media or the user's real mpv configuration.
+than network media or the user's real mpv configuration. Prefer testing
+documented behavior and security/lifecycle invariants over private
+implementation details or a numeric coverage target.
 
-### Deferred local test-toolchain setup
+### Local Xcode selection
 
-Full Xcode installation is intentionally deferred on the primary development
-machine until macOS 27 leaves beta. The standalone Command Line Tools remain
-enough to build the app bundle, but they are not enough to compile this
-project's Swift Testing suites.
+The primary development machine has full Xcode installed as `Xcode-beta.app`,
+while `xcode-select` may still point to the standalone Command Line Tools. In
+that configuration, run the suite explicitly with:
 
-With the macOS 27 beta Command Line Tools and Swift 6.4, the default SwiftBuild
-engine currently fails during initialization with the misleading diagnostic
-`Unknown error parsing property list`. The package manifest, project
-`Info.plist`, SDK settings, and SwiftBuild framework property lists have been
-validated; using a fresh build directory produces the same error. Selecting the
-deprecated native build system gets past that initialization failure, then
-correctly reports `no such module 'Testing'`.
+```sh
+DEVELOPER_DIR=/Applications/Xcode-beta.app/Contents/Developer swift test
+```
 
-Do not respond by converting the suite to XCTest, adding a homegrown test
-runner, or weakening the package. Until the deferred setup is complete:
-
-- continue to run `./build.sh`, `plutil -lint Info.plist`,
-  `git diff --check`, and the relevant manual regression checks;
-- test planning, fixture design, and pure-logic boundaries may be prepared, but
-  new Swift Testing coverage is not complete until it compiles and passes; and
-- report `swift test` as unverified because the selected toolchain lacks the
-  `Testing` module, rather than reporting a project test failure.
-
-After macOS 27 is stable:
-
-1. Install a current full Xcode release compatible with the installed macOS.
-2. Select its developer directory with `xcode-select`.
-3. Complete Xcode's first-launch setup and confirm `xcodebuild -version`.
-4. Run `swift test` using the normal default build system.
-5. Only after that succeeds, begin or validate the broader automated test
-   expansion described above and remove this machine-specific deferral note.
+The full suite has been verified with that toolchain. If Xcode is later selected
+globally or installed under another name, use the corresponding developer path
+or the normal `swift test` command.
 
 ## Manual smoke tests
 
-The app coordinates LaunchServices, AppKit, Finder, a real child process, Unix
-IPC, and mpv behavior. Until those boundaries have automated integration tests,
-manual validation is required.
+The automated suite covers the child-process and Unix-IPC boundary with a
+synthetic helper. Manual validation remains necessary for the real mpv binary,
+media playback, AppKit presentation, Finder, LaunchServices, and system window
+detection.
 
 ### Minimum check for every change
 

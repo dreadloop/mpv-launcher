@@ -1,0 +1,109 @@
+import Darwin
+import Foundation
+
+private func socketPath(from arguments: [String]) -> String? {
+    let prefix = "--input-ipc-server="
+    return arguments.first { $0.hasPrefix(prefix) }
+        .map { String($0.dropFirst(prefix.count)) }
+}
+
+private func targets(from arguments: [String]) -> [String] {
+    guard let separator = arguments.firstIndex(of: "--") else { return [] }
+    return Array(arguments.dropFirst(separator + 1))
+}
+
+private func makeServer(at path: String) -> Int32? {
+    let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+    guard descriptor >= 0 else { return nil }
+
+    var address = sockaddr_un()
+    address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+    address.sun_family = sa_family_t(AF_UNIX)
+    guard path.utf8.count < MemoryLayout.size(ofValue: address.sun_path) else {
+        Darwin.close(descriptor)
+        return nil
+    }
+
+    path.withCString { source in
+        withUnsafeMutableBytes(of: &address.sun_path) { destination in
+            destination.initializeMemory(as: UInt8.self, repeating: 0)
+            destination.baseAddress?.copyMemory(
+                from: source,
+                byteCount: path.utf8.count
+            )
+        }
+    }
+
+    let didBind = withUnsafePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            Darwin.bind(
+                descriptor,
+                $0,
+                socklen_t(MemoryLayout<sockaddr_un>.size)
+            )
+        }
+    } == 0
+    guard didBind, Darwin.listen(descriptor, 1) == 0 else {
+        Darwin.close(descriptor)
+        return nil
+    }
+    return descriptor
+}
+
+private func send(_ lines: [String], to descriptor: Int32) {
+    let data = Data((lines.joined(separator: "\n") + "\n").utf8)
+    data.withUnsafeBytes { bytes in
+        guard let baseAddress = bytes.baseAddress else { return }
+        var sent = 0
+        while sent < bytes.count {
+            let result = Darwin.write(
+                descriptor,
+                baseAddress.advanced(by: sent),
+                bytes.count - sent
+            )
+            if result < 0, errno == EINTR { continue }
+            guard result > 0 else { return }
+            sent += result
+        }
+    }
+}
+
+let arguments = Array(CommandLine.arguments.dropFirst())
+if let recordPath = ProcessInfo.processInfo.environment[
+    "FAKE_MPV_ARGUMENT_RECORD"
+] {
+    let data = try? JSONSerialization.data(withJSONObject: arguments)
+    try? data?.write(to: URL(fileURLWithPath: recordPath))
+}
+
+guard let path = socketPath(from: arguments),
+      let server = makeServer(at: path) else {
+    exit(2)
+}
+defer {
+    Darwin.close(server)
+    Darwin.unlink(path)
+}
+
+let client = Darwin.accept(server, nil, nil)
+guard client >= 0 else { exit(3) }
+defer { Darwin.close(client) }
+
+let scenario = targets(from: arguments).first ?? ""
+switch scenario {
+case "integration://success":
+    send([
+        #"{"event":"log-message","prefix":"fixture","level":"warn","text":"harmless startup warning\n"}"#,
+        #"{"event":"file-loaded"}"#
+    ], to: client)
+case "integration://failure":
+    send([
+        #"{"event":"end-file","reason":"error","file_error":"fixture load failed"}"#,
+        #"{"event":"log-message","prefix":"fixture","level":"error","text":"fixture diagnostic\n"}"#,
+        #"{"event":"property-change","id":1,"name":"idle-active","data":true}"#
+    ], to: client)
+default:
+    break
+}
+
+Thread.sleep(forTimeInterval: 10)

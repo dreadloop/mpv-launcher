@@ -95,8 +95,63 @@ struct MPVDiagnosticLogBuffer: Sendable {
     }
 }
 
+struct MPVLaunchOutcomeTracker: Sendable {
+    enum TerminationOutcome: Equatable, Sendable {
+        case success
+        case failure(eventReason: String?)
+    }
+
+    private(set) var didLoadFile = false
+    private(set) var didEncounterLoadFailure = false
+    private(set) var pendingLoadFailureReason: String?
+    private(set) var terminalFailureReason: String?
+
+    mutating func recordLoadFailure(_ reason: String?) {
+        didEncounterLoadFailure = true
+        guard !didLoadFile, pendingLoadFailureReason == nil else { return }
+        pendingLoadFailureReason =
+            reason ?? "MPV reported an error while loading the target."
+    }
+
+    mutating func recordFileLoaded() {
+        didLoadFile = true
+        pendingLoadFailureReason = nil
+    }
+
+    var idleFailureReason: String? {
+        guard !didLoadFile, terminalFailureReason == nil else { return nil }
+        return pendingLoadFailureReason
+            ?? "MPV returned to idle before it finished loading the target."
+    }
+
+    mutating func recordTerminalFailure(_ reason: String) -> Bool {
+        guard terminalFailureReason == nil else { return false }
+        terminalFailureReason = reason
+        return true
+    }
+
+    func terminationOutcome(
+        status: Int32,
+        exitedNormally: Bool
+    ) -> TerminationOutcome {
+        let eventReason = terminalFailureReason ?? pendingLoadFailureReason
+        if didLoadFile,
+           eventReason == nil,
+           exitedNormally,
+           (status == 0 || didEncounterLoadFailure) {
+            return .success
+        }
+        return .failure(eventReason: eventReason)
+    }
+}
+
 @MainActor
-final class MPVLaunchSession {
+protocol MPVLaunchSessionControlling: AnyObject {
+    func cancel()
+}
+
+@MainActor
+final class MPVLaunchSession: MPVLaunchSessionControlling {
     private enum Phase {
         case initialized
         case observing
@@ -146,11 +201,8 @@ final class MPVLaunchSession {
     private let onFailure: @MainActor @Sendable (MPVLaunchFailure) -> Void
 
     private var phase = Phase.initialized
-    private var didLoadFile = false
-    private var didEncounterLoadFailure = false
     private var didConnectToIPC = false
-    private var pendingLoadFailureReason: String?
-    private var terminalFailureReason: String?
+    private var outcomeTracker = MPVLaunchOutcomeTracker()
     private var diagnosticLog = MPVDiagnosticLogBuffer()
     private var activeIPCDescriptor: Int32?
     private var ipcTask: Task<Void, Never>?
@@ -288,6 +340,22 @@ final class MPVLaunchSession {
             process.terminate()
         }
         cleanupIPCFile()
+    }
+
+    var processIdentifier: Int32 {
+        process.processIdentifier
+    }
+
+    var isProcessRunning: Bool {
+        process.isRunning
+    }
+
+    var ipcDirectoryPath: String {
+        ipcDirectoryURL.path
+    }
+
+    var launchArguments: [String] {
+        process.arguments ?? []
     }
 
     private func watchForMPVWindow() {
@@ -620,31 +688,22 @@ final class MPVLaunchSession {
 
     private func recordIdleWithoutLoadedFile() {
         guard phase == .observing,
-              !didLoadFile,
-              terminalFailureReason == nil else {
-            return
-        }
-        recordTerminalFailure(
-            pendingLoadFailureReason
-                ?? "MPV returned to idle before it finished loading the target."
-        )
+              let reason = outcomeTracker.idleFailureReason else { return }
+        recordTerminalFailure(reason)
     }
 
     private func recordLoadFailure(_ reason: String?) {
         guard phase == .observing else { return }
-        didEncounterLoadFailure = true
 
         // MPV normally advances to the next playlist entry after an error.
         // Retain the failure for the all-failed case, but do not interrupt that
         // normal playlist behavior.
-        guard !didLoadFile, pendingLoadFailureReason == nil else { return }
-        pendingLoadFailureReason =
-            reason ?? "MPV reported an error while loading the target."
+        outcomeTracker.recordLoadFailure(reason)
     }
 
     private func recordTerminalFailure(_ reason: String) {
-        guard phase == .observing, terminalFailureReason == nil else { return }
-        terminalFailureReason = reason
+        guard phase == .observing,
+              outcomeTracker.recordTerminalFailure(reason) else { return }
 
         // Configurations using idle=yes keep MPV alive after every playlist
         // entry fails. Once MPV reports that it is idle, terminate it so the
@@ -656,8 +715,7 @@ final class MPVLaunchSession {
 
     private func recordFileLoaded() {
         guard phase == .observing else { return }
-        didLoadFile = true
-        pendingLoadFailureReason = nil
+        outcomeTracker.recordFileLoaded()
 
         // Window enumeration inspects the system-wide on-screen window list.
         // Delay it until MPV confirms the file loaded so slow targets do not
@@ -692,19 +750,22 @@ final class MPVLaunchSession {
         reason: Process.TerminationReason
     ) {
         guard !phase.isTerminal else { return }
-        let eventFailureReason =
-            terminalFailureReason ?? pendingLoadFailureReason
 
         // A very short target can finish after MPV reports file-loaded but
         // before the window/audio fallback declares the launch ready. That is a
         // successful launch, not an early-startup failure. MPV can exit with a
         // nonzero status after successfully loading a later playlist entry if
         // an earlier entry failed.
-        if didLoadFile,
-           eventFailureReason == nil,
-           reason == .exit,
-           (status == 0 || didEncounterLoadFailure) {
+        let terminationOutcome = outcomeTracker.terminationOutcome(
+            status: status,
+            exitedNormally: reason == .exit
+        )
+        if terminationOutcome == .success {
             finishSuccessfully()
+            return
+        }
+
+        guard case .failure(let eventFailureReason) = terminationOutcome else {
             return
         }
 
@@ -779,6 +840,40 @@ final class MPVLaunchSession {
 }
 
 @MainActor
+struct MPVLaunchPersistence {
+    static let lastTargetKey = "lastMPVLaunchTarget"
+    static let lastTargetsKey = "lastMPVLaunchTargets"
+
+    let defaults: UserDefaults
+
+    var lastLaunchTargets: [String] {
+        if let targets = defaults.stringArray(forKey: Self.lastTargetsKey) {
+            return targets.filter { !$0.isEmpty }
+        }
+
+        if let target = defaults.string(forKey: Self.lastTargetKey),
+           !target.isEmpty {
+            return [target]
+        }
+        return []
+    }
+
+    var canReopenLastLaunch: Bool {
+        !lastLaunchTargets.isEmpty
+    }
+
+    func store(_ targets: [String]) {
+        defaults.set(targets, forKey: Self.lastTargetsKey)
+        defaults.removeObject(forKey: Self.lastTargetKey)
+    }
+
+    func clear() {
+        defaults.removeObject(forKey: Self.lastTargetsKey)
+        defaults.removeObject(forKey: Self.lastTargetKey)
+    }
+}
+
+@MainActor
 enum MPVProcessManager {
     struct ValidatedTarget: Sendable {
         let original: String
@@ -796,31 +891,23 @@ enum MPVProcessManager {
         }
     }
 
-    private static let lastTargetKey = "lastMPVLaunchTarget"
-    private static let lastTargetsKey = "lastMPVLaunchTargets"
     private static let maximumWeblocSize = 1_048_576
+    private static var persistence: MPVLaunchPersistence {
+        MPVLaunchPersistence(defaults: .standard)
+    }
 
     static var canReopenLastLaunch: Bool {
-        !lastLaunchTargets.isEmpty
+        persistence.canReopenLastLaunch
     }
 
     static var lastLaunchTargets: [String] {
-        if let targets = UserDefaults.standard.stringArray(forKey: lastTargetsKey) {
-            return targets.filter { !$0.isEmpty }
-        }
-
         // Preserve "Reopen Last" for users upgrading from the single-target
         // storage format.
-        if let target = UserDefaults.standard.string(forKey: lastTargetKey),
-           !target.isEmpty {
-            return [target]
-        }
-        return []
+        persistence.lastLaunchTargets
     }
 
     static func clearLastLaunch() {
-        UserDefaults.standard.removeObject(forKey: lastTargetsKey)
-        UserDefaults.standard.removeObject(forKey: lastTargetKey)
+        persistence.clear()
     }
 
     static func findMPVURL() -> URL? {
@@ -1058,6 +1145,8 @@ enum MPVProcessManager {
     static func launch(
         validatedTargets: [ValidatedTarget],
         remember: Bool = true,
+        executableURL: URL? = nil,
+        persistenceOverride: MPVLaunchPersistence? = nil,
         onReady: @MainActor @escaping @Sendable () -> Void,
         onFailure: @MainActor @escaping @Sendable (MPVLaunchFailure) -> Void
     ) -> MPVLaunchSession? {
@@ -1072,7 +1161,7 @@ enum MPVProcessManager {
 
         let resolvedTargets = validatedTargets.map(\.resolved)
 
-        guard let mpvURL = findMPVURL() else {
+        guard let mpvURL = executableURL ?? findMPVURL() else {
             onFailure(MPVLaunchFailure(
                 title: "MPV Not Found",
                 message: "MPV Launcher couldn’t find the mpv executable.",
@@ -1081,6 +1170,7 @@ enum MPVProcessManager {
             return nil
         }
 
+        let launchPersistence = persistenceOverride ?? persistence
         var environment = ProcessInfo.processInfo.environment
         let currentPath = environment["PATH"] ?? ""
         environment["PATH"] = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:\(currentPath)"
@@ -1096,11 +1186,7 @@ enum MPVProcessManager {
                         // successful playlist for maximum convenience. This is
                         // local UserDefaults data and can include file paths or
                         // sensitive URL components such as query tokens.
-                        UserDefaults.standard.set(
-                            resolvedTargets,
-                            forKey: lastTargetsKey
-                        )
-                        UserDefaults.standard.removeObject(forKey: lastTargetKey)
+                        launchPersistence.store(resolvedTargets)
                     }
                     onReady()
                 },

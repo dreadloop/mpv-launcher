@@ -242,6 +242,25 @@ the stored launch.
 When changing concurrency, preserve the single terminal transition and ensure a
 blocked socket read can still be interrupted during cancellation.
 
+## Testing boundaries
+
+Production behavior remains on the same paths used by the app, with three
+narrow seams for deterministic testing:
+
+- `MPVLaunchOutcomeTracker` owns the pure load/failure/termination decisions
+  used by `MPVLaunchSession`.
+- `MPVLaunchPersistence` can use an isolated `UserDefaults` suite while the app
+  continues to use `.standard`.
+- `LauncherViewModel.Dependencies` substitutes validation, session creation,
+  persistence actions, and application activation/termination in view-model
+  tests.
+
+The package also builds a test-only `FakeMPV` executable. Integration tests
+launch it through the real `MPVLaunchSession`, communicate over a real Unix
+socket, and verify arguments, IPC permissions, lifecycle outcomes, child
+termination, and cleanup. The helper is under `Tests/`, is excluded from the app
+target, and is not included by `build.sh`.
+
 ## Architectural invariants
 
 These are design constraints, not incidental implementation details:

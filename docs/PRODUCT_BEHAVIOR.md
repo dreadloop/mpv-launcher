@@ -223,12 +223,13 @@ wrapped launch is stored in its `mpv://…` form for **Reopen Last**.
 - Bare scheme-less web text is normalized only in explicit URL entry points.
 - The app does not verify that a target's codec, site, directory contents, or
   playlist format is playable.
-- Automated tests cover explicit URL-input normalization, preservation of
-  `mpv://` targets through launcher validation, URL/plain-text drop provider
-  loading, and diagnostic log parsing, bounds, and failure-detail composition.
-  mpv's own protocol handling, launch lifecycle, live IPC, broader file
-  validation, `.webloc`, persistence, and UI behavior rely on manual checks
-  until tests are added.
+- Automated tests cover normalization and validation, `.webloc` parsing and
+  bounds, mixed-batch decisions, persistence formats, drop providers, launch
+  outcomes, IPC parsing and diagnostics, and real child-process/Unix-socket
+  success, failure, cancellation, and cleanup using a synthetic mpv helper.
+  Real mpv playback, mpv's own protocol implementation, Finder,
+  LaunchServices, system window detection, and AppKit presentation remain
+  manual checks.
 
 ## Regression checklist
 
