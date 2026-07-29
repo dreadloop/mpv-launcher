@@ -58,6 +58,27 @@ struct MPVDiagnosticLogTests {
         #expect((log.renderedText?.utf8.count ?? 0) <= 12)
     }
 
+    @Test("Truncates one oversized diagnostic line to the byte limit")
+    func truncatesSingleOversizedLine() {
+        var log = MPVDiagnosticLogBuffer(
+            maximumLineCount: 10,
+            maximumByteCount: 5
+        )
+
+        log.append(prefix: nil, level: nil, text: "abcdefgh")
+
+        #expect(log.renderedText == "defgh")
+    }
+
+    @Test("Ignores blank diagnostic lines")
+    func ignoresBlankLines() {
+        var log = MPVDiagnosticLogBuffer()
+
+        log.append(prefix: "fixture", level: "error", text: " \n\t\nreal\n")
+
+        #expect(log.renderedText == "[error] fixture: real")
+    }
+
     @Test("Combines the structured reason with human-readable diagnostics")
     func composesFailureDetails() {
         var log = MPVDiagnosticLogBuffer()
@@ -86,5 +107,12 @@ struct MPVDiagnosticLogTests {
             log.failureDetails(reason: "loading failed")
                 == "loading failed"
         )
+    }
+
+    @Test("Returns no details when no reason or diagnostic exists")
+    func emptyDetailsAreNil() {
+        let log = MPVDiagnosticLogBuffer()
+
+        #expect(log.failureDetails(reason: nil) == nil)
     }
 }

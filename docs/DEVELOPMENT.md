@@ -100,9 +100,11 @@ behavior, IPC event parsing, and diagnostic retention.
 A test-only `FakeMPV` executable also exercises the real Foundation `Process`
 and Unix-socket boundary. It verifies the private IPC directory, argument
 separator and target order, successful no-window handoff, all-failed
-diagnostics, cancellation, child termination, and cleanup. It uses synthetic
-events and temporary files; it does not read the user's mpv configuration,
-launch real media, or access the network.
+diagnostics, rejection of oversized IPC framing, cancellation, child
+termination, and cleanup. Manager-level tests also cover empty input and
+process-start failure without invoking the user's mpv installation. The suite
+uses synthetic events and temporary files; it does not read the user's mpv
+configuration, launch real media, or access the network.
 
 If the tool reports `no such module 'Testing'`, the selected Command Line Tools
 toolchain does not provide the framework used by this package. Use a current

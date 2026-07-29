@@ -50,8 +50,7 @@ private func makeServer(at path: String) -> Int32? {
     return descriptor
 }
 
-private func send(_ lines: [String], to descriptor: Int32) {
-    let data = Data((lines.joined(separator: "\n") + "\n").utf8)
+private func send(_ data: Data, to descriptor: Int32) {
     data.withUnsafeBytes { bytes in
         guard let baseAddress = bytes.baseAddress else { return }
         var sent = 0
@@ -66,6 +65,13 @@ private func send(_ lines: [String], to descriptor: Int32) {
             sent += result
         }
     }
+}
+
+private func send(_ lines: [String], to descriptor: Int32) {
+    send(
+        Data((lines.joined(separator: "\n") + "\n").utf8),
+        to: descriptor
+    )
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
@@ -102,6 +108,12 @@ case "integration://failure":
         #"{"event":"log-message","prefix":"fixture","level":"error","text":"fixture diagnostic\n"}"#,
         #"{"event":"property-change","id":1,"name":"idle-active","data":true}"#
     ], to: client)
+case "integration://oversized-message":
+    var data = Data(repeating: 0x20, count: 1_048_577)
+    data.append(0x0A)
+    send(data, to: client)
+case "integration://oversized-unterminated":
+    send(Data(repeating: 0x20, count: 1_048_577), to: client)
 default:
     break
 }

@@ -25,6 +25,18 @@ struct LaunchOutcomeTrackerTests {
         )
     }
 
+    @Test("A failed entry without a reason gets a useful default")
+    func failedEntryWithoutReason() {
+        var tracker = MPVLaunchOutcomeTracker()
+
+        tracker.recordLoadFailure(nil)
+
+        #expect(
+            tracker.pendingLoadFailureReason
+                == "MPV reported an error while loading the target."
+        )
+    }
+
     @Test("A later loaded entry clears the pending playlist failure")
     func failedEntryThenLoad() {
         var tracker = MPVLaunchOutcomeTracker()
@@ -34,6 +46,21 @@ struct LaunchOutcomeTrackerTests {
         #expect(tracker.didLoadFile)
         #expect(tracker.pendingLoadFailureReason == nil)
         #expect(tracker.idleFailureReason == nil)
+        #expect(
+            tracker.terminationOutcome(status: 1, exitedNormally: true)
+                == .success
+        )
+    }
+
+    @Test("A failure reported after a load cannot undo acceptance")
+    func failureAfterLoad() {
+        var tracker = MPVLaunchOutcomeTracker()
+        tracker.recordFileLoaded()
+
+        tracker.recordLoadFailure("late playlist failure")
+
+        #expect(tracker.didEncounterLoadFailure)
+        #expect(tracker.pendingLoadFailureReason == nil)
         #expect(
             tracker.terminationOutcome(status: 1, exitedNormally: true)
                 == .success

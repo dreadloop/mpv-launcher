@@ -24,6 +24,42 @@ struct LauncherViewModelTests {
         #expect(retryTargets == ["test:first", "test:second"])
     }
 
+    @Test("Explicit URL entry normalizes a scheme-less web address")
+    func normalizesExplicitURLInput() {
+        let recorder = LaunchRecorder()
+        let viewModel = LauncherViewModel(
+            dependencies: recorder.dependencies()
+        )
+
+        viewModel.launchURL("  example.com/video  ")
+
+        #expect(recorder.launches.count == 1)
+        #expect(
+            recorder.launches[0].targets
+                == ["https://example.com/video"]
+        )
+    }
+
+    @Test("An empty batch reports the dedicated failure")
+    func emptyBatchDoesNotLaunch() {
+        let recorder = LaunchRecorder()
+        let viewModel = LauncherViewModel(
+            dependencies: recorder.dependencies()
+        )
+
+        viewModel.launch([])
+
+        #expect(recorder.launches.isEmpty)
+        guard case .failure(let targets, let description, let failure) =
+                viewModel.launchState else {
+            Issue.record("Expected an empty-batch failure")
+            return
+        }
+        #expect(targets.isEmpty)
+        #expect(description == "0 items")
+        #expect(failure.title == "Nothing to Open")
+    }
+
     @Test("An all-invalid batch never creates a session")
     func allInvalidBatchDoesNotLaunch() {
         let recorder = LaunchRecorder()
@@ -85,6 +121,25 @@ struct LauncherViewModelTests {
         #expect(!viewModel.isShowingPartialValidationAlert)
     }
 
+    @Test("A long mixed-batch warning summarizes omitted failures")
+    func summarizesLongMixedBatch() {
+        let recorder = LaunchRecorder()
+        let viewModel = LauncherViewModel(
+            dependencies: recorder.dependencies()
+        )
+        let missing = (0..<7).map {
+            "/tmp/missing-\($0)-\(UUID().uuidString)"
+        }
+
+        viewModel.launch(["test:valid"] + missing)
+
+        #expect(viewModel.isShowingPartialValidationAlert)
+        #expect(viewModel.partialValidationMessage.contains(
+            "7 items can’t be opened"
+        ))
+        #expect(viewModel.partialValidationMessage.contains("2 more items"))
+    }
+
     @Test("Starting another launch cancels the pending session")
     func newLaunchCancelsPreviousSession() {
         let recorder = LaunchRecorder()
@@ -119,6 +174,20 @@ struct LauncherViewModelTests {
         }
     }
 
+    @Test("Application termination cancels the pending session")
+    func terminationCancelsLaunch() {
+        let recorder = LaunchRecorder()
+        let viewModel = LauncherViewModel(
+            dependencies: recorder.dependencies()
+        )
+
+        viewModel.launch("test:pending")
+        let session = recorder.sessions[0]
+        viewModel.prepareForApplicationTermination()
+
+        #expect(session.cancellationCount == 1)
+    }
+
     @Test("A session failure becomes retryable and activates the app")
     func reportsSessionFailure() {
         let recorder = LaunchRecorder()
@@ -142,6 +211,60 @@ struct LauncherViewModelTests {
         }
         #expect(targets == ["test:failure"])
         #expect(received == failure)
+    }
+
+    @Test("Retry starts the failed batch again")
+    func retriesFailedLaunch() {
+        let recorder = LaunchRecorder()
+        let viewModel = LauncherViewModel(
+            dependencies: recorder.dependencies()
+        )
+        viewModel.launch(["test:first", "test:second"])
+        recorder.failLaunch(
+            at: 0,
+            with: MPVLaunchFailure(
+                title: "Failed",
+                message: "Could not load",
+                details: nil
+            )
+        )
+
+        viewModel.retryLaunch()
+
+        #expect(recorder.launches.count == 2)
+        #expect(
+            recorder.launches[1].targets
+                == ["test:first", "test:second"]
+        )
+        #expect(recorder.launches[1].remember)
+    }
+
+    @Test("Retry outside a failure state does nothing")
+    func ignoresRetryWhileIdle() {
+        let recorder = LaunchRecorder()
+        let viewModel = LauncherViewModel(
+            dependencies: recorder.dependencies()
+        )
+
+        viewModel.retryLaunch()
+
+        #expect(recorder.launches.isEmpty)
+    }
+
+    @Test("Dismissing a failure returns to idle")
+    func dismissesFailure() {
+        let recorder = LaunchRecorder()
+        let viewModel = LauncherViewModel(
+            dependencies: recorder.dependencies()
+        )
+        viewModel.launch("/tmp/missing-\(UUID().uuidString)")
+
+        viewModel.dismissFailure()
+
+        guard case .idle = viewModel.launchState else {
+            Issue.record("Expected the idle state")
+            return
+        }
     }
 
     @Test("A session success requests launcher termination")
@@ -171,6 +294,20 @@ struct LauncherViewModelTests {
         #expect(recorder.launches.count == 1)
         #expect(recorder.launches[0].targets == ["test:one", "test:two"])
         #expect(!recorder.launches[0].remember)
+    }
+
+    @Test("Reopen Last disables itself when storage is empty")
+    func disablesReopenForEmptyStorage() {
+        let recorder = LaunchRecorder()
+        recorder.reopenAvailable = true
+        let viewModel = LauncherViewModel(
+            dependencies: recorder.dependencies()
+        )
+
+        viewModel.reopenLastLaunch()
+
+        #expect(recorder.launches.isEmpty)
+        #expect(!viewModel.canReopenLastLaunch)
     }
 
     @Test("Clearing Reopen Last delegates to storage and updates availability")

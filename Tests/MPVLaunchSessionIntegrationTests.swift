@@ -71,6 +71,22 @@ struct MPVLaunchSessionIntegrationTests {
         ))
     }
 
+    @Test("Rejects an oversized newline-terminated IPC message")
+    func rejectsOversizedMessage() async throws {
+        try await assertMonitoringFailure(
+            target: "integration://oversized-message",
+            expectedDetail: "oversized message"
+        )
+    }
+
+    @Test("Rejects an oversized unterminated IPC message")
+    func rejectsOversizedUnterminatedMessage() async throws {
+        try await assertMonitoringFailure(
+            target: "integration://oversized-unterminated",
+            expectedDetail: "oversized unterminated message"
+        )
+    }
+
     @Test("Cancellation terminates the child and removes IPC resources")
     func cancellationCleansUp() async throws {
         let fixture = try Fixture()
@@ -163,6 +179,36 @@ struct MPVLaunchSessionIntegrationTests {
             fixture.persistence.lastLaunchTargets
                 == ["integration://previous"]
         )
+    }
+
+    private func assertMonitoringFailure(
+        target: String,
+        expectedDetail: String
+    ) async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var didBecomeReady = false
+        var receivedFailure: MPVLaunchFailure?
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL,
+            targets: [target],
+            environment: fixture.environment,
+            onReady: { didBecomeReady = true },
+            onFailure: { receivedFailure = $0 }
+        )
+
+        try session.start()
+        let didFail = await TestSupport.waitUntil {
+            receivedFailure != nil
+        }
+
+        #expect(didFail)
+        #expect(!didBecomeReady)
+        #expect(receivedFailure?.details?.contains(expectedDetail) == true)
+        #expect(!session.isProcessRunning)
+        #expect(!FileManager.default.fileExists(
+            atPath: session.ipcDirectoryPath
+        ))
     }
 
     private func assertPrivateDirectory(at path: String) throws {
