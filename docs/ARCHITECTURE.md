@@ -72,9 +72,12 @@ pending mixed-batch decision. It validates targets once, keeps
 creation. This avoids validation-to-launch drift and prevents a `.webloc` file
 from being parsed twice.
 
-Drag providers load asynchronously. `DropAccumulator` preserves provider order
-by recording each result at its original index and launches only after all
-providers finish.
+Drag providers load asynchronously. `DropTargetLoader` first requests a URL
+object, converts file URLs to paths, and falls back to plain text when needed.
+`DropAccumulator` preserves provider order by recording each result at its
+original index and launches only after all providers finish. The resulting
+strings use general target normalization, so a plain-text drop does not gain an
+implicit web scheme.
 
 ## Target pipeline
 

@@ -66,7 +66,7 @@ It is therefore a local development build, not a distribution-ready release.
 
 You can also:
 
-- drop one or more files or URLs onto the drop area;
+- drop one or more files, URLs, or highlighted URL text onto the drop area;
 - use **Open With → MPV Launcher** in Finder; or
 - click **Open MPV Config Folder** to reveal `~/.config/mpv`. If the directory
   does not exist, the app asks before creating it.
@@ -84,7 +84,8 @@ URL service; mpv remains the authority on media compatibility.
 
 URLs entered in the URL sheet or read from the clipboard are trimmed and gain
 an `https://` prefix if they do not already have a scheme. Other entry points
-must already provide a complete URL.
+must already provide a complete URL, including URL text dragged from another
+app.
 
 For a mixed batch, the app lists the invalid items and asks whether to open the
 remaining valid ones. Once handed to mpv, the batch follows mpv's normal

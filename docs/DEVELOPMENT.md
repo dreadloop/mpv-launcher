@@ -184,7 +184,8 @@ Use the rows related to the code you changed:
 | Custom URL scheme | With mpv 0.40+, run `open 'mpv://https://example.com/video'` using a known playable URL | The launcher passes the wrapper unchanged; mpv opens the nested URL |
 | Clipboard | Use an empty clipboard value | **No URL on Clipboard** appears with no Retry button |
 | Drag and drop | Drop several readable files | Provider order is preserved and the batch launches once |
-| Drop provider failure | Drop an item that cannot be read as a URL | Entire drop is rejected |
+| Plain-text URL drop | Drag a complete highlighted URL from a browser or text editor | The text is accepted without rewriting its scheme |
+| Drop provider failure | Drop an item that cannot be read as a URL or plain text | Entire drop is rejected |
 | `.webloc` | Open a valid internet shortcut | Resolved URL is sent and stored |
 | Invalid `.webloc` | Open malformed or oversized shortcut data | A specific shortcut failure is shown; mpv does not start |
 | Audio-only | Open a known audio file with no mpv window | Launcher exits shortly after `file-loaded` |

@@ -38,6 +38,49 @@ private final class DropAccumulator {
     }
 }
 
+enum DropTargetLoader {
+    // NSItemProvider predates Swift's Sendable annotations even though its
+    // loading API invokes @Sendable callbacks. Keep that bridge local here.
+    private struct SendableProvider: @unchecked Sendable {
+        let value: NSItemProvider
+    }
+
+    static func loadTarget(
+        from provider: NSItemProvider,
+        completion: @escaping @Sendable (String?, String?) -> Void
+    ) {
+        let sendableProvider = SendableProvider(value: provider)
+
+        _ = sendableProvider.value.loadObject(
+            ofClass: URL.self
+        ) { url, urlError in
+            if let url {
+                completion(
+                    url.isFileURL ? url.path : url.absoluteString,
+                    nil
+                )
+                return
+            }
+
+            guard sendableProvider.value.hasItemConformingToTypeIdentifier(
+                UTType.plainText.identifier
+            ) else {
+                completion(nil, urlError?.localizedDescription)
+                return
+            }
+
+            _ = sendableProvider.value.loadObject(ofClass: NSString.self) {
+                string,
+                textError in
+                completion(
+                    string.map(String.init),
+                    (textError ?? urlError)?.localizedDescription
+                )
+            }
+        }
+    }
+}
+
 @MainActor
 final class LauncherViewModel: ObservableObject {
     private struct PendingPartialLaunch {
@@ -236,12 +279,8 @@ final class LauncherViewModel: ObservableObject {
         let accumulator = DropAccumulator(count: providerCount)
 
         for (index, provider) in providers.enumerated() {
-            _ = provider.loadObject(ofClass: URL.self) { [weak self] url, error in
-                let target = url.map {
-                    $0.isFileURL ? $0.path : $0.absoluteString
-                }
-                let errorDescription = error?.localizedDescription
-
+            DropTargetLoader.loadTarget(from: provider) {
+                [weak self] target, errorDescription in
                 DispatchQueue.main.async {
                     guard let self else { return }
                     guard let result = accumulator.record(
@@ -260,7 +299,7 @@ final class LauncherViewModel: ObservableObject {
                             description: "Dropped items",
                             error: MPVLaunchFailure(
                                 title: "Couldn’t Read Dropped Items",
-                                message: "MPV Launcher couldn’t obtain every file or URL from that drop.",
+                                message: "MPV Launcher couldn’t obtain every file, URL, or text item from that drop.",
                                 details: result.errorDescription
                             )
                         )
@@ -541,10 +580,13 @@ struct ContentView: View {
                     .foregroundColor(viewModel.isTargeted ? .indigo : .secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onDrop(of: [.fileURL, .url], isTargeted: $viewModel.isTargeted) { providers in
+            .onDrop(
+                of: [.fileURL, .url, .plainText],
+                isTargeted: $viewModel.isTargeted
+            ) { providers in
                 viewModel.handleDrop(providers: providers)
             }
-            .help("Drop one or more files or URLs to open them in MPV")
+            .help("Drop files, URLs, or URL text to open them in MPV")
 
             Button(action: viewModel.openMPVConfigDirectory) {
                 Label("Open MPV Config Folder", systemImage: "folder.badge.gearshape")
