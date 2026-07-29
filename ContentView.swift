@@ -12,7 +12,10 @@ private extension Color {
 }
 
 @MainActor
-private final class DropAccumulator {
+final class DropAccumulator {
+    static let missingErrorDescription =
+        "No additional error information was provided for the unreadable dropped item."
+
     private var targets: [String?]
     private var remainingCount: Int
     private var firstErrorDescription: String?
@@ -28,13 +31,23 @@ private final class DropAccumulator {
         at index: Int
     ) -> (targets: [String], errorDescription: String?)? {
         targets[index] = target
-        if target == nil, firstErrorDescription == nil {
+        if target == nil,
+           firstErrorDescription == nil,
+           let errorDescription,
+           !errorDescription.trimmingCharacters(
+                in: .whitespacesAndNewlines
+           ).isEmpty {
             firstErrorDescription = errorDescription
         }
 
         remainingCount -= 1
         guard remainingCount == 0 else { return nil }
-        return (targets.compactMap { $0 }, firstErrorDescription)
+
+        let loadedTargets = targets.compactMap { $0 }
+        let dropErrorDescription = loadedTargets.count == targets.count
+            ? nil
+            : firstErrorDescription ?? Self.missingErrorDescription
+        return (loadedTargets, dropErrorDescription)
     }
 }
 

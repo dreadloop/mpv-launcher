@@ -46,8 +46,10 @@ The launcher does not unwrap or percent-decode the nested value itself.
 For each dropped item provider, the launcher prefers a URL object and falls
 back to plain text when no URL object can be loaded. Plain text does not gain an
 `https://` prefix. If any provider can produce neither representation, the
-entire drop is rejected. If every provider produces a target but some targets
-fail validation, the normal mixed-batch prompt applies.
+entire drop is rejected. The failure includes the first useful provider error,
+or a generic explanation when the provider supplies no error details. If every
+provider produces a target but some targets fail validation, the normal
+mixed-batch prompt applies.
 
 ## Target normalization and validation
 

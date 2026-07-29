@@ -4,6 +4,46 @@ import Testing
 
 @Suite("Drop target loading")
 struct DropTargetLoaderTests {
+    @Test("Uses a fallback when a failed provider supplies no error")
+    @MainActor
+    func describesFailureWithoutProviderError() {
+        let accumulator = DropAccumulator(count: 1)
+
+        let result = accumulator.record(
+            target: nil,
+            errorDescription: nil,
+            at: 0
+        )
+
+        #expect(
+            result?.errorDescription
+                == DropAccumulator.missingErrorDescription
+        )
+    }
+
+    @Test("Prefers a useful provider error over the fallback")
+    @MainActor
+    func preservesLaterProviderError() {
+        let accumulator = DropAccumulator(count: 2)
+
+        let firstResult = accumulator.record(
+            target: nil,
+            errorDescription: nil,
+            at: 0
+        )
+        let finalResult = accumulator.record(
+            target: nil,
+            errorDescription: "The item could not be decoded.",
+            at: 1
+        )
+
+        #expect(firstResult?.targets == nil)
+        #expect(
+            finalResult?.errorDescription
+                == "The item could not be decoded."
+        )
+    }
+
     @Test("Loads a plain-text URL when no URL object is available")
     func loadsPlainTextURL() async {
         let expected = "https://example.com/watch?v=123"
