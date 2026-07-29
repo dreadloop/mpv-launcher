@@ -28,6 +28,7 @@ app.
 - [mpv](https://mpv.io/installation/) installed in one of these locations:
   `/opt/homebrew/bin/mpv`, `/usr/local/bin/mpv`, `/usr/bin/mpv`,
   `~/.homebrew/bin/mpv`, or a directory on `PATH`
+- mpv 0.40 or newer to open browser-style `mpv://https://…` links
 - Xcode Command Line Tools to build the app
 - A current full Xcode installation to run the Swift Testing-based test suite
 
@@ -89,10 +90,10 @@ For a mixed batch, the app lists the invalid items and asks whether to open the
 remaining valid ones. Once handed to mpv, the batch follows mpv's normal
 playlist behavior, including advancing past an entry that fails.
 
-> **Custom URL scheme limitation:** the app bundle currently registers the
-> `mpv://` scheme, but the implementation passes such a URL to mpv verbatim. It
-> does not decode `mpv://https://…` into an `https://…` target, so that wrapper
-> form is not a supported way to open web media.
+The app bundle registers the `mpv://` custom URL scheme for browser integrations.
+For example, `mpv://https://example.com/video` is passed unchanged to mpv.
+Starting with mpv 0.40, mpv safely removes the wrapper and opens the nested
+network URL. Older mpv versions do not support this protocol.
 
 ## Privacy
 

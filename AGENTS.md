@@ -61,9 +61,10 @@ Preserve these unless the requested change explicitly replaces them:
     verification, path-length check, 1 MiB message bounds, and cleanup.
 15. Preserve the 1 MiB `.webloc` bound and the changed-during-read check.
 
-The bundle registers `mpv://`, but the code does not unwrap wrapped web URLs.
-Never document `mpv://https://…` as supported unless translation is implemented
-and tested.
+The bundle registers `mpv://`, and the launcher deliberately passes wrapped
+URLs through unchanged. mpv 0.40 and newer own the safe-network unwrapping.
+Preserve that delegation unless the product contract explicitly changes, and
+do not claim custom-scheme support for older mpv versions.
 
 Startup command-line arguments are deliberately not a media-target entry point.
 Do not reintroduce argument parsing unless the user explicitly requests that

@@ -94,6 +94,18 @@ distinguishes existing local items, missing path-shaped items, and URLs. See
 [Target normalization and validation](PRODUCT_BEHAVIOR.md#target-normalization-and-validation)
 for the ordered rules.
 
+### Custom `mpv://` URLs
+
+LaunchServices delivers registered `mpv://` URLs to `AppDelegate`, which
+preserves each non-file URL's absolute string. The normal target pipeline
+validates the outer scheme and passes the value unchanged to mpv.
+
+mpv 0.40 and newer implement the URL-handler protocol themselves: they strip
+the `mpv://` wrapper and accept only nested safe network protocols. The launcher
+deliberately does not duplicate that translation or percent-decoding logic.
+Consequently, custom-scheme support requires mpv 0.40 or newer, and a successful
+wrapped launch is persisted in its original wrapped form.
+
 ## Process launch
 
 `findMPVURL` checks fixed common installation paths first, then every directory

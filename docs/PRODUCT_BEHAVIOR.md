@@ -39,6 +39,10 @@ Only the explicit URL sheet and clipboard URL button add a missing web scheme.
 General launch input must not silently become an HTTPS URL because it may be a
 file path.
 
+An `mpv://` open-URL event is preserved as an absolute URL string. With mpv
+0.40 or newer, mpv strips that wrapper and opens the nested safe network URL.
+The launcher does not unwrap or percent-decode the nested value itself.
+
 If any dropped item provider cannot produce a URL object, the entire drop is
 rejected. If every provider produces a target but some targets fail validation,
 the normal mixed-batch prompt applies.
@@ -184,10 +188,14 @@ The launcher does not read, write, or validate mpv configuration files.
 The broad document declaration makes the app eligible for many **Open With**
 requests; it does not imply mpv compatibility.
 
-The custom scheme is registered but not translated. A value such as
-`mpv://https://example.com/video` is passed to mpv as an `mpv://` URL, not
-unwrapped into HTTPS. Treat wrapped web URLs as unsupported unless both the
-implementation and this contract are intentionally changed.
+The launcher passes a value such as `mpv://https://example.com/video` to mpv
+unchanged. mpv 0.40 and newer define `mpv://` as a URL-handler protocol: mpv
+strips the outer protocol and opens the remainder only when it is a safe network
+URL. This keeps protocol safety in mpv rather than duplicating its rules in the
+launcher. Older mpv versions do not support wrapped URLs.
+
+Because the launcher validates and persists the submitted value, a successful
+wrapped launch is stored in its `mpv://…` form for **Reopen Last**.
 
 ## Current non-goals and limitations
 
@@ -201,9 +209,10 @@ implementation and this contract are intentionally changed.
 - Bare scheme-less web text is normalized only in explicit URL entry points.
 - The app does not verify that a target's codec, site, directory contents, or
   playlist format is playable.
-- Automated tests currently cover URL-input normalization only. Launch
-  lifecycle, IPC, file validation, `.webloc`, persistence, and UI behavior rely
-  on manual checks until tests are added.
+- Automated tests cover explicit URL-input normalization and preservation of
+  `mpv://` targets through launcher validation. mpv's own protocol handling,
+  launch lifecycle, IPC, broader file validation, `.webloc`, persistence, and
+  UI behavior rely on manual checks until tests are added.
 
 ## Regression checklist
 

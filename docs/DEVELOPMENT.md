@@ -11,7 +11,8 @@ component boundaries.
 - Xcode Command Line Tools for app compilation
 - A current full Xcode installation for the `Testing` framework used by the
   test target
-- mpv for end-to-end checks
+- mpv for end-to-end checks; version 0.40 or newer is required for
+  `mpv://https://…` custom-scheme checks
 
 Confirm the active developer directory and toolchain when builds behave
 unexpectedly:
@@ -91,8 +92,9 @@ swift test
 ```
 
 The tests use Apple's Swift Testing framework (`import Testing`), not XCTest.
-The current suite covers explicit web-URL normalization and its integration
-with target validation.
+The current suite covers explicit web-URL normalization, its integration with
+target validation, and preservation of `mpv://` targets for mpv to interpret.
+It does not re-test mpv's own protocol implementation.
 
 If the tool reports `no such module 'Testing'`, the selected Command Line Tools
 toolchain does not provide the framework used by this package. Use a current
@@ -179,6 +181,7 @@ Use the rows related to the code you changed:
 | Folder input | Pick a readable directory | Launcher passes the directory; mpv determines behavior |
 | URL sheet | Enter `example.com/video` | Input becomes `https://example.com/video` |
 | Explicit scheme | Enter an `rtsp://` or `http://` URL | Scheme is preserved |
+| Custom URL scheme | With mpv 0.40+, run `open 'mpv://https://example.com/video'` using a known playable URL | The launcher passes the wrapper unchanged; mpv opens the nested URL |
 | Clipboard | Use an empty clipboard value | **No URL on Clipboard** appears with no Retry button |
 | Drag and drop | Drop several readable files | Provider order is preserved and the batch launches once |
 | Drop provider failure | Drop an item that cannot be read as a URL | Entire drop is rejected |
@@ -244,10 +247,9 @@ socket read.
 ### Changing bundle integration
 
 Keep `Info.plist`, `Package.swift`'s macOS minimum, and `build.sh`'s compiler
-target consistent. Rebuild and test Finder/LaunchServices behavior. Registering
-a URL scheme is not sufficient by itself; parsing and translation must exist in
-`AppDelegate` or the target pipeline before the scheme can be documented as
-useful.
+target consistent. Rebuild and test Finder/LaunchServices behavior. For
+`mpv://`, preserve the wrapper through the launcher and test it with mpv 0.40 or
+newer, which owns the safe-network translation.
 
 ## Release hygiene
 
