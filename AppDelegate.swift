@@ -3,7 +3,7 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let viewModel = LauncherViewModel()
     private var launcherWindow: NSWindow?
 

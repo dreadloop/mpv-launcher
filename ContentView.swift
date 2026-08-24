@@ -770,18 +770,12 @@ struct URLInputSheet: View {
             Text("Open URL in MPV")
                 .font(.system(size: 16, weight: .bold))
 
-            VStack(alignment: .leading, spacing: 5) {
-                TextField("example.com/video", text: $urlText)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 13, design: .monospaced))
-                    .onSubmit {
-                        playIfValid()
-                    }
-
-                Text("You can leave off https:// — it will be added automatically.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            }
+            TextField("example.com/video", text: $urlText)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 13, design: .monospaced))
+                .onSubmit {
+                    playIfValid()
+                }
 
             HStack {
                 Button(action: {
