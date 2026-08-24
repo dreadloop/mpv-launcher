@@ -46,6 +46,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         true
     }
 
+    @objc func openFile(_ sender: Any?) {
+        viewModel.openFilePicker()
+    }
+
+    @objc func openURL(_ sender: Any?) {
+        viewModel.showURLInput()
+    }
+
+    @objc func openURLFromClipboard(_ sender: Any?) {
+        viewModel.launchURLFromClipboard()
+    }
+
+    @objc func reopenLast(_ sender: Any?) {
+        viewModel.reopenLastLaunch()
+    }
+
+    @objc func openMPVConfigFolder(_ sender: Any?) {
+        viewModel.openMPVConfigDirectory()
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(reopenLast(_:)) {
+            return viewModel.canReopenLastLaunch
+        }
+        return true
+    }
+
     private func showLauncherWindow() {
         if let launcherWindow {
             launcherWindow.center()

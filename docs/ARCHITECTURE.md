@@ -11,7 +11,7 @@ observable behavior. This document explains how the implementation produces it.
 
 | File | Responsibility |
 | --- | --- |
-| `MPVLauncherApp.swift` | SwiftUI entry point; installs `AppDelegate` and suppresses an unused Settings window |
+| `MPVLauncherApp.swift` | AppKit entry point; installs `AppDelegate` without creating a SwiftUI scene |
 | `AppDelegate.swift` | Owns the single shared view model and window; receives Finder files and URL events |
 | `ContentView.swift` | UI, `LauncherViewModel`, launch-state transitions, input gathering, partial-validation prompts, config-folder actions |
 | `MPVProcessManager.swift` | Target normalization/resolution/validation, mpv discovery, persistence, child-process launch, IPC observation, cleanup |
@@ -48,10 +48,18 @@ flowchart TD
 
 ## App and UI ownership
 
-`MPVLauncherApp` delegates lifecycle handling to one `AppDelegate`. The delegate
+`MPVLauncherApp` starts `NSApplication` and delegates lifecycle handling to one `AppDelegate`. The delegate
 creates one `LauncherViewModel`, then embeds `ContentView` in a manually
 configured `NSWindow`. Reopening the app reuses and recenters this window.
-Closing the last window terminates the app.
+Closing the last window terminates the app. Because the entry point does not
+declare a SwiftUI `Settings` scene, the app has neither a blank Settings window
+nor a Settings command. It installs a minimal native application menu with
+About and the standard **Quit MPV Launcher** (**Command-Q**) command. Its
+**File** menu exposes the same shared view-model actions as the window:
+**Open File…** (**Command-O**), **Open URL…** (**Shift-Command-O**), **Open URL
+from Clipboard** (**Command-U**), and **Reopen Last** (**Command-R**).
+**Open MPV Config Folder** remains in the **MPV Launcher** application menu.
+**Reopen Last** is disabled when no accepted launch is stored.
 
 Finder file events and URL events reuse the same view model and batch pipeline.
 The delegate does not launch one process per target.

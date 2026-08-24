@@ -29,7 +29,7 @@ Xcode setup before testing.
 
 ```text
 .
-├── MPVLauncherApp.swift       SwiftUI app entry
+├── MPVLauncherApp.swift       AppKit application entry
 ├── AppDelegate.swift          macOS lifecycle and external open events
 ├── ContentView.swift          UI and LauncherViewModel
 ├── MPVProcessManager.swift    validation, process launch, IPC, persistence

@@ -314,6 +314,11 @@ final class LauncherViewModel: ObservableObject {
         }
     }
 
+    func showURLInput() {
+        inputURL = ""
+        isShowingURLSheet = true
+    }
+
     func launchURLFromClipboard() {
         let target = NSPasteboard.general
             .string(forType: .string)?
@@ -563,10 +568,7 @@ struct ContentView: View {
             .help("Choose one or more files or folders to open in MPV")
 
             HStack(spacing: 10) {
-                Button(action: {
-                    viewModel.inputURL = ""
-                    viewModel.isShowingURLSheet = true
-                }) {
+                Button(action: viewModel.showURLInput) {
                     Label("Open URL...", systemImage: "link")
                         .font(.system(size: 14, weight: .semibold))
                         .frame(maxWidth: .infinity)

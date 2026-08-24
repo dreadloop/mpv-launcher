@@ -59,10 +59,10 @@ It is therefore a local development build, not a distribution-ready release.
 
 | Action | Control | Shortcut |
 | --- | --- | --- |
-| Choose files or folders | **Open File…** | <kbd>⌘O</kbd> |
-| Enter a URL | **Open URL…** | <kbd>⇧⌘O</kbd> |
-| Open a URL from the clipboard | **URL** clipboard button | <kbd>⌘U</kbd> |
-| Repeat the stored launch | **Reopen Last** | <kbd>⌘R</kbd> |
+| Choose files or folders | **File → Open File…** | <kbd>⌘O</kbd> |
+| Enter a URL | **File → Open URL…** | <kbd>⇧⌘O</kbd> |
+| Open a URL from the clipboard | **File → Open URL from Clipboard** | <kbd>⌘U</kbd> |
+| Repeat the stored launch | **File → Reopen Last** | <kbd>⌘R</kbd> |
 | Forget the stored launch | Trash button | — |
 
 You can also:
