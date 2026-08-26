@@ -68,7 +68,8 @@ It is therefore a local development build, not a distribution-ready release.
 You can also:
 
 - drop one or more files, URLs, or highlighted URL text onto the drop area;
-- use **Open With → MPV Launcher** in Finder; or
+- use **Open With → MPV Launcher** in Finder;
+- drag a link from a browser address bar onto the launcher's Dock icon; or
 - click **Open MPV Config Folder** to reveal `~/.config/mpv`. If the directory
   does not exist, the app asks before creating it.
 
@@ -143,7 +144,8 @@ check your mpv configuration and try the same target directly with mpv.
 
 Move the built bundle to `/Applications`, launch it once, or rebuild it so the
 build script can register it with LaunchServices. The document registration is
-broad, but mpv still determines whether a selected item is playable.
+broad, and `.webloc` shortcuts appear under **Open With → MPV Launcher** after
+that registration; mpv still determines whether a resolved target is playable.
 
 ## Project documentation
 

@@ -12,7 +12,7 @@ observable behavior. This document explains how the implementation produces it.
 | File | Responsibility |
 | --- | --- |
 | `MPVLauncherApp.swift` | AppKit entry point; installs `AppDelegate` without creating a SwiftUI scene |
-| `AppDelegate.swift` | Owns the single shared view model and window; receives Finder files and URL events |
+| `AppDelegate.swift` | Owns the single shared view model and window; receives Finder files, URL events, and Dock web-link drops |
 | `ContentView.swift` | UI, `LauncherViewModel`, launch-state transitions, input gathering, partial-validation prompts, config-folder actions |
 | `MPVProcessManager.swift` | Target normalization/resolution/validation, mpv discovery, persistence, child-process launch, IPC observation, cleanup |
 | `Info.plist` | Bundle identity, deployment target, icon, document types, URL scheme |
@@ -69,6 +69,14 @@ launch is stored.
 
 Finder file events and URL events reuse the same view model and batch pipeline.
 The delegate does not launch one process per target.
+
+A web link dropped on the Dock icon arrives as a raw `kAEGetURL` Apple event,
+which current macOS does not route through `application(_:open:)`. The
+delegate installs an Apple-event handler at launch that forwards the absolute
+URL string into the same view-model launch path. This works only because the
+bundle claims the `http` and `https` schemes; see
+[Bundle integration](PRODUCT_BEHAVIOR.md#bundle-integration) for why document
+types alone never enable Dock URL drops.
 
 ## View-model state and input coordination
 

@@ -165,6 +165,7 @@ Use the rows related to the code you changed:
 | URL sheet | Enter `example.com/video` | Input becomes `https://example.com/video` |
 | Explicit scheme | Enter an `rtsp://` or `http://` URL | Scheme is preserved |
 | Custom URL scheme | With mpv 0.40+, run `open 'mpv://https://example.com/video'` using a known playable URL | The launcher passes the wrapper unchanged; mpv opens the nested URL |
+| Dock web-link drop | Drag a link from a browser address bar onto the launcher's Dock icon (rebuild + restart the Dock after changing scheme claims) | The icon accepts the drop; the URL is validated, played, and stored after acceptance |
 | Clipboard | Use an empty clipboard value | **No URL on Clipboard** appears with no Retry button |
 | Text editing | In the URL sheet field, use ⌘A, ⌘C, ⌘X, ⌘V, ⌘Z, ⇧⌘Z | Standard editing behavior applies; File-menu shortcuts and sheet Esc cancel still work |
 | Drag and drop | Drop several readable files | Provider order is preserved and the batch launches once |
@@ -184,6 +185,9 @@ Use the rows related to the code you changed:
 | Config directory | Test with `~/.config/mpv` present | Finder opens it |
 | Missing config | Test without that directory in an isolated account | App asks before creation |
 | Finder integration | Use **Open With** on a media file | Existing/new launcher window handles the file |
+| `.webloc` via Finder | Right-click an internet shortcut and choose **Open With → MPV Launcher** (app must be in `/Applications` or freshly rebuilt) | The app is listed; opening it resolves the URL, sends it to mpv, and stores the resolved value |
+| `.webloc` via Dock | Drag a `.webloc` file onto the launcher's Dock icon | Same resolution and storage as the window drop |
+| `.webloc` default unchanged | Double-click a `.webloc` in Finder | It still opens in the default browser; the launcher never takes over the default handler |
 | App shutdown | Close the launcher while a target is pending | Pending child is terminated and IPC temp files are removed |
 
 Do not alter or remove a user's real mpv configuration merely to run a test.
@@ -237,9 +241,11 @@ socket read.
 ### Changing bundle integration
 
 Keep `Info.plist`, `Package.swift`'s macOS minimum, and `build.sh`'s compiler
-target consistent. Rebuild and test Finder/LaunchServices behavior. For
-`mpv://`, preserve the wrapper through the launcher and test it with mpv 0.40 or
-newer, which owns the safe-network translation.
+target consistent. Rebuild and test Finder/LaunchServices behavior. The
+`http`/`https` scheme claims are what let the Dock accept browser-link drops;
+removing them silently breaks that entry point. For `mpv://`, preserve the
+wrapper through the launcher and test it with mpv 0.40 or newer, which owns
+the safe-network translation.
 
 ## Release hygiene
 

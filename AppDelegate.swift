@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         showLauncherWindow()
+        installURLEventHandler()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -28,6 +29,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             url.isFileURL ? url.path : url.absoluteString
         }
         viewModel.launch(targets)
+    }
+
+    private func installURLEventHandler() {
+        NSAppleEventManager.shared().setEventHandler(
+            self,
+            andSelector: #selector(handleGetURLEvent(_:withReplyEvent:)),
+            forEventClass: AEEventClass(kAEGetURL),
+            andEventID: AEEventID(kAEGetURL)
+        )
+    }
+
+    @objc func handleGetURLEvent(
+        _ event: NSAppleEventDescriptor,
+        withReplyEvent replyEvent: NSAppleEventDescriptor
+    ) {
+        guard let urlString = event.paramDescriptor(
+            forKeyword: keyDirectObject
+        )?.stringValue,
+            !urlString.isEmpty
+        else { return }
+        showLauncherWindow()
+        viewModel.launch([urlString])
     }
 
     func applicationShouldHandleReopen(

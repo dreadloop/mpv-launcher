@@ -30,6 +30,7 @@ whether the media itself is supported.
 | File picker | File-system paths | One batch |
 | Finder / LaunchServices files | File-system paths | One batch |
 | macOS open-URL event | File URL → path; other URL → absolute URL string | One batch |
+| Web link dropped on the Dock icon | Absolute URL string, delivered as a `kAEGetURL` Apple event | One batch per dropped link |
 | Drag and drop | File URL → path; other URL → absolute URL string; plain text → unchanged text | One batch after every provider loads |
 | URL sheet | Trimmed text, with `https://` added if no scheme exists | Single target |
 | Clipboard URL button | Trimmed clipboard text, with `https://` added if no scheme exists | Single target |
@@ -207,11 +208,33 @@ The launcher does not read, write, or validate mpv configuration files.
 
 - macOS 12 as the minimum system version;
 - an alternate Viewer role for a broad set of movie, video, audio, item, and
-  data types; and
-- the custom `mpv` URL scheme.
+  data types;
+- an alternate Viewer role for `.webloc` internet locations under the content
+  types `com.apple.web-internet-location` and `com.apple.web-location`; and
+- the custom `mpv` URL scheme plus the `http` and `https` web-link schemes.
 
 The broad document declaration makes the app eligible for many **Open With**
 requests; it does not imply mpv compatibility.
+
+The separate internet-location declaration is what makes Finder routing work:
+LaunchServices does not offer apps that claim only generic ancestors such as
+`public.data` as handlers for stored-URL types like `.webloc`, even though
+those types nominally conform to `public.data`. Only a specific declaration
+makes the app appear in **Open With**, Dock-icon drops, and drag-to-Dock.
+Both identifiers are declared because system versions differ on which one they
+assign to `.webloc`; unknown identifiers are ignored. The rank stays
+**Alternate** so double-clicking a `.webloc` still opens it in the default
+browser, while **Open With → MPV Launcher** resolves the URL through the same
+pipeline as a window drop.
+
+The Dock accepts a browser link dragged onto the icon only because the bundle
+claims the link's scheme. Document-type declarations alone never make the Dock
+offer non-file URL or text drags; browsers accept them through their own
+scheme claims. A dropped link arrives as a raw `kAEGetURL` Apple event — on
+current macOS it is not routed through the open-URL delegate callback — and is
+forwarded unchanged into normal validation, which still requires a host for
+HTTP(S). Claiming `http`/`https` adds the launcher as a candidate handler for
+web links; it does not by itself make it the default browser.
 
 The launcher passes a value such as `mpv://https://example.com/video` to mpv
 unchanged. mpv 0.40 and newer define `mpv://` as a URL-handler protocol: mpv
