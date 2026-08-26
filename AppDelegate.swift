@@ -2,6 +2,18 @@ import Foundation
 import AppKit
 import SwiftUI
 
+enum WindowPlacement {
+    static func centeredOrigin(
+        windowFrame: NSRect,
+        visibleFrame: NSRect
+    ) -> NSPoint {
+        NSPoint(
+            x: visibleFrame.midX - windowFrame.width / 2,
+            y: visibleFrame.midY - windowFrame.height / 2
+        )
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let viewModel = LauncherViewModel()
@@ -99,7 +111,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func showLauncherWindow() {
         if let launcherWindow {
-            launcherWindow.center()
             launcherWindow.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
@@ -119,17 +130,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             origin: .zero,
             size: NSSize(width: 340, height: 338)
         )
-        var windowFrame = window.frameRect(forContentRect: contentRect)
-        if let screenFrame = NSScreen.main?.visibleFrame {
-            windowFrame.origin = NSPoint(
-                x: screenFrame.midX - windowFrame.width / 2,
-                y: screenFrame.midY - windowFrame.height / 2
-            )
-        }
-        window.setFrame(windowFrame, display: false)
+        window.setFrame(
+            window.frameRect(forContentRect: contentRect),
+            display: false
+        )
+        centerWindowOnMainScreen(window)
 
         launcherWindow = window
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func centerWindowOnMainScreen(_ window: NSWindow) {
+        guard let visibleFrame = NSScreen.main?.visibleFrame else {
+            window.center()
+            return
+        }
+        window.setFrameOrigin(
+            WindowPlacement.centeredOrigin(
+                windowFrame: window.frame,
+                visibleFrame: visibleFrame
+            )
+        )
     }
 }

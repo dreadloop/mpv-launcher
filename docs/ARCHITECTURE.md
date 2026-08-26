@@ -50,7 +50,8 @@ flowchart TD
 
 `MPVLauncherApp` starts `NSApplication` and delegates lifecycle handling to one `AppDelegate`. The delegate
 creates one `LauncherViewModel`, then embeds `ContentView` in a manually
-configured `NSWindow`. Reopening the app reuses and recenters this window.
+configured `NSWindow`. Reopening the app reuses this window wherever the
+user left it; only first creation centers it on the main screen.
 Closing the last window terminates the app. Because the entry point does not
 declare a SwiftUI `Settings` scene, the app has neither a blank Settings window
 nor a Settings command. It installs a minimal native application menu with
