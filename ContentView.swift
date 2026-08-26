@@ -1034,7 +1034,7 @@ private struct LoadingView: View {
             ProgressView()
                 .controlSize(.large)
 
-            Text("Opening in MPV…")
+            Text("Opening…")
                 .font(.system(size: 18, weight: .semibold))
 
             Text("The launcher will close after MPV has accepted the target and opened its window.")
