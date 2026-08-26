@@ -441,7 +441,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         }
 
         phase = .observing
-        appNapActivity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Observing MPV launch")
+        appNapActivity = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiated,
+            reason: "Observing MPV launch"
+        )
         watchIPCEvents()
         scheduleIPCStartupTimeout()
     }

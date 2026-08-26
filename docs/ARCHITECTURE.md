@@ -273,6 +273,9 @@ clearing removes current and legacy keys.
 
 - App delegate, view model, process manager, and launch-session mutation live on
   `@MainActor`.
+- Each observing launch holds a user-initiated `ProcessInfo` activity so App Nap
+  cannot suspend the five-second IPC deadline or delay load observation. Every
+  terminal path ends that activity.
 - The blocking Unix-socket read loop lives in a detached task.
 - Cross-actor queries and IPC events use `await`.
 - Process termination callbacks hop explicitly back to `MainActor`.

@@ -116,6 +116,9 @@ The UI has three primary states:
 | Failure | Nothing was accepted, startup failed, or every target failed | Retry when targets exist, or return |
 
 Starting a new launch cancels the currently observed launch first.
+While a launch is pending, the launcher prevents App Nap so socket connection,
+load observation, cancellation, and the five-second startup deadline continue
+to run when the app is not frontmost.
 
 ### Success
 

@@ -19,9 +19,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let viewModel = LauncherViewModel()
     private var launcherWindow: NSWindow?
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // AppKit recommends installing custom Apple-event handlers here,
+        // before the application receives its first event. In particular, a
+        // URL that caused a cold launch must not race handler registration.
+        installURLEventHandler()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         showLauncherWindow()
-        installURLEventHandler()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
