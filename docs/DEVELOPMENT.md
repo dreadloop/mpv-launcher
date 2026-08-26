@@ -165,6 +165,7 @@ Use the rows related to the code you changed:
 | Explicit scheme | Enter an `rtsp://` or `http://` URL | Scheme is preserved |
 | Custom URL scheme | With mpv 0.40+, run `open 'mpv://https://example.com/video'` using a known playable URL | The launcher passes the wrapper unchanged; mpv opens the nested URL |
 | Clipboard | Use an empty clipboard value | **No URL on Clipboard** appears with no Retry button |
+| Text editing | In the URL sheet field, use ⌘A, ⌘C, ⌘X, ⌘V, ⌘Z, ⇧⌘Z | Standard editing behavior applies; File-menu shortcuts and sheet Esc cancel still work |
 | Drag and drop | Drop several readable files | Provider order is preserved and the batch launches once |
 | Plain-text URL drop | Drag a complete highlighted URL from a browser or text editor | The text is accepted without rewriting its scheme |
 | Drop provider failure | Drop an item that cannot be read as a URL or plain text | Entire drop is rejected |

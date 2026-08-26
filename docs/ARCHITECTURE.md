@@ -54,7 +54,11 @@ configured `NSWindow`. Reopening the app reuses and recenters this window.
 Closing the last window terminates the app. Because the entry point does not
 declare a SwiftUI `Settings` scene, the app has neither a blank Settings window
 nor a Settings command. It installs a minimal native application menu with
-About and the standard **Quit MPV Launcher** (**Command-Q**) command. Its
+About and the standard **Quit MPV Launcher** (**Command-Q**) command. A
+standard **Edit** menu follows **File**; its nil-target Undo, Redo, Cut,
+Copy, Paste, Delete, and Select All items resolve through the responder
+chain so standard keyboard text editing works in SwiftUI text fields and
+selectable text. Its
 **File** menu exposes the same shared view-model actions as the window:
 **Open File…** (**Command-O**), **Open URL…** (**Shift-Command-O**), **Open URL
 from Clipboard** (**Command-U**), and **Recently Opened** (**Command-R**).

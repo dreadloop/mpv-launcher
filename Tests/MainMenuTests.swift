@@ -1,0 +1,102 @@
+import AppKit
+import Testing
+@testable import MPVLauncher
+
+@Suite("Main menu structure")
+@MainActor
+struct MainMenuTests {
+    private struct ExpectedItem {
+        let title: String
+        let action: String?
+        let keyEquivalent: String
+        let modifiers: NSEvent.ModifierFlags
+    }
+
+    @Test("Top-level menus appear in App, File, Edit order")
+    func topLevelMenuOrder() {
+        let delegate = AppDelegate()
+        let menu = MPVLauncherApp.makeMainMenu(target: delegate)
+        let titles = menu.items.compactMap { $0.submenu?.title }
+        #expect(titles == ["MPV Launcher", "File", "Edit"])
+    }
+
+    @Test("File menu keeps its launcher actions")
+    func fileMenuActions() throws {
+        let delegate = AppDelegate()
+        let menu = MPVLauncherApp.makeMainMenu(target: delegate)
+        let fileMenu = try #require(menu.items.dropFirst().first?.submenu)
+
+        let items = fileMenu.items.filter { !$0.isSeparatorItem }
+        #expect(items.map(\.title) == [
+            "Open File…",
+            "Open URL…",
+            "Open URL from Clipboard",
+            "Recently Opened"
+        ])
+        #expect(items.allSatisfy { $0.target != nil })
+    }
+
+    @Test("Edit menu exposes standard nil-target text actions")
+    func editMenuTextActions() throws {
+        let delegate = AppDelegate()
+        let menu = MPVLauncherApp.makeMainMenu(target: delegate)
+        let editMenu = try #require(menu.items.last?.submenu)
+
+        let expectations = [
+            ExpectedItem(
+                title: "Undo",
+                action: "undo:",
+                keyEquivalent: "z",
+                modifiers: [.command]
+            ),
+            ExpectedItem(
+                title: "Redo",
+                action: "redo:",
+                keyEquivalent: "z",
+                modifiers: [.command, .shift]
+            ),
+            ExpectedItem(
+                title: "Cut",
+                action: "cut:",
+                keyEquivalent: "x",
+                modifiers: [.command]
+            ),
+            ExpectedItem(
+                title: "Copy",
+                action: "copy:",
+                keyEquivalent: "c",
+                modifiers: [.command]
+            ),
+            ExpectedItem(
+                title: "Paste",
+                action: "paste:",
+                keyEquivalent: "v",
+                modifiers: [.command]
+            ),
+            ExpectedItem(
+                title: "Delete",
+                action: "delete:",
+                keyEquivalent: "",
+                modifiers: []
+            ),
+            ExpectedItem(
+                title: "Select All",
+                action: "selectAll:",
+                keyEquivalent: "a",
+                modifiers: [.command]
+            )
+        ]
+
+        let items = editMenu.items.filter { !$0.isSeparatorItem }
+        #expect(editMenu.items.count == expectations.count + 1)
+        #expect(editMenu.items[2].isSeparatorItem)
+        #expect(items.count == expectations.count)
+        for (item, expected) in zip(items, expectations) {
+            #expect(item.title == expected.title)
+            #expect(item.action.map(NSStringFromSelector) == expected.action)
+            #expect(item.keyEquivalent == expected.keyEquivalent)
+            #expect(item.keyEquivalentModifierMask == expected.modifiers)
+            #expect(item.target == nil)
+        }
+    }
+}

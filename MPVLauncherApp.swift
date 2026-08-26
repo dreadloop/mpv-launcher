@@ -11,7 +11,7 @@ enum MPVLauncherApp {
         application.run()
     }
 
-    private static func makeMainMenu(target: AppDelegate) -> NSMenu {
+    static func makeMainMenu(target: AppDelegate) -> NSMenu {
         let mainMenu = NSMenu()
         let applicationMenuItem = NSMenuItem()
         let applicationMenu = NSMenu(title: "MPV Launcher")
@@ -78,6 +78,69 @@ enum MPVLauncherApp {
 
         fileMenuItem.submenu = fileMenu
         mainMenu.addItem(fileMenuItem)
+
+        let editMenuItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        addItem(
+            "Undo",
+            action: Selector(("undo:")),
+            keyEquivalent: "z",
+            modifiers: [.command],
+            to: editMenu,
+            target: nil
+        )
+        addItem(
+            "Redo",
+            action: Selector(("redo:")),
+            keyEquivalent: "z",
+            modifiers: [.command, .shift],
+            to: editMenu,
+            target: nil
+        )
+        editMenu.addItem(.separator())
+        addItem(
+            "Cut",
+            action: #selector(NSText.cut(_:)),
+            keyEquivalent: "x",
+            modifiers: [.command],
+            to: editMenu,
+            target: nil
+        )
+        addItem(
+            "Copy",
+            action: #selector(NSText.copy(_:)),
+            keyEquivalent: "c",
+            modifiers: [.command],
+            to: editMenu,
+            target: nil
+        )
+        addItem(
+            "Paste",
+            action: #selector(NSText.paste(_:)),
+            keyEquivalent: "v",
+            modifiers: [.command],
+            to: editMenu,
+            target: nil
+        )
+        addItem(
+            "Delete",
+            action: #selector(NSText.delete(_:)),
+            keyEquivalent: "",
+            modifiers: [],
+            to: editMenu,
+            target: nil
+        )
+        addItem(
+            "Select All",
+            action: #selector(NSText.selectAll(_:)),
+            keyEquivalent: "a",
+            modifiers: [.command],
+            to: editMenu,
+            target: nil
+        )
+
+        editMenuItem.submenu = editMenu
+        mainMenu.addItem(editMenuItem)
         return mainMenu
     }
 
@@ -87,7 +150,7 @@ enum MPVLauncherApp {
         keyEquivalent: String,
         modifiers: NSEvent.ModifierFlags,
         to menu: NSMenu,
-        target: AnyObject
+        target: AnyObject?
     ) {
         let item = NSMenuItem(
             title: title,
