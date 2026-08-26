@@ -82,6 +82,25 @@ if let recordPath = ProcessInfo.processInfo.environment[
     try? data?.write(to: URL(fileURLWithPath: recordPath))
 }
 
+// These scenarios exit before creating an IPC socket, reproducing failures
+// where the launcher never connects and only standard error explains why.
+switch targets(from: arguments).first {
+case "integration://stderr-crash":
+    FileHandle.standardError.write(Data(
+        "mpv: unknown option '--broken-config-option'\n".utf8
+    ))
+    exit(9)
+case "integration://stderr-flood":
+    var flood = Data()
+    flood.append(Data("fixture head marker must not survive\n".utf8))
+    flood.append(Data(repeating: UInt8(ascii: "A"), count: 20_000))
+    flood.append(Data("\nfixture final stderr line\n".utf8))
+    FileHandle.standardError.write(flood)
+    exit(8)
+default:
+    break
+}
+
 guard let path = socketPath(from: arguments),
       let server = makeServer(at: path) else {
     exit(2)

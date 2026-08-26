@@ -100,11 +100,12 @@ drop-provider behavior, IPC event parsing, and diagnostic retention.
 A test-only `FakeMPV` executable also exercises the real Foundation `Process`
 and Unix-socket boundary. It verifies the private IPC directory, argument
 separator and target order, successful no-window handoff, all-failed
-diagnostics, rejection of oversized IPC framing, cancellation, child
-termination, and cleanup. Manager-level tests also cover empty input and
-process-start failure without invoking the user's mpv installation. The suite
-uses synthetic events and temporary files; it does not read the user's mpv
-configuration, launch real media, or access the network.
+diagnostics, pre-connection startup-output capture with its size bound,
+rejection of oversized IPC framing, cancellation, child termination, and
+cleanup. Manager-level tests also cover empty input and process-start failure
+without invoking the user's mpv installation. The suite uses synthetic events
+and temporary files; it does not read the user's mpv configuration, launch real
+media, or access the network.
 
 If the tool reports `no such module 'Testing'`, the selected Command Line Tools
 toolchain does not provide the framework used by this package. Use a current
@@ -174,6 +175,7 @@ Use the rows related to the code you changed:
 | Audio-only | Open a known audio file with no mpv window | Launcher exits shortly after `file-loaded` |
 | Suppressed window | Use `force-window=no` | Successful load still completes |
 | Load failure | Open an existing but unplayable file | Launcher remains, reports that mpv could not load it, and shows a bounded selectable diagnostic tail when mpv emitted warnings or errors |
+| Startup output | Launch with an isolated mpv setup whose configuration contains an unknown option | Failure details include the option error under “MPV startup output:”; nothing is stored |
 | Network extractor failure | Open a URL that produces a known yt-dlp error | Failure details include mpv's relevant warning or error without saving it |
 | Diagnostic success cleanup | Open a valid item after mpv emits an unrelated startup warning | Successful handoff is unchanged; launcher exits and leaves mpv running |
 | Recent history | Accept more than one launch, then use ⌘R | The in-window page opens newest-first; arrow keys move selection, Return opens, and Backspace removes the highlighted batch |

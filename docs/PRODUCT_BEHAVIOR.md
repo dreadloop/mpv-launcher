@@ -145,17 +145,23 @@ The launch fails when, among other cases:
 
 If all playlist entries fail and an `idle=yes` configuration keeps mpv alive,
 the launcher terminates that mpv process so it can surface the retained error.
-Standard output and standard error from mpv remain discarded. After the JSON
+Standard output from mpv remains discarded. Standard error is written to a
+private `0600` log file inside the per-launch IPC directory. After the JSON
 IPC connection is established, the launcher requests warning and error log
 events from mpv and keeps only the newest 50 nonempty lines, bounded to 64 KiB.
 If the launch fails, those human-readable messages are appended to the existing
 structured failure reason in the selectable details area. They are hints for
 the user and are never parsed to determine launch success or failure.
 
-Diagnostics are unavailable for failures that happen before IPC connects. The
-in-memory log tail is discarded on success, cancellation, and after constructing
-a failure; it is never written to preferences or another file. The text comes
-from mpv and may contain private paths, URLs, query parameters, or tokens.
+Failures that happen before IPC connects include a bounded tail of mpv's
+standard error — at most 16 KiB — under an “MPV startup output:” heading in
+the same details area; this is how configuration parse errors, unknown
+options, and startup crashes become visible. Failures after the connection
+keep using only the warning and error log events, so the same text never
+appears twice. The stderr tail is shown only while presenting that failure;
+like the in-memory log tail it is discarded afterwards and never written to
+preferences or another file. Text from either source comes from mpv and may
+contain private paths, URLs, query parameters, or tokens.
 
 ### Cancellation
 
@@ -224,8 +230,9 @@ wrapped launch is stored in its `mpv://…` form for **Recently Opened**.
   engine.
 - Startup command-line arguments are deliberately not accepted as media
   targets. Terminal automation should invoke mpv directly.
-- Diagnostics include only warning and error events emitted after the launcher
-  connects to mpv's JSON IPC socket, not pre-connection or full debug output.
+- Diagnostics include warning and error events emitted after the launcher
+  connects to mpv's JSON IPC socket, plus a bounded pre-connection
+  standard-error tail; full debug output remains unavailable.
 - Bare scheme-less web text is normalized only in explicit URL entry points.
 - The app does not verify that a target's codec, site, directory contents, or
   playlist format is playable.
@@ -252,6 +259,8 @@ When changing launch behavior, explicitly verify:
 - Are stored values written only after acceptance and clearable by the user?
 - Are the private IPC permissions, ownership check, size bounds, and cleanup
   preserved?
+- Do failures before IPC connects surface mpv's startup output without
+  persisting it anywhere?
 - Do `Package.swift` and `build.sh` still compile the same production sources?
 - Were tests, this contract, architecture notes, and user-facing docs updated
   where their claims changed?

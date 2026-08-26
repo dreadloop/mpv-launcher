@@ -52,15 +52,11 @@ struct MPVDiagnosticLogBuffer: Sendable {
     }
 
     func failureDetails(reason: String?) -> String? {
-        var sections: [String] = []
-        if let reason, !reason.isEmpty {
-            sections.append(reason)
-        }
-        if let renderedText {
-            sections.append("MPV diagnostics:\n\(renderedText)")
-        }
-        guard !sections.isEmpty else { return nil }
-        return sections.joined(separator: "\n\n")
+        MPVLaunchSession.composedFailureDetails(
+            reason: reason,
+            diagnosticText: renderedText,
+            startupOutputTail: nil
+        )
     }
 
     mutating func removeAll() {
@@ -185,6 +181,13 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         static let maximumMessageSize = 1_048_576
     }
 
+    enum StartupErrorCapture {
+        // Startup failures print their real causes (unknown options, broken
+        // configuration files, dyld problems) on standard error. A bounded
+        // tail identifies those causes without flooding the details area.
+        static let tailByteLimit = 16_384
+    }
+
     enum IPCEvent: Equatable, Sendable {
         case fileLoaded
         case idleWithoutLoadedFile
@@ -196,6 +199,8 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private let process: Process
     private let ipcDirectoryURL: URL
     private let ipcURL: URL
+    private let standardErrorLogURL: URL
+    private let standardErrorHandle: FileHandle
     private let targetDescription: String
     private let onReady: @MainActor @Sendable () -> Void
     private let onFailure: @MainActor @Sendable (MPVLaunchFailure) -> Void
@@ -221,9 +226,11 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         self.onReady = onReady
         self.onFailure = onFailure
 
-        let ipcURLs = try Self.createPrivateIPCURLs()
-        ipcDirectoryURL = ipcURLs.directory
-        ipcURL = ipcURLs.socket
+        let ipcResources = try Self.createPrivateIPCResources()
+        ipcDirectoryURL = ipcResources.directory
+        ipcURL = ipcResources.socket
+        standardErrorLogURL = ipcResources.standardErrorLog
+        standardErrorHandle = ipcResources.standardErrorHandle
 
         process = Process()
         process.executableURL = executableURL
@@ -232,8 +239,11 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             "--"
         ] + targets
         process.environment = environment
+        // Standard output carries nothing diagnostic-critical. Standard error
+        // goes to a private file so startup failures keep a readable cause;
+        // see createPrivateIPCResources for why a file is safe here.
         process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+        process.standardError = standardErrorHandle
     }
 
     private static func describe(_ targets: [String]) -> String {
@@ -243,9 +253,11 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         return "\(targets.count) items"
     }
 
-    private nonisolated static func createPrivateIPCURLs() throws -> (
+    private nonisolated static func createPrivateIPCResources() throws -> (
         directory: URL,
-        socket: URL
+        socket: URL,
+        standardErrorLog: URL,
+        standardErrorHandle: FileHandle
     ) {
         let directoryPath = "/tmp/mpvl-\(geteuid())-\(UUID().uuidString)"
         guard Darwin.mkdir(directoryPath, mode_t(0o700)) == 0 else {
@@ -293,9 +305,34 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             )
         }
 
+        // Capturing standard error in a regular file inside this directory
+        // gives pre-connection failures visible causes. Unlike a pipe, a file
+        // cannot fill up while nobody reads it, so mpv can keep appending even
+        // after the launcher exits following a successful handoff. Requesting
+        // mode 0600 keeps the contents private regardless of umask.
+        let standardErrorPath = "\(directoryPath)/stderr.log"
+        let standardErrorDescriptor = Darwin.open(
+            standardErrorPath,
+            O_WRONLY | O_CREAT | O_TRUNC,
+            mode_t(0o600)
+        )
+        guard standardErrorDescriptor >= 0 else {
+            let errorCode = errno
+            Darwin.rmdir(directoryPath)
+            throw ipcSetupError(
+                code: errorCode,
+                description: "The launcher could not prepare MPV’s startup output log."
+            )
+        }
+
         return (
             URL(fileURLWithPath: directoryPath, isDirectory: true),
-            URL(fileURLWithPath: socketPath)
+            URL(fileURLWithPath: socketPath),
+            URL(fileURLWithPath: standardErrorPath),
+            FileHandle(
+                fileDescriptor: standardErrorDescriptor,
+                closeOnDealloc: true
+            )
         )
     }
 
@@ -308,6 +345,82 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             code: Int(code),
             userInfo: [NSLocalizedDescriptionKey: description]
         )
+    }
+
+    nonisolated static func composedFailureDetails(
+        reason: String?,
+        diagnosticText: String?,
+        startupOutputTail: String?
+    ) -> String? {
+        var sections: [String] = []
+        if let reason = visibleContent(reason) {
+            sections.append(reason)
+        }
+        if let diagnosticText = visibleContent(diagnosticText) {
+            sections.append("MPV diagnostics:\n\(diagnosticText)")
+        }
+        if let startupOutputTail = visibleContent(startupOutputTail) {
+            sections.append("MPV startup output:\n\(startupOutputTail)")
+        }
+        guard !sections.isEmpty else { return nil }
+        return sections.joined(separator: "\n\n")
+    }
+
+    private nonisolated static func visibleContent(
+        _ value: String?
+    ) -> String? {
+        guard let value,
+              !value.trimmingCharacters(
+                  in: .whitespacesAndNewlines
+              ).isEmpty else {
+            return nil
+        }
+        return value
+    }
+
+    /// Reads at most the last `byteLimit` bytes of a file as display text.
+    /// Returns nil when the file is missing, empty, or blank.
+    nonisolated static func boundedStartupErrorTail(
+        at url: URL,
+        byteLimit: Int
+    ) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            return nil
+        }
+        defer { try? handle.close() }
+
+        let limit = max(1, byteLimit)
+        guard let endOffset = try? handle.seekToEnd() else { return nil }
+        // Reading always resumes from the position left by the last seek,
+        // so explicitly move to the start of the retained window.
+        let windowOffset = endOffset > UInt64(limit)
+            ? endOffset - UInt64(limit)
+            : 0
+        guard (try? handle.seek(toOffset: windowOffset)) != nil else {
+            return nil
+        }
+        guard let data = try? handle.read(upToCount: limit),
+              !data.isEmpty else {
+            return nil
+        }
+
+        var bytes = [UInt8](data)
+        // A size-based cut can land inside a multi-byte UTF-8 scalar. Drop
+        // orphaned continuation bytes so the decoded text starts cleanly.
+        while let first = bytes.first,
+              first & 0b1100_0000 == 0b1000_0000 {
+            bytes.removeFirst()
+        }
+        guard !bytes.isEmpty else { return nil }
+
+        var text = String(decoding: bytes, as: UTF8.self)
+        // A scalar truncated at the end of the window decodes as replacement
+        // characters; drop those along with trailing blank padding.
+        while let last = text.last,
+              last == "\u{FFFD}" || last.isWhitespace {
+            text.removeLast()
+        }
+        return text.isEmpty ? nil : text
     }
 
     func start() throws {
@@ -770,6 +883,19 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         }
 
         phase = .failed
+
+        // The child has terminated, so its captured standard error is final.
+        // Read it before removing the private directory that contains it.
+        // Post-connection failures already have warning/error log events and
+        // mpv echoes those on standard error, so the tail is pre-connection
+        // only to avoid duplicating the same text twice.
+        let startupOutputTail = didConnectToIPC
+            ? nil
+            : Self.boundedStartupErrorTail(
+                at: standardErrorLogURL,
+                byteLimit: StartupErrorCapture.tailByteLimit
+            )
+
         stopObserving()
         cleanupIPCFile()
 
@@ -784,8 +910,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         let failure = MPVLaunchFailure(
             title: "MPV Couldn’t Open This Target",
             message: failureMessage,
-            details: diagnosticLog.failureDetails(
-                reason: eventFailureReason
+            details: Self.composedFailureDetails(
+                reason: eventFailureReason,
+                diagnosticText: diagnosticLog.renderedText,
+                startupOutputTail: startupOutputTail
             )
         )
         diagnosticLog.removeAll()
@@ -810,7 +938,9 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
     private func cleanupIPCFile() {
         Darwin.unlink(ipcURL.path)
+        Darwin.unlink(standardErrorLogURL.path)
         Darwin.rmdir(ipcDirectoryURL.path)
+        try? standardErrorHandle.close()
     }
 
     private func hasVisibleWindow(processIdentifier: Int32) -> Bool {

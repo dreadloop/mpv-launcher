@@ -140,10 +140,12 @@ The `--` separator is a security and correctness boundary: every user-controlled
 target after it is an operand, even if it begins with a hyphen. The launcher
 adds only its IPC option and otherwise leaves mpv configuration in control.
 
-Standard output and standard error are directed to the null device. This
-remains true while collecting failure diagnostics: using a child-process pipe
-would be unsafe because the launcher exits after handoff while mpv continues
-running.
+Standard output is directed to the null device. Standard error is captured in
+a `stderr.log` file created with mode `0600` inside the same private per-launch
+directory as the control socket. A regular file is safe where a pipe would not
+be: the launcher exits after handoff while mpv continues running, and mpv can
+keep appending to a file — even an unlinked one — without blocking or losing
+data.
 
 ## Launch-session state machine
 
@@ -220,11 +222,22 @@ The log is never interpreted as state: existing IPC events and process
 termination remain authoritative. On failure, the tail is appended to the
 structured reason; on success or cancellation it is discarded. Because the
 text may repeat private paths or URLs supplied to mpv, it is never persisted.
-Failures before IPC connection retain the existing generic details.
+
+Failures that occur before the IPC connection is established additionally
+include a bounded tail of mpv's captured standard error — at most 16 KiB,
+decoded without splitting multi-byte characters — under an “MPV startup
+output:” heading. This is what makes configuration parse errors, unknown
+options, and startup crashes visible. Failures after connection use only the
+warning and error log events so the same text never appears twice; mpv echoes
+those events on standard error too. The file is removed with the rest of the
+private launch resources on success, cancellation, and after a failure is
+presented. If the app crashes mid-launch, the private directory leaks exactly
+as the socket directory could before; its `0700` mode still protects the log
+until `/tmp` is cleaned.
 
 Process termination combines exit status, termination reason, confirmed-load
-state, retained IPC errors, and any diagnostic log tail into the final
-user-facing failure.
+state, retained IPC errors, diagnostic log tail, and any pre-connection
+standard-error tail into the final user-facing failure.
 
 ### Cancellation and cleanup
 
@@ -295,4 +308,5 @@ These are design constraints, not incidental implementation details:
 10. The pending mpv child is terminated on cancellation or terminal all-failed
     behavior.
 11. Persistence happens only after observed acceptance.
-12. IPC paths stay private, bounded, unique, verified, and cleaned up.
+12. IPC paths stay private, bounded, unique, verified, and cleaned up,
+    including the per-launch standard-error log.

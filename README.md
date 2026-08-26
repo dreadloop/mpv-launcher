@@ -19,8 +19,8 @@ app.
 - Offer to skip invalid items when the rest of a batch is usable.
 - Choose from ten recently opened launch batches.
 - Open, or offer to create, `~/.config/mpv`.
-- Report startup and load failures with recent mpv diagnostics instead of
-  closing optimistically.
+- Report startup and load failures with recent mpv diagnostics — including
+  mpv's own startup output when a launch fails before diagnostics connect.
 
 ## Requirements
 
@@ -134,9 +134,10 @@ MPV Launcher requires mpv's JSON IPC socket to observe whether a target loads.
 The app reports a failure if that socket never appears within five seconds, if
 every playlist entry fails, or if mpv exits before accepting a target. When
 available, recent mpv warning and error messages appear in the selectable
-details area. They may identify configuration, yt-dlp, network, format, or codec
-problems. If no diagnostic text appears, check your mpv configuration and try
-the same target directly with mpv.
+details area, and failures from before that connection include the last part
+of mpv's startup output instead. These details may identify configuration,
+yt-dlp, network, format, or codec problems. If no diagnostic text appears,
+check your mpv configuration and try the same target directly with mpv.
 
 ### Finder does not show the app
 
