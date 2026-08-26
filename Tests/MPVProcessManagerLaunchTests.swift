@@ -52,6 +52,6 @@ struct MPVProcessManagerLaunchTests {
         #expect(!didBecomeReady)
         #expect(receivedFailure?.title == "MPV Couldn’t Start")
         #expect(receivedFailure?.details?.isEmpty == false)
-        #expect(persistence.lastLaunchTargets == ["test:previous"])
+        #expect(persistence.recentLaunches.first?.targets == ["test:previous"])
     }
 }

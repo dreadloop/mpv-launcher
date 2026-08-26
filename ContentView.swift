@@ -159,7 +159,7 @@ final class LauncherViewModel: ObservableObject {
     @Published var isShowingURLSheet = false
     @Published var inputURL = ""
     @Published var isTargeted = false
-    @Published var canReopenLastLaunch: Bool
+    @Published var hasRecentLaunches: Bool
     @Published var isShowingRecentLaunchesPage = false
     @Published private(set) var recentLaunches: [
         MPVLaunchPersistence.RecentLaunch
@@ -179,7 +179,7 @@ final class LauncherViewModel: ObservableObject {
         self.dependencies = dependencies
         let launches = dependencies.recentLaunches()
         recentLaunches = launches
-        canReopenLastLaunch = !launches.isEmpty
+        hasRecentLaunches = !launches.isEmpty
     }
 
     func launch(_ target: String, remember: Bool = true) {
@@ -385,17 +385,9 @@ final class LauncherViewModel: ObservableObject {
         return true
     }
 
-    func reopenLastLaunch() {
-        guard let launch = recentLaunches.first else {
-            reloadRecentLaunches()
-            return
-        }
-        reopenRecentLaunch(launch)
-    }
-
     func showRecentLaunches() {
         reloadRecentLaunches()
-        guard canReopenLastLaunch else { return }
+        guard hasRecentLaunches else { return }
         isShowingRecentLaunchesPage = true
     }
 
@@ -482,7 +474,7 @@ final class LauncherViewModel: ObservableObject {
 
     private func reloadRecentLaunches() {
         recentLaunches = dependencies.recentLaunches()
-        canReopenLastLaunch = !recentLaunches.isEmpty
+        hasRecentLaunches = !recentLaunches.isEmpty
     }
 
     private func partialValidationDescription(
@@ -607,7 +599,7 @@ struct ContentView: View {
             switch viewModel.launchState {
             case .idle:
                 if viewModel.isShowingRecentLaunchesPage {
-                    recentLaunchesContent
+                    RecentlyOpenedPage(viewModel: viewModel)
                 } else {
                     launcherContent
                 }
@@ -703,8 +695,8 @@ struct ContentView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.large)
-            .keyboardShortcut("r", modifiers: [.command, .shift])
-            .disabled(!viewModel.canReopenLastLaunch)
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(!viewModel.hasRecentLaunches)
             .help("View and manage Recently Opened")
 
             ZStack {
@@ -761,7 +753,14 @@ struct ContentView: View {
         }
     }
 
-    private var recentLaunchesContent: some View {
+}
+
+private struct RecentlyOpenedPage: View {
+    @ObservedObject var viewModel: LauncherViewModel
+    @State private var selectedLaunch: MPVLaunchPersistence.RecentLaunch?
+    @State private var keyboardFocusToken = 0
+
+    var body: some View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
                 Button(action: viewModel.dismissRecentLaunches) {
@@ -788,27 +787,37 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                     Text("No Recently Opened Items")
                         .font(.system(size: 13, weight: .medium))
-                    Text("Accepted launches will appear here.")
+                    Text("Recently opened items will appear here.")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(viewModel.recentLaunches, id: \.self) { launch in
-                            RecentLaunchRow(
-                                launch: launch,
-                                onOpen: {
-                                    viewModel.reopenRecentLaunch(launch)
-                                },
-                                onRemove: {
-                                    viewModel.removeRecentLaunch(launch)
-                                }
-                            )
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 2) {
+                            ForEach(viewModel.recentLaunches, id: \.self) { launch in
+                                RecentLaunchRow(
+                                    launch: launch,
+                                    isSelected: selectedLaunch == launch,
+                                    onOpen: {
+                                        viewModel.reopenRecentLaunch(launch)
+                                    },
+                                    onRemove: {
+                                        remove(launch)
+                                    }
+                                )
+                                .id(launch)
+                            }
+                        }
+                        .padding(4)
+                    }
+                    .onChange(of: selectedLaunch) { launch in
+                        guard let launch else { return }
+                        withAnimation {
+                            proxy.scrollTo(launch, anchor: .center)
                         }
                     }
-                    .padding(4)
                 }
                 .background(Color.primary.opacity(0.035))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -823,6 +832,127 @@ struct ContentView: View {
             .help("Clear Recently Opened history")
         }
         .padding(16)
+        .background(
+            RecentLaunchKeyCapture(
+                focusToken: keyboardFocusToken,
+                onMove: moveSelection,
+                onOpen: openSelection,
+                onRemove: removeSelection
+            )
+            .frame(width: 0, height: 0)
+        )
+        .onAppear {
+            selectedLaunch = viewModel.recentLaunches.first
+        }
+        .onChange(of: viewModel.recentLaunches) { launches in
+            if let selectedLaunch, launches.contains(selectedLaunch) {
+                return
+            }
+            selectedLaunch = launches.first
+        }
+    }
+
+    private func moveSelection(_ direction: MoveCommandDirection) {
+        let launches = viewModel.recentLaunches
+        guard !launches.isEmpty else { return }
+        let currentIndex = selectedLaunch.flatMap { launches.firstIndex(of: $0) }
+            ?? 0
+
+        switch direction {
+        case .up:
+            selectedLaunch = launches[max(0, currentIndex - 1)]
+        case .down:
+            selectedLaunch = launches[min(launches.count - 1, currentIndex + 1)]
+        default:
+            break
+        }
+    }
+
+    private func openSelection() {
+        guard let selectedLaunch else { return }
+        viewModel.reopenRecentLaunch(selectedLaunch)
+    }
+
+    private func removeSelection() {
+        guard let selectedLaunch else { return }
+        remove(selectedLaunch)
+    }
+
+    private func remove(_ launch: MPVLaunchPersistence.RecentLaunch) {
+        let index = viewModel.recentLaunches.firstIndex(of: launch) ?? 0
+        viewModel.removeRecentLaunch(launch)
+        let launches = viewModel.recentLaunches
+        selectedLaunch = launches.isEmpty
+            ? nil
+            : launches[min(index, launches.count - 1)]
+        keyboardFocusToken += 1
+    }
+}
+
+private struct RecentLaunchKeyCapture: NSViewRepresentable {
+    let focusToken: Int
+    let onMove: (MoveCommandDirection) -> Void
+    let onOpen: () -> Void
+    let onRemove: () -> Void
+
+    func makeNSView(context: Context) -> KeyCaptureView {
+        let view = KeyCaptureView()
+        view.focusRingType = .none
+        update(view)
+        DispatchQueue.main.async { [weak view] in
+            guard let view else { return }
+            view.window?.makeFirstResponder(view)
+        }
+        return view
+    }
+
+    func updateNSView(_ view: KeyCaptureView, context: Context) {
+        update(view)
+        guard view.lastFocusToken != focusToken else { return }
+        view.lastFocusToken = focusToken
+        DispatchQueue.main.async { [weak view] in
+            guard let view else { return }
+            view.window?.makeFirstResponder(view)
+        }
+    }
+
+    private func update(_ view: KeyCaptureView) {
+        view.onMove = onMove
+        view.onOpen = onOpen
+        view.onRemove = onRemove
+    }
+
+    final class KeyCaptureView: NSView {
+        var lastFocusToken = 0
+        var onMove: ((MoveCommandDirection) -> Void)?
+        var onOpen: (() -> Void)?
+        var onRemove: (() -> Void)?
+
+        override var acceptsFirstResponder: Bool { true }
+
+        override func keyDown(with event: NSEvent) {
+            let unsupportedModifiers: NSEvent.ModifierFlags = [
+                .command, .control, .option, .shift
+            ]
+            guard event.modifierFlags.intersection(unsupportedModifiers)
+                .isEmpty else {
+                super.keyDown(with: event)
+                return
+            }
+
+            switch event.keyCode {
+            case 126:
+                onMove?(.up)
+            case 125:
+                onMove?(.down)
+            case 36, 76:
+                onOpen?()
+            case 51:
+                onRemove?()
+            default:
+                super.keyDown(with: event)
+            }
+        }
     }
 }
 
@@ -833,6 +963,7 @@ private struct RecentLaunchRow: View {
     }
 
     let launch: MPVLaunchPersistence.RecentLaunch
+    let isSelected: Bool
     let onOpen: () -> Void
     let onRemove: () -> Void
 
@@ -881,7 +1012,13 @@ private struct RecentLaunchRow: View {
         }
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(isHovered ? Color.primary.opacity(0.08) : .clear)
+                .fill(
+                    isSelected
+                        ? Color.accentColor.opacity(0.18)
+                        : isHovered
+                            ? Color.primary.opacity(0.08)
+                            : .clear
+                )
         )
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }

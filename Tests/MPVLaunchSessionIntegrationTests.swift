@@ -139,7 +139,7 @@ struct MPVLaunchSessionIntegrationTests {
             onFailure: { receivedFailure = $0 }
         )
         let session = try #require(launchedSession)
-        #expect(fixture.persistence.lastLaunchTargets.isEmpty)
+        #expect(fixture.persistence.recentLaunches.isEmpty)
 
         let becameReady = await TestSupport.waitUntil {
             didBecomeReady
@@ -148,7 +148,7 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(becameReady)
         #expect(receivedFailure == nil)
         #expect(
-            fixture.persistence.lastLaunchTargets
+            fixture.persistence.recentLaunches.first?.targets
                 == ["integration://success"]
         )
         Darwin.kill(session.processIdentifier, SIGTERM)
@@ -176,7 +176,7 @@ struct MPVLaunchSessionIntegrationTests {
 
         #expect(didFail)
         #expect(
-            fixture.persistence.lastLaunchTargets
+            fixture.persistence.recentLaunches.first?.targets
                 == ["integration://previous"]
         )
     }

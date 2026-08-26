@@ -57,8 +57,8 @@ nor a Settings command. It installs a minimal native application menu with
 About and the standard **Quit MPV Launcher** (**Command-Q**) command. Its
 **File** menu exposes the same shared view-model actions as the window:
 **Open File…** (**Command-O**), **Open URL…** (**Shift-Command-O**), **Open URL
-from Clipboard** (**Command-U**), and **Reopen Last** (**Command-R**).
-**Recently Opened** (**Shift-Command-R**) opens the same in-window history page
+from Clipboard** (**Command-U**), and **Recently Opened** (**Command-R**).
+**Recently Opened** opens the same in-window history page
 as the window button. **Open MPV Config Folder** remains in the **MPV Launcher**
 application menu. The Recently Opened control is disabled when no accepted
 launch is stored.
@@ -240,9 +240,8 @@ empty or malformed decoded entries. The older `lastMPVLaunchTargets` array and
 next write or removal migrates them.
 
 Reopening a stored batch passes `remember: false`, so selection and failure do
-not reorder history. Removing the newest entry exposes the next one through
-**Reopen Last**. Individual removal rewrites the bounded collection; clearing
-removes current and legacy keys.
+not reorder history. Individual removal rewrites the bounded collection;
+clearing removes current and legacy keys.
 
 ## Concurrency model
 

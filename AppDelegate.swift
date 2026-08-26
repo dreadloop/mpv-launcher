@@ -58,10 +58,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         viewModel.launchURLFromClipboard()
     }
 
-    @objc func reopenLast(_ sender: Any?) {
-        viewModel.reopenLastLaunch()
-    }
-
     @objc func showRecentLaunches(_ sender: Any?) {
         showLauncherWindow()
         viewModel.showRecentLaunches()
@@ -72,9 +68,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(reopenLast(_:))
-            || menuItem.action == #selector(showRecentLaunches(_:)) {
-            return viewModel.canReopenLastLaunch
+        if menuItem.action == #selector(showRecentLaunches(_:)) {
+            return viewModel.hasRecentLaunches
         }
         return true
     }

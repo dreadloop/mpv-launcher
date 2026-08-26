@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import MPVLauncher
 
-@Suite("Reopen Last persistence")
+@Suite("Recently Opened persistence")
 struct LaunchPersistenceTests {
     @Test("Stores and reads the complete current target array")
     @MainActor
@@ -15,11 +15,10 @@ struct LaunchPersistenceTests {
             "https://example.com/video?token=private"
         ])
 
-        #expect(fixture.store.lastLaunchTargets == [
+        #expect(fixture.store.recentLaunches.first?.targets == [
             "/tmp/one.mp4",
             "https://example.com/video?token=private"
         ])
-        #expect(fixture.store.canReopenLastLaunch)
         #expect(fixture.store.recentLaunches == [
             .init(targets: [
                 "/tmp/one.mp4",
@@ -43,7 +42,7 @@ struct LaunchPersistenceTests {
         )
 
         #expect(
-            fixture.store.lastLaunchTargets
+            fixture.store.recentLaunches.first?.targets
                 == ["https://example.com/current"]
         )
     }
@@ -58,7 +57,7 @@ struct LaunchPersistenceTests {
             forKey: MPVLaunchPersistence.lastTargetKey
         )
 
-        #expect(fixture.store.lastLaunchTargets == ["/tmp/legacy.mp4"])
+        #expect(fixture.store.recentLaunches.first?.targets == ["/tmp/legacy.mp4"])
     }
 
     @Test("Storing current targets removes legacy data")
@@ -169,7 +168,7 @@ struct LaunchPersistenceTests {
         #expect(fixture.store.recentLaunches == [
             .init(targets: ["test:legacy"])
         ])
-        #expect(fixture.store.lastLaunchTargets == ["test:legacy"])
+        #expect(fixture.store.recentLaunches.first?.targets == ["test:legacy"])
     }
 
     @Test("Clearing removes both persistence formats")
@@ -189,8 +188,7 @@ struct LaunchPersistenceTests {
 
         fixture.store.clear()
 
-        #expect(fixture.store.lastLaunchTargets.isEmpty)
-        #expect(!fixture.store.canReopenLastLaunch)
+        #expect(fixture.store.recentLaunches.isEmpty)
         #expect(fixture.defaults.object(
             forKey: MPVLaunchPersistence.recentLaunchesKey
         ) == nil)

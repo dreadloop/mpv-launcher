@@ -55,7 +55,7 @@ Preserve these unless the requested change explicitly replaces them:
 11. A successful handoff terminates the launcher but leaves mpv running.
 12. Canceling a pending launch terminates that child and cleans up its IPC
     resources.
-13. Store **Reopen Last** only after observed acceptance. Store the complete
+13. Store **Recently Opened** only after observed acceptance. Store the complete
     resolved submitted batch, and keep it user-clearable.
 14. Preserve the private IPC directory's uniqueness, `0700` mode, ownership/type
     verification, path-length check, 1 MiB message bounds, and cleanup.
@@ -118,7 +118,7 @@ Testing module. If the environment lacks it, report that exact limitation; do
 not convert tests or modify the package merely to hide an environment issue.
 
 At minimum, manually exercise one successful video launch, one failure, cancel
-during loading, and **Reopen Last**. Use the targeted matrix in
+during loading, and **Recently Opened**. Use the targeted matrix in
 `docs/DEVELOPMENT.md` for the area changed.
 
 ## Documentation contract

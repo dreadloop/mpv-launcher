@@ -68,18 +68,10 @@ enum MPVLauncherApp {
         )
         fileMenu.addItem(.separator())
         addItem(
-            "Reopen Last",
-            action: #selector(AppDelegate.reopenLast(_:)),
-            keyEquivalent: "r",
-            modifiers: [.command],
-            to: fileMenu,
-            target: target
-        )
-        addItem(
             "Recently Opened",
             action: #selector(AppDelegate.showRecentLaunches(_:)),
             keyEquivalent: "r",
-            modifiers: [.command, .shift],
+            modifiers: [.command],
             to: fileMenu,
             target: target
         )

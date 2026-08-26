@@ -33,7 +33,6 @@ whether the media itself is supported.
 | Drag and drop | File URL → path; other URL → absolute URL string; plain text → unchanged text | One batch after every provider loads |
 | URL sheet | Trimmed text, with `https://` added if no scheme exists | Single target |
 | Clipboard URL button | Trimmed clipboard text, with `https://` added if no scheme exists | Single target |
-| Reopen Last | Stored resolved strings | One batch; does not overwrite storage |
 | Recently Opened | Selected stored resolved strings | One batch; does not reorder or overwrite storage |
 
 Only the explicit URL sheet and clipboard URL button add a missing web scheme.
@@ -84,7 +83,7 @@ An existing regular `.webloc` file:
 - must contain a property-list dictionary with a nonempty string under `URL`;
   and
 - contributes the resolved URL, not the shortcut's file path, to mpv and
-  **Reopen Last**.
+  **Recently Opened**.
 
 A directory whose name ends in `.webloc` is passed through as a directory.
 
@@ -174,10 +173,10 @@ stored twice. The former `lastMPVLaunchTargets` array and legacy
 `lastMPVLaunchTarget` string remain readable as a one-entry history for
 upgrades; the next history mutation migrates them to the current format.
 
-Storage happens only after mpv accepts at least one target. **Reopen Last** uses
-the newest entry. Choosing any recent entry uses the stored resolved values
-with `remember: false`, so success or failure does not reorder or replace the
-history. An individual remove control forgets one batch; **Clear History**
+Storage happens only after mpv accepts at least one target. Choosing any recent
+entry uses the stored resolved values with `remember: false`, so success or
+failure does not reorder or replace the history. An individual remove control
+forgets one batch; **Clear History**
 forgets all batches and removes every current and legacy storage key.
 
 The stored values are local but not redacted. They may include private paths,
@@ -215,7 +214,7 @@ URL. This keeps protocol safety in mpv rather than duplicating its rules in the
 launcher. Older mpv versions do not support wrapped URLs.
 
 Because the launcher validates and persists the submitted value, a successful
-wrapped launch is stored in its `mpv://…` form for **Reopen Last**.
+wrapped launch is stored in its `mpv://…` form for **Recently Opened**.
 
 ## Current non-goals and limitations
 

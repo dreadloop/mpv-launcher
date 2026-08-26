@@ -145,7 +145,7 @@ detection.
 3. Launch the built app and open a known-good local video.
 4. Confirm the loading screen stays visible until mpv accepts the file, then the
    launcher exits without closing mpv.
-5. Open the app again and confirm **Reopen Last** and **Recently Opened** work.
+5. Open the app again and confirm **Recently Opened** works.
 6. Start another launch and cancel while it is loading; confirm the pending mpv
    process is terminated and the launcher returns to idle.
 
@@ -175,7 +175,7 @@ Use the rows related to the code you changed:
 | Load failure | Open an existing but unplayable file | Launcher remains, reports that mpv could not load it, and shows a bounded selectable diagnostic tail when mpv emitted warnings or errors |
 | Network extractor failure | Open a URL that produces a known yt-dlp error | Failure details include mpv's relevant warning or error without saving it |
 | Diagnostic success cleanup | Open a valid item after mpv emits an unrelated startup warning | Successful handoff is unchanged; launcher exits and leaves mpv running |
-| Recent history | Accept more than one launch, then use ⇧⌘R | The in-window page opens newest-first; choosing an older batch does not reorder it |
+| Recent history | Accept more than one launch, then use ⌘R | The in-window page opens newest-first; arrow keys move selection, Return opens, and Backspace removes the highlighted batch |
 | Recent removal | Hover or keyboard-focus a recent row, remove it, then clear all | The × removes only that batch; **Clear History** leaves the page in its empty state |
 | Recent privacy | Launch a URL containing sensitive components and inspect **Recently Opened** | The stored URL reopens exactly; its label omits credentials, query, and fragment |
 | Config directory | Test with `~/.config/mpv` present | Finder opens it |

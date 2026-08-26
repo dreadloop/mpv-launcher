@@ -280,36 +280,6 @@ struct LauncherViewModelTests {
         #expect(recorder.terminationCount == 1)
     }
 
-    @Test("Reopen Last launches stored targets without remembering again")
-    func reopensStoredBatch() {
-        let recorder = LaunchRecorder()
-        recorder.recentLaunches = [
-            .init(targets: ["test:one", "test:two"])
-        ]
-        let viewModel = LauncherViewModel(
-            dependencies: recorder.dependencies()
-        )
-
-        viewModel.reopenLastLaunch()
-
-        #expect(recorder.launches.count == 1)
-        #expect(recorder.launches[0].targets == ["test:one", "test:two"])
-        #expect(!recorder.launches[0].remember)
-    }
-
-    @Test("Reopen Last disables itself when storage is empty")
-    func disablesReopenForEmptyStorage() {
-        let recorder = LaunchRecorder()
-        let viewModel = LauncherViewModel(
-            dependencies: recorder.dependencies()
-        )
-
-        viewModel.reopenLastLaunch()
-
-        #expect(recorder.launches.isEmpty)
-        #expect(!viewModel.canReopenLastLaunch)
-    }
-
     @Test("Showing Recents exposes the stored history")
     func showsRecentLaunches() {
         let recorder = LaunchRecorder()
@@ -344,7 +314,7 @@ struct LauncherViewModelTests {
         #expect(!viewModel.isShowingRecentLaunchesPage)
     }
 
-    @Test("Removing recent batches updates Reopen Last and keeps the page open")
+    @Test("Removing recent batches updates history and keeps the page open")
     func removesRecentBatches() {
         let recorder = LaunchRecorder()
         let newest = MPVLaunchPersistence.RecentLaunch(
@@ -362,15 +332,13 @@ struct LauncherViewModelTests {
         viewModel.removeRecentLaunch(newest)
 
         #expect(viewModel.isShowingRecentLaunchesPage)
-        viewModel.reopenLastLaunch()
-
         #expect(recorder.removeCount == 1)
-        #expect(recorder.launches.last?.targets == ["test:older"])
+        #expect(viewModel.recentLaunches.first?.targets == ["test:older"])
 
         viewModel.showRecentLaunches()
         viewModel.removeRecentLaunch(older)
 
-        #expect(!viewModel.canReopenLastLaunch)
+        #expect(!viewModel.hasRecentLaunches)
         #expect(viewModel.isShowingRecentLaunchesPage)
         #expect(viewModel.recentLaunches.isEmpty)
     }
@@ -387,7 +355,7 @@ struct LauncherViewModelTests {
         viewModel.clearLastLaunch()
 
         #expect(recorder.clearCount == 1)
-        #expect(!viewModel.canReopenLastLaunch)
+        #expect(!viewModel.hasRecentLaunches)
         #expect(viewModel.isShowingRecentLaunchesPage)
     }
 }

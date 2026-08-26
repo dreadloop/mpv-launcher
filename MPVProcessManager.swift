@@ -867,14 +867,6 @@ struct MPVLaunchPersistence {
             : [RecentLaunch(targets: legacyTargets)]
     }
 
-    var lastLaunchTargets: [String] {
-        recentLaunches.first?.targets ?? []
-    }
-
-    var canReopenLastLaunch: Bool {
-        !lastLaunchTargets.isEmpty
-    }
-
     func store(_ targets: [String]) {
         let cleanedTargets = targets.filter { !$0.isEmpty }
         guard !cleanedTargets.isEmpty else { return }
@@ -952,16 +944,6 @@ enum MPVProcessManager {
     private static let maximumWeblocSize = 1_048_576
     private static var persistence: MPVLaunchPersistence {
         MPVLaunchPersistence(defaults: .standard)
-    }
-
-    static var canReopenLastLaunch: Bool {
-        persistence.canReopenLastLaunch
-    }
-
-    static var lastLaunchTargets: [String] {
-        // Preserve "Reopen Last" for users upgrading from the single-target
-        // storage format.
-        persistence.lastLaunchTargets
     }
 
     static var recentLaunches: [MPVLaunchPersistence.RecentLaunch] {
@@ -1250,8 +1232,8 @@ enum MPVProcessManager {
                 environment: environment,
                 onReady: {
                     if remember {
-                        // Reopen Last intentionally persists the complete
-                        // successful playlist for maximum convenience. This is
+                        // Recently Opened persists the complete successful
+                        // playlist for maximum convenience. This is
                         // local UserDefaults data and can include file paths or
                         // sensitive URL components such as query tokens.
                         launchPersistence.store(resolvedTargets)
