@@ -17,7 +17,7 @@ app.
 - Resolve macOS `.webloc` internet shortcuts before passing them to mpv.
 - Send a valid multi-item batch to one mpv process as a playlist.
 - Offer to skip invalid items when the rest of a batch is usable.
-- Reopen or forget the most recently accepted launch.
+- Reopen the last accepted launch or choose from ten recent launch batches.
 - Open, or offer to create, `~/.config/mpv`.
 - Report startup and load failures with recent mpv diagnostics instead of
   closing optimistically.
@@ -63,7 +63,8 @@ It is therefore a local development build, not a distribution-ready release.
 | Enter a URL | **File → Open URL…** | <kbd>⇧⌘O</kbd> |
 | Open a URL from the clipboard | **File → Open URL from Clipboard** | <kbd>⌘U</kbd> |
 | Repeat the stored launch | **File → Reopen Last** | <kbd>⌘R</kbd> |
-| Forget the stored launch | Trash button | — |
+| Manage recent launches | **Recently Opened** or **File → Recently Opened** | <kbd>⇧⌘R</kbd> |
+| Forget recent launches | Remove one on the Recently Opened page, or clear all | — |
 
 You can also:
 
@@ -102,10 +103,12 @@ network URL. Older mpv versions do not support this protocol.
 MPV Launcher contains no telemetry and makes no network requests itself.
 Network access and playback are performed by the separate mpv process.
 
-After mpv accepts a launch, the app stores the complete resolved target list in
-local macOS preferences for **Reopen Last**. That data can contain local file
-paths or full URLs, including private query parameters or tokens. Use the trash
-button beside **Reopen Last** to remove it.
+After mpv accepts a launch, the app stores up to ten complete resolved target
+lists in local macOS preferences for **Reopen Last** and **Recently Opened**.
+That data can contain local file paths or full URLs, including private query
+parameters or tokens. Visible recent-launch labels omit URL credentials,
+queries, and fragments. Remove one entry from the **Recently Opened** page, or
+use **Clear History** there to remove the entire history.
 
 While a launch is pending, MPV Launcher keeps a small in-memory tail of mpv
 warning and error messages. It displays that text only if the launch fails and

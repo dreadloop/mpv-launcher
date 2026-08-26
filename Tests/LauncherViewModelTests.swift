@@ -283,8 +283,9 @@ struct LauncherViewModelTests {
     @Test("Reopen Last launches stored targets without remembering again")
     func reopensStoredBatch() {
         let recorder = LaunchRecorder()
-        recorder.storedTargets = ["test:one", "test:two"]
-        recorder.reopenAvailable = true
+        recorder.recentLaunches = [
+            .init(targets: ["test:one", "test:two"])
+        ]
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
         )
@@ -299,7 +300,6 @@ struct LauncherViewModelTests {
     @Test("Reopen Last disables itself when storage is empty")
     func disablesReopenForEmptyStorage() {
         let recorder = LaunchRecorder()
-        recorder.reopenAvailable = true
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
         )
@@ -310,18 +310,85 @@ struct LauncherViewModelTests {
         #expect(!viewModel.canReopenLastLaunch)
     }
 
-    @Test("Clearing Reopen Last delegates to storage and updates availability")
-    func clearsStoredBatch() {
+    @Test("Showing Recents exposes the stored history")
+    func showsRecentLaunches() {
         let recorder = LaunchRecorder()
-        recorder.reopenAvailable = true
+        recorder.recentLaunches = [.init(targets: ["test:one"])]
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
         )
 
+        viewModel.showRecentLaunches()
+
+        #expect(viewModel.isShowingRecentLaunchesPage)
+        #expect(viewModel.recentLaunches == recorder.recentLaunches)
+    }
+
+    @Test("A selected recent batch opens without changing history order")
+    func opensRecentBatchWithoutPromotion() {
+        let recorder = LaunchRecorder()
+        recorder.recentLaunches = [
+            .init(targets: ["test:newest"]),
+            .init(targets: ["test:older", "test:second"])
+        ]
+        let viewModel = LauncherViewModel(
+            dependencies: recorder.dependencies()
+        )
+
+        viewModel.reopenRecentLaunch(recorder.recentLaunches[1])
+
+        #expect(recorder.launches.count == 1)
+        #expect(recorder.launches[0].targets == ["test:older", "test:second"])
+        #expect(!recorder.launches[0].remember)
+        #expect(viewModel.recentLaunches == recorder.recentLaunches)
+        #expect(!viewModel.isShowingRecentLaunchesPage)
+    }
+
+    @Test("Removing recent batches updates Reopen Last and keeps the page open")
+    func removesRecentBatches() {
+        let recorder = LaunchRecorder()
+        let newest = MPVLaunchPersistence.RecentLaunch(
+            targets: ["test:newest"]
+        )
+        let older = MPVLaunchPersistence.RecentLaunch(
+            targets: ["test:older"]
+        )
+        recorder.recentLaunches = [newest, older]
+        let viewModel = LauncherViewModel(
+            dependencies: recorder.dependencies()
+        )
+        viewModel.showRecentLaunches()
+
+        viewModel.removeRecentLaunch(newest)
+
+        #expect(viewModel.isShowingRecentLaunchesPage)
+        viewModel.reopenLastLaunch()
+
+        #expect(recorder.removeCount == 1)
+        #expect(recorder.launches.last?.targets == ["test:older"])
+
+        viewModel.showRecentLaunches()
+        viewModel.removeRecentLaunch(older)
+
+        #expect(!viewModel.canReopenLastLaunch)
+        #expect(viewModel.isShowingRecentLaunchesPage)
+        #expect(viewModel.recentLaunches.isEmpty)
+    }
+
+    @Test("Clearing recent launches delegates to storage and updates availability")
+    func clearsStoredBatch() {
+        let recorder = LaunchRecorder()
+        recorder.recentLaunches = [.init(targets: ["test:one"])]
+        let viewModel = LauncherViewModel(
+            dependencies: recorder.dependencies()
+        )
+
+        viewModel.showRecentLaunches()
         viewModel.clearLastLaunch()
 
         #expect(recorder.clearCount == 1)
         #expect(!viewModel.canReopenLastLaunch)
+        #expect(viewModel.isShowingRecentLaunchesPage)
     }
 }
 
@@ -341,11 +408,11 @@ private final class LaunchRecorder {
         let remember: Bool
     }
 
-    var storedTargets: [String] = []
-    var reopenAvailable = false
+    var recentLaunches: [MPVLaunchPersistence.RecentLaunch] = []
     private(set) var launches: [Launch] = []
     private(set) var sessions: [TestLaunchSession] = []
     private(set) var clearCount = 0
+    private(set) var removeCount = 0
     private(set) var terminationCount = 0
     private(set) var activationCount = 0
     private var readyCallbacks: [
@@ -370,16 +437,16 @@ private final class LaunchRecorder {
                 self.failureCallbacks.append(onFailure)
                 return session
             },
-            lastLaunchTargets: { [weak self] in
-                self?.storedTargets ?? []
+            recentLaunches: { [weak self] in
+                self?.recentLaunches ?? []
             },
-            canReopenLastLaunch: { [weak self] in
-                self?.reopenAvailable ?? false
+            removeRecentLaunch: { [weak self] launch in
+                self?.removeCount += 1
+                self?.recentLaunches.removeAll { $0 == launch }
             },
             clearLastLaunch: { [weak self] in
                 self?.clearCount += 1
-                self?.storedTargets = []
-                self?.reopenAvailable = false
+                self?.recentLaunches = []
             },
             terminateApplication: { [weak self] in
                 self?.terminationCount += 1

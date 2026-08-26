@@ -109,8 +109,12 @@ final class LauncherViewModel: ObservableObject {
             MPVLaunchFailure
         >
         var launch: Launch
-        var lastLaunchTargets: @MainActor () -> [String]
-        var canReopenLastLaunch: @MainActor () -> Bool
+        var recentLaunches: @MainActor () -> [
+            MPVLaunchPersistence.RecentLaunch
+        ]
+        var removeRecentLaunch: @MainActor (
+            MPVLaunchPersistence.RecentLaunch
+        ) -> Void
         var clearLastLaunch: @MainActor () -> Void
         var terminateApplication: @MainActor () -> Void
         var activateApplication: @MainActor () -> Void
@@ -126,10 +130,8 @@ final class LauncherViewModel: ObservableObject {
                         onFailure: onFailure
                     )
                 },
-                lastLaunchTargets: { MPVProcessManager.lastLaunchTargets },
-                canReopenLastLaunch: {
-                    MPVProcessManager.canReopenLastLaunch
-                },
+                recentLaunches: { MPVProcessManager.recentLaunches },
+                removeRecentLaunch: MPVProcessManager.removeRecentLaunch,
                 clearLastLaunch: MPVProcessManager.clearLastLaunch,
                 terminateApplication: { NSApp.terminate(nil) },
                 activateApplication: {
@@ -158,6 +160,10 @@ final class LauncherViewModel: ObservableObject {
     @Published var inputURL = ""
     @Published var isTargeted = false
     @Published var canReopenLastLaunch: Bool
+    @Published var isShowingRecentLaunchesPage = false
+    @Published private(set) var recentLaunches: [
+        MPVLaunchPersistence.RecentLaunch
+    ]
     @Published var isShowingConfigCreationAlert = false
     @Published var isShowingConfigDirectoryError = false
     @Published var isShowingPartialValidationAlert = false
@@ -171,7 +177,9 @@ final class LauncherViewModel: ObservableObject {
 
     init(dependencies: Dependencies = .live) {
         self.dependencies = dependencies
-        canReopenLastLaunch = dependencies.canReopenLastLaunch()
+        let launches = dependencies.recentLaunches()
+        recentLaunches = launches
+        canReopenLastLaunch = !launches.isEmpty
     }
 
     func launch(_ target: String, remember: Bool = true) {
@@ -273,8 +281,7 @@ final class LauncherViewModel: ObservableObject {
                     description: displayTarget,
                     error: failure
                 )
-                self.canReopenLastLaunch =
-                    self.dependencies.canReopenLastLaunch()
+                self.reloadRecentLaunches()
                 self.dependencies.activateApplication()
             }
         )
@@ -379,17 +386,36 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func reopenLastLaunch() {
-        let targets = dependencies.lastLaunchTargets()
-        guard !targets.isEmpty else {
-            canReopenLastLaunch = false
+        guard let launch = recentLaunches.first else {
+            reloadRecentLaunches()
             return
         }
-        launch(targets, remember: false)
+        reopenRecentLaunch(launch)
+    }
+
+    func showRecentLaunches() {
+        reloadRecentLaunches()
+        guard canReopenLastLaunch else { return }
+        isShowingRecentLaunchesPage = true
+    }
+
+    func dismissRecentLaunches() {
+        isShowingRecentLaunchesPage = false
+    }
+
+    func reopenRecentLaunch(_ recentLaunch: MPVLaunchPersistence.RecentLaunch) {
+        isShowingRecentLaunchesPage = false
+        launch(recentLaunch.targets, remember: false)
+    }
+
+    func removeRecentLaunch(_ recentLaunch: MPVLaunchPersistence.RecentLaunch) {
+        dependencies.removeRecentLaunch(recentLaunch)
+        reloadRecentLaunches()
     }
 
     func clearLastLaunch() {
         dependencies.clearLastLaunch()
-        canReopenLastLaunch = false
+        reloadRecentLaunches()
     }
 
     func openMPVConfigDirectory() {
@@ -454,6 +480,11 @@ final class LauncherViewModel: ObservableObject {
         isShowingPartialValidationAlert = false
     }
 
+    private func reloadRecentLaunches() {
+        recentLaunches = dependencies.recentLaunches()
+        canReopenLastLaunch = !recentLaunches.isEmpty
+    }
+
     private func partialValidationDescription(
         skippedItems: [(target: String, failure: MPVLaunchFailure)],
         validCount: Int
@@ -504,6 +535,70 @@ final class LauncherViewModel: ObservableObject {
     }
 }
 
+enum RecentLaunchPresentation {
+    struct Description: Equatable {
+        let title: String
+        let subtitle: String?
+    }
+
+    static func description(
+        for launch: MPVLaunchPersistence.RecentLaunch
+    ) -> Description {
+        guard let firstTarget = launch.targets.first else {
+            return Description(title: "Recently opened launch", subtitle: nil)
+        }
+
+        let firstLabel = targetLabel(firstTarget)
+        guard launch.targets.count > 1 else {
+            return Description(title: firstLabel, subtitle: nil)
+        }
+
+        let remainingCount = launch.targets.count - 1
+        let remainingLabel = remainingCount == 1 ? "item" : "items"
+        return Description(
+            title: "\(launch.targets.count) items — \(firstLabel)",
+            subtitle: "\(remainingCount) more \(remainingLabel)"
+        )
+    }
+
+    static func targetLabel(_ target: String) -> String {
+        if target.hasPrefix("/")
+            || target.hasPrefix("./")
+            || target.hasPrefix("../") {
+            let name = URL(fileURLWithPath: target).lastPathComponent
+            return name.isEmpty ? "Local item" : name
+        }
+
+        if target.lowercased().hasPrefix("mpv://") {
+            let nested = String(target.dropFirst("mpv://".count))
+            return "mpv://\(networkLabel(nested))"
+        }
+
+        return networkLabel(target)
+    }
+
+    private static func networkLabel(_ target: String) -> String {
+        guard let components = URLComponents(string: target),
+              let scheme = components.scheme else {
+            return "Recently opened item"
+        }
+
+        guard let host = components.host, !host.isEmpty else {
+            return "\(scheme)://…"
+        }
+
+        let pathComponents = components.path
+            .split(separator: "/")
+            .suffix(2)
+        let path = pathComponents.isEmpty
+            ? ""
+            : "/" + pathComponents.joined(separator: "/")
+        let label = host + path
+        if label.count <= 52 { return label }
+        return String(label.prefix(49)) + "…"
+    }
+}
+
 struct ContentView: View {
     @ObservedObject var viewModel: LauncherViewModel
 
@@ -511,7 +606,11 @@ struct ContentView: View {
         Group {
             switch viewModel.launchState {
             case .idle:
-                launcherContent
+                if viewModel.isShowingRecentLaunchesPage {
+                    recentLaunchesContent
+                } else {
+                    launcherContent
+                }
             case .loading(_, let description):
                 LoadingView(target: description, onCancel: viewModel.cancelLaunch)
             case .failure(let targets, _, let error):
@@ -596,31 +695,17 @@ struct ContentView: View {
                 .help("Open URL from clipboard")
             }
 
-            HStack(spacing: 8) {
-                Button(action: viewModel.reopenLastLaunch) {
-                    Label("Reopen Last", systemImage: "arrow.counterclockwise")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .keyboardShortcut("r", modifiers: .command)
-                .disabled(!viewModel.canReopenLastLaunch)
-                .help("Open the last file or URL again")
-
-                Button(action: viewModel.clearLastLaunch) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 18)
-                        .padding(.vertical, 10)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .disabled(!viewModel.canReopenLastLaunch)
-                .accessibilityLabel("Clear Last Launch")
-                .help("Forget the last file or URL")
+            Button(action: viewModel.showRecentLaunches) {
+                Label("Recently Opened", systemImage: "clock.arrow.circlepath")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
             }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+            .disabled(!viewModel.canReopenLastLaunch)
+            .help("View and manage Recently Opened")
 
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -674,6 +759,132 @@ struct ContentView: View {
                 }
             )
         }
+    }
+
+    private var recentLaunchesContent: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Button(action: viewModel.dismissRecentLaunches) {
+                    Label("Back", systemImage: "chevron.left")
+                }
+                .buttonStyle(.plain)
+                .help("Return to the launcher")
+
+                Spacer()
+
+                Text("Recently Opened")
+                    .font(.system(size: 15, weight: .semibold))
+
+                Spacer()
+
+                Color.clear
+                    .frame(width: 42, height: 1)
+            }
+
+            if viewModel.recentLaunches.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 28))
+                        .foregroundStyle(.secondary)
+                    Text("No Recently Opened Items")
+                        .font(.system(size: 13, weight: .medium))
+                    Text("Accepted launches will appear here.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(viewModel.recentLaunches, id: \.self) { launch in
+                            RecentLaunchRow(
+                                launch: launch,
+                                onOpen: {
+                                    viewModel.reopenRecentLaunch(launch)
+                                },
+                                onRemove: {
+                                    viewModel.removeRecentLaunch(launch)
+                                }
+                            )
+                        }
+                    }
+                    .padding(4)
+                }
+                .background(Color.primary.opacity(0.035))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+
+            Button(role: .destructive, action: viewModel.clearLastLaunch) {
+                Label("Clear History", systemImage: "trash")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(viewModel.recentLaunches.isEmpty)
+            .help("Clear Recently Opened history")
+        }
+        .padding(16)
+    }
+}
+
+private struct RecentLaunchRow: View {
+    private enum FocusedControl: Hashable {
+        case open
+        case remove
+    }
+
+    let launch: MPVLaunchPersistence.RecentLaunch
+    let onOpen: () -> Void
+    let onRemove: () -> Void
+
+    @State private var isHovered = false
+    @FocusState private var focusedControl: FocusedControl?
+
+    private var description: RecentLaunchPresentation.Description {
+        RecentLaunchPresentation.description(for: launch)
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(action: onOpen) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(description.title)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if let subtitle = description.subtitle {
+                        Text(subtitle)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.system(size: 11.5))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 8)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .focused($focusedControl, equals: .open)
+            .help(description.title)
+
+            Button(action: onRemove) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .focused($focusedControl, equals: .remove)
+            .opacity(isHovered || focusedControl != nil ? 1 : 0)
+            .accessibilityLabel("Remove \(description.title)")
+            .help("Remove from Recently Opened")
+            .padding(.trailing, 8)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isHovered ? Color.primary.opacity(0.08) : .clear)
+        )
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
     }
 }
 

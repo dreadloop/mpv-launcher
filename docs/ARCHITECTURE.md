@@ -58,8 +58,10 @@ About and the standard **Quit MPV Launcher** (**Command-Q**) command. Its
 **File** menu exposes the same shared view-model actions as the window:
 **Open File…** (**Command-O**), **Open URL…** (**Shift-Command-O**), **Open URL
 from Clipboard** (**Command-U**), and **Reopen Last** (**Command-R**).
-**Open MPV Config Folder** remains in the **MPV Launcher** application menu.
-**Reopen Last** is disabled when no accepted launch is stored.
+**Recently Opened** (**Shift-Command-R**) opens the same in-window history page
+as the window button. **Open MPV Config Folder** remains in the **MPV Launcher**
+application menu. The Recently Opened control is disabled when no accepted
+launch is stored.
 
 Finder file events and URL events reuse the same view model and batch pipeline.
 The delegate does not launch one process per target.
@@ -72,7 +74,7 @@ The delegate does not launch one process per target.
 - modal sheets and alerts;
 - the active `MPVLaunchSession`;
 - a validated batch waiting for the user's mixed-input decision; and
-- the current availability of **Reopen Last**.
+- the recent-launch collection and its in-window page state.
 
 Calling `launch` first cancels an existing active session and discards any
 pending mixed-batch decision. It validates targets once, keeps
@@ -229,13 +231,18 @@ absent paths.
 
 ## Persistence
 
-After `MPVLaunchSession` reports success, `MPVProcessManager.launch` stores the
-entire resolved target array in `UserDefaults` when `remember` is true.
+After `MPVLaunchSession` reports success, `MPVProcessManager.launch` adds the
+entire resolved target array to a `UserDefaults` history when `remember` is
+true. `MPVLaunchPersistence` encodes up to ten batches under
+`recentMPVLaunchesV1`, removes exact duplicates before prepending, and sanitizes
+empty or malformed decoded entries. The older `lastMPVLaunchTargets` array and
+`lastMPVLaunchTarget` string remain readable as a one-entry fallback until the
+next write or removal migrates them.
 
-The current key is `lastMPVLaunchTargets`. A legacy
-`lastMPVLaunchTarget` string remains readable. Clearing removes both keys.
-Reopening passes `remember: false`, preventing a failed retry from modifying
-the stored launch.
+Reopening a stored batch passes `remember: false`, so selection and failure do
+not reorder history. Removing the newest entry exposes the next one through
+**Reopen Last**. Individual removal rewrites the bounded collection; clearing
+removes current and legacy keys.
 
 ## Concurrency model
 

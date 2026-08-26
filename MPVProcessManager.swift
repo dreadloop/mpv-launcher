@@ -843,10 +843,58 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 struct MPVLaunchPersistence {
     static let lastTargetKey = "lastMPVLaunchTarget"
     static let lastTargetsKey = "lastMPVLaunchTargets"
+    static let recentLaunchesKey = "recentMPVLaunchesV1"
+    static let maximumRecentLaunchCount = 10
+
+    struct RecentLaunch: Codable, Equatable, Hashable, Sendable {
+        let targets: [String]
+    }
 
     let defaults: UserDefaults
 
+    var recentLaunches: [RecentLaunch] {
+        if let data = defaults.data(forKey: Self.recentLaunchesKey),
+           let decoded = try? PropertyListDecoder().decode(
+                [RecentLaunch].self,
+                from: data
+           ) {
+            return sanitized(decoded)
+        }
+
+        let legacyTargets = legacyLaunchTargets
+        return legacyTargets.isEmpty
+            ? []
+            : [RecentLaunch(targets: legacyTargets)]
+    }
+
     var lastLaunchTargets: [String] {
+        recentLaunches.first?.targets ?? []
+    }
+
+    var canReopenLastLaunch: Bool {
+        !lastLaunchTargets.isEmpty
+    }
+
+    func store(_ targets: [String]) {
+        let cleanedTargets = targets.filter { !$0.isEmpty }
+        guard !cleanedTargets.isEmpty else { return }
+
+        let launch = RecentLaunch(targets: cleanedTargets)
+        let updated = [launch] + recentLaunches.filter { $0 != launch }
+        write(Array(updated.prefix(Self.maximumRecentLaunchCount)))
+    }
+
+    func remove(_ launch: RecentLaunch) {
+        write(recentLaunches.filter { $0 != launch })
+    }
+
+    func clear() {
+        defaults.removeObject(forKey: Self.recentLaunchesKey)
+        defaults.removeObject(forKey: Self.lastTargetsKey)
+        defaults.removeObject(forKey: Self.lastTargetKey)
+    }
+
+    private var legacyLaunchTargets: [String] {
         if let targets = defaults.stringArray(forKey: Self.lastTargetsKey) {
             return targets.filter { !$0.isEmpty }
         }
@@ -858,16 +906,26 @@ struct MPVLaunchPersistence {
         return []
     }
 
-    var canReopenLastLaunch: Bool {
-        !lastLaunchTargets.isEmpty
+    private func sanitized(_ launches: [RecentLaunch]) -> [RecentLaunch] {
+        var result: [RecentLaunch] = []
+        for launch in launches {
+            let cleaned = RecentLaunch(
+                targets: launch.targets.filter { !$0.isEmpty }
+            )
+            guard !cleaned.targets.isEmpty, !result.contains(cleaned) else {
+                continue
+            }
+            result.append(cleaned)
+            if result.count == Self.maximumRecentLaunchCount { break }
+        }
+        return result
     }
 
-    func store(_ targets: [String]) {
-        defaults.set(targets, forKey: Self.lastTargetsKey)
-        defaults.removeObject(forKey: Self.lastTargetKey)
-    }
-
-    func clear() {
+    private func write(_ launches: [RecentLaunch]) {
+        guard let data = try? PropertyListEncoder().encode(
+            sanitized(launches)
+        ) else { return }
+        defaults.set(data, forKey: Self.recentLaunchesKey)
         defaults.removeObject(forKey: Self.lastTargetsKey)
         defaults.removeObject(forKey: Self.lastTargetKey)
     }
@@ -904,6 +962,16 @@ enum MPVProcessManager {
         // Preserve "Reopen Last" for users upgrading from the single-target
         // storage format.
         persistence.lastLaunchTargets
+    }
+
+    static var recentLaunches: [MPVLaunchPersistence.RecentLaunch] {
+        persistence.recentLaunches
+    }
+
+    static func removeRecentLaunch(
+        _ launch: MPVLaunchPersistence.RecentLaunch
+    ) {
+        persistence.remove(launch)
     }
 
     static func clearLastLaunch() {

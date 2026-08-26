@@ -34,6 +34,7 @@ whether the media itself is supported.
 | URL sheet | Trimmed text, with `https://` added if no scheme exists | Single target |
 | Clipboard URL button | Trimmed clipboard text, with `https://` added if no scheme exists | Single target |
 | Reopen Last | Stored resolved strings | One batch; does not overwrite storage |
+| Recently Opened | Selected stored resolved strings | One batch; does not reorder or overwrite storage |
 
 Only the explicit URL sheet and clipboard URL button add a missing web scheme.
 General launch input must not silently become an HTTPS URL because it may be a
@@ -101,8 +102,8 @@ A directory whose name ends in `.webloc` is passed through as a directory.
   mpv options.
 - A failed playlist entry is retained as a possible diagnostic while mpv is
   allowed to advance. Loading any later entry makes the launch successful.
-- The stored **Reopen Last** value is the entire validated, resolved playlist
-  that was submitted—not only the entry that loaded.
+- Each stored recent launch is the entire validated, resolved playlist that was
+  submitted—not only the entry that loaded.
 
 ## Launch lifecycle
 
@@ -164,18 +165,24 @@ starting another launch stops observation, removes the private IPC resources,
 and terminates the mpv process created for that pending launch. Cancellation
 after success is not possible because the session is already terminal.
 
-## Reopen Last and privacy
+## Recent launches and privacy
 
-`UserDefaults` stores a string array under `lastMPVLaunchTargets`. A legacy
-single string under `lastMPVLaunchTarget` remains readable for upgrades. The
-trash control removes both keys.
+`UserDefaults` stores at most ten recent launch batches under
+`recentMPVLaunchesV1`, newest first. Each batch contains its complete ordered
+resolved target list. An exact duplicate moves to the front rather than being
+stored twice. The former `lastMPVLaunchTargets` array and legacy
+`lastMPVLaunchTarget` string remain readable as a one-entry history for
+upgrades; the next history mutation migrates them to the current format.
 
-Storage happens only after mpv accepts at least one target. Reopening uses the
-stored resolved values with `remember: false`, so a failed reopen does not
-destroy or replace the prior entry.
+Storage happens only after mpv accepts at least one target. **Reopen Last** uses
+the newest entry. Choosing any recent entry uses the stored resolved values
+with `remember: false`, so success or failure does not reorder or replace the
+history. An individual remove control forgets one batch; **Clear History**
+forgets all batches and removes every current and legacy storage key.
 
-The values are local but not redacted. They may include private paths, URL query
-strings, fragments, credentials, or access tokens.
+The stored values are local but not redacted. They may include private paths,
+URL query strings, fragments, credentials, or access tokens. Labels on the
+**Recently Opened** page omit URL credentials, queries, and fragments.
 
 ## Configuration folder behavior
 

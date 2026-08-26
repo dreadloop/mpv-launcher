@@ -94,8 +94,8 @@ swift test
 The tests use Apple's Swift Testing framework (`import Testing`), not XCTest.
 The suite covers target and explicit web-URL normalization, broader file and URL
 validation, `.webloc` parsing and bounds, mixed-batch view-model decisions,
-Reopen Last persistence formats, launch-outcome transitions, drop-provider
-behavior, IPC event parsing, and diagnostic retention.
+recent-launch persistence and migration, launch-outcome transitions,
+drop-provider behavior, IPC event parsing, and diagnostic retention.
 
 A test-only `FakeMPV` executable also exercises the real Foundation `Process`
 and Unix-socket boundary. It verifies the private IPC directory, argument
@@ -145,7 +145,7 @@ detection.
 3. Launch the built app and open a known-good local video.
 4. Confirm the loading screen stays visible until mpv accepts the file, then the
    launcher exits without closing mpv.
-5. Open the app again and confirm **Reopen Last** works.
+5. Open the app again and confirm **Reopen Last** and **Recently Opened** work.
 6. Start another launch and cancel while it is loading; confirm the pending mpv
    process is terminated and the launcher returns to idle.
 
@@ -175,7 +175,9 @@ Use the rows related to the code you changed:
 | Load failure | Open an existing but unplayable file | Launcher remains, reports that mpv could not load it, and shows a bounded selectable diagnostic tail when mpv emitted warnings or errors |
 | Network extractor failure | Open a URL that produces a known yt-dlp error | Failure details include mpv's relevant warning or error without saving it |
 | Diagnostic success cleanup | Open a valid item after mpv emits an unrelated startup warning | Successful handoff is unchanged; launcher exits and leaves mpv running |
-| Reopen privacy | Launch a URL, inspect Reopen, then clear it | Reopen repeats the resolved batch; trash disables it |
+| Recent history | Accept more than one launch, then use ⇧⌘R | The in-window page opens newest-first; choosing an older batch does not reorder it |
+| Recent removal | Hover or keyboard-focus a recent row, remove it, then clear all | The × removes only that batch; **Clear History** leaves the page in its empty state |
+| Recent privacy | Launch a URL containing sensitive components and inspect **Recently Opened** | The stored URL reopens exactly; its label omits credentials, query, and fragment |
 | Config directory | Test with `~/.config/mpv` present | Finder opens it |
 | Missing config | Test without that directory in an isolated account | App asks before creation |
 | Finder integration | Use **Open With** on a media file | Existing/new launcher window handles the file |
