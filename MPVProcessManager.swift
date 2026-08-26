@@ -214,6 +214,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private var windowTask: Task<Void, Never>?
     private var readinessFallbackTask: Task<Void, Never>?
     private var ipcStartupTimeoutTask: Task<Void, Never>?
+    private var appNapActivity: NSObjectProtocol?
 
     init(
         executableURL: URL,
@@ -440,6 +441,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         }
 
         phase = .observing
+        appNapActivity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Observing MPV launch")
         watchIPCEvents()
         scheduleIPCStartupTimeout()
     }
@@ -933,6 +935,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         if let descriptor = activeIPCDescriptor {
             activeIPCDescriptor = nil
             Darwin.shutdown(descriptor, SHUT_RDWR)
+        }
+        if let activity = appNapActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+            appNapActivity = nil
         }
     }
 
