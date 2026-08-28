@@ -723,7 +723,7 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Drop files, URLs, or URL text")
+            .accessibilityLabel("Drop files, folders, or links to open them in MPV")
             .accessibilityHint(
                 "Drop items here to validate and open them in MPV"
             )
@@ -733,7 +733,7 @@ struct ContentView: View {
             ) { providers in
                 viewModel.handleDrop(providers: providers)
             }
-            .help("Drop files, URLs, or URL text to open them in MPV")
+            .help("Drop files, folders, or links to open them in MPV")
 
             Button(action: viewModel.openMPVConfigDirectory) {
                 Label("Open MPV Config Folder", systemImage: "folder.badge.gearshape")

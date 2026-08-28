@@ -67,7 +67,7 @@ It is therefore a local development build, not a distribution-ready release.
 
 You can also:
 
-- drop one or more files, URLs, or highlighted URL text onto the drop area;
+- drop files, folders, or links onto the drop area;
 - use **Open With → MPV Launcher** in Finder;
 - drag a link from a browser address bar onto the launcher's Dock icon; or
 - click **Open MPV Config Folder** to reveal `~/.config/mpv`. If the directory
