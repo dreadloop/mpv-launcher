@@ -722,6 +722,11 @@ struct ContentView: View {
                     .foregroundColor(viewModel.isTargeted ? .indigo : .secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Drop files, URLs, or URL text")
+            .accessibilityHint(
+                "Drop items here to validate and open them in MPV"
+            )
             .onDrop(
                 of: [.fileURL, .url, .plainText],
                 isTargeted: $viewModel.isTargeted

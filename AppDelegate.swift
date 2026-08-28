@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // before the application receives its first event. In particular, a
         // URL that caused a cold launch must not race handler registration.
         installURLEventHandler()
+        MPVTemporaryResourceReaper.reapStaleResources()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

@@ -240,9 +240,12 @@ options, and startup crashes visible. Failures after connection use only the
 warning and error log events so the same text never appears twice; mpv echoes
 those events on standard error too. The file is removed with the rest of the
 private launch resources on success, cancellation, and after a failure is
-presented. If the app crashes mid-launch, the private directory leaks exactly
-as the socket directory could before; its `0700` mode still protects the log
-until `/tmp` is cleaned.
+presented. A crash can leave those resources behind, so the next launcher
+startup best-effort removes verified `mpvl-<uid>-<UUID>` directories whose
+newest directory or expected-child timestamp is more than 24 hours old.
+Cleanup uses descriptor-relative, no-follow inspection; it skips entries with
+unexpected names, ownership, types, permissions, or contents rather than
+recursively deleting them.
 
 Process termination combines exit status, termination reason, confirmed-load
 state, retained IPC errors, diagnostic log tail, and any pre-connection

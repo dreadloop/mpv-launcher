@@ -102,7 +102,9 @@ and Unix-socket boundary. It verifies the private IPC directory, argument
 separator and target order, successful no-window handoff, all-failed
 diagnostics, pre-connection startup-output capture with its size bound,
 rejection of oversized IPC framing, cancellation, child termination, and
-cleanup. Manager-level tests also cover empty input and process-start failure
+cleanup. The suite also verifies conservative startup reaping of stale private
+launch resources using synthetic metadata and temporary directories, never the
+real `/tmp`. Manager-level tests cover empty input and process-start failure
 without invoking the user's mpv installation. The suite uses synthetic events
 and temporary files; it does not read the user's mpv configuration, launch real
 media, or access the network.
@@ -169,6 +171,7 @@ Use the rows related to the code you changed:
 | Clipboard | Use an empty clipboard value | **No URL on Clipboard** appears with no Retry button |
 | Text editing | In the URL sheet field, use ⌘A, ⌘C, ⌘X, ⌘V, ⌘Z, ⇧⌘Z | Standard editing behavior applies; File-menu shortcuts and sheet Esc cancel still work |
 | Drag and drop | Drop several readable files | Provider order is preserved and the batch launches once |
+| Drop accessibility | Inspect the drop area with VoiceOver or Accessibility Inspector | One element is announced as “Drop files, URLs, or URL text,” with an explanatory hint and no button role |
 | Plain-text URL drop | Drag a complete highlighted URL from a browser or text editor | The text is accepted without rewriting its scheme |
 | Drop provider failure | Drop an item that cannot be read as a URL or plain text | Entire drop is rejected |
 | `.webloc` | Open a valid internet shortcut | Resolved URL is sent and stored |
@@ -189,6 +192,7 @@ Use the rows related to the code you changed:
 | `.webloc` via Dock | Drag a `.webloc` file onto the launcher's Dock icon | Same resolution and storage as the window drop |
 | `.webloc` default unchanged | Double-click a `.webloc` in Finder | It still opens in the default browser; the launcher never takes over the default handler |
 | App shutdown | Close the launcher while a target is pending | Pending child is terminated and IPC temp files are removed |
+| Crash residue | Place otherwise valid launcher resources older than 24 hours under an isolated test root and invoke the reaper | Stale resources are removed; fresh, malformed, or unexpectedly populated directories remain |
 
 Do not alter or remove a user's real mpv configuration merely to run a test.
 Use a temporary account/configuration or an explicit mpv test setup for
