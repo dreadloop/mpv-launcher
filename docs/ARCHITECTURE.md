@@ -62,11 +62,11 @@ chain so standard keyboard text editing works in SwiftUI text fields and
 selectable text. Its
 **File** menu exposes the same shared view-model actions as the window:
 **Open File…** (**Command-O**), **Open URL…** (**Shift-Command-O**), **Open URL
-from Clipboard** (**Command-U**), and **Recently Opened**
-(**Shift-Command-R**).
+from Clipboard** (**Command-U**), **Recently Opened** (**Shift-Command-R**),
+and **Reopen Most Recent** (**Command-R**).
 **Recently Opened** opens the same in-window history page
-as the window button. The adjacent circular window button reopens the newest
-stored batch with **Command-R**; it deliberately has no separate menu item.
+as the window button. **Reopen Most Recent** and the adjacent circular window
+button reopen the newest stored batch.
 **Open MPV Config Folder** remains in the **MPV Launcher** application menu.
 Both recent-launch controls are disabled when no accepted launch is stored.
 

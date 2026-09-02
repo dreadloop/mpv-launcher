@@ -31,15 +31,19 @@ struct MainMenuTests {
             "Open File…",
             "Open URL…",
             "Open URL from Clipboard",
-            "Recently Opened"
+            "Recently Opened",
+            "Reopen Most Recent"
         ])
         #expect(items.allSatisfy { $0.target != nil })
-        let recentlyOpened = try #require(items.last)
+        let recentlyOpened = try #require(items.dropLast().last)
         #expect(recentlyOpened.keyEquivalent == "r")
         #expect(
             recentlyOpened.keyEquivalentModifierMask
                 == [.command, .shift]
         )
+        let reopenMostRecent = try #require(items.last)
+        #expect(reopenMostRecent.keyEquivalent == "r")
+        #expect(reopenMostRecent.keyEquivalentModifierMask == [.command])
     }
 
     @Test("Edit menu exposes standard nil-target text actions")

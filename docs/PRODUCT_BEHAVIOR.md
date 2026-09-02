@@ -187,8 +187,9 @@ upgrades; the next history mutation migrates them to the current format.
 Storage happens only after mpv accepts at least one target. Choosing any recent
 entry uses the stored resolved values with `remember: false`, so success or
 failure does not reorder or replace the history. The circular **Reopen Most
-Recent** control and Command-R shortcut open the complete newest batch through
-that same path. **Recently Opened** and Shift-Command-R open the history page.
+Recent** control, matching File-menu command, and Command-R shortcut open the
+complete newest batch through that same path. **Recently Opened** and
+Shift-Command-R open the history page.
 An individual remove control forgets one batch; **Clear History**
 forgets all batches and removes every current and legacy storage key.
 

@@ -63,7 +63,7 @@ It is therefore a local development build, not a distribution-ready release.
 | Choose files or folders | **File → Open File…** | <kbd>⌘O</kbd> |
 | Enter a URL | **File → Open URL…** | <kbd>⇧⌘O</kbd> |
 | Open a URL from the clipboard | **File → Open URL from Clipboard** | <kbd>⌘U</kbd> |
-| Reopen the most recent launch | Circular reopen button | <kbd>⌘R</kbd> |
+| Reopen the most recent launch | Circular reopen button or **File → Reopen Most Recent** | <kbd>⌘R</kbd> |
 | Manage recent launches | **Recently Opened** or **File → Recently Opened** | <kbd>⇧⌘R</kbd> |
 | Forget recent launches | Remove one on the Recently Opened page, or clear all | — |
 

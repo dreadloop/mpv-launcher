@@ -105,12 +105,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         viewModel.showRecentLaunches()
     }
 
+    @objc func reopenMostRecentLaunch(_ sender: Any?) {
+        showLauncherWindow()
+        viewModel.reopenMostRecentLaunch()
+    }
+
     @objc func openMPVConfigFolder(_ sender: Any?) {
         viewModel.openMPVConfigDirectory()
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(showRecentLaunches(_:)) {
+        if menuItem.action == #selector(showRecentLaunches(_:))
+            || menuItem.action == #selector(reopenMostRecentLaunch(_:)) {
             return viewModel.hasRecentLaunches
         }
         return true
