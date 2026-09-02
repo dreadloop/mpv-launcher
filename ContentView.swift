@@ -708,7 +708,7 @@ struct ContentView: View {
                 .controlSize(.large)
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(!viewModel.hasRecentLaunches)
-                .help("View and manage Recently Opened (Shift-Command-R)")
+                .help("View and manage Recently Opened")
 
                 Button(action: viewModel.reopenMostRecentLaunch) {
                     Image(systemName: "arrow.counterclockwise")
@@ -721,7 +721,7 @@ struct ContentView: View {
                 .keyboardShortcut("r", modifiers: .command)
                 .disabled(!viewModel.hasRecentLaunches)
                 .accessibilityLabel("Reopen Most Recent")
-                .help("Reopen the most recent launch (Command-R)")
+                .help("Reopen the most recent launch")
             }
 
             ZStack {
