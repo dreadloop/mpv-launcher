@@ -19,7 +19,7 @@ guidance.
 ## Project facts
 
 - Native macOS app written in Swift 6 with SwiftUI and AppKit.
-- Minimum runtime is macOS 12.
+- Minimum runtime is macOS 14.
 - `build.sh` produces an optimized Apple Silicon `.app` with only the linker's
   ad hoc signature, not a Developer ID signature or notarization.
 - There are no third-party source dependencies and no Xcode project.

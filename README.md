@@ -18,13 +18,14 @@ app.
 - Send a valid multi-item batch to one mpv process as a playlist.
 - Offer to skip invalid items when the rest of a batch is usable.
 - Choose from ten recently opened launch batches.
+- Reopen the most recent launch directly.
 - Open, or offer to create, `~/.config/mpv`.
 - Report startup and load failures with recent mpv diagnostics — including
   mpv's own startup output when a launch fails before diagnostics connect.
 
 ## Requirements
 
-- macOS 12 or newer
+- macOS 14 or newer
 - Apple Silicon for the provided build script
 - [mpv](https://mpv.io/installation/) installed in one of these locations:
   `/opt/homebrew/bin/mpv`, `/usr/local/bin/mpv`, `/usr/bin/mpv`,
@@ -48,7 +49,7 @@ With** menu.
 
 The build is:
 
-- compiled for `arm64-apple-macosx12.0`;
+- compiled for `arm64-apple-macosx14.0`;
 - optimized;
 - assembled directly with `swiftc`, rather than through an Xcode project; and
 - ad hoc linker-signed, with no Developer ID signature or notarization.
@@ -62,7 +63,8 @@ It is therefore a local development build, not a distribution-ready release.
 | Choose files or folders | **File → Open File…** | <kbd>⌘O</kbd> |
 | Enter a URL | **File → Open URL…** | <kbd>⇧⌘O</kbd> |
 | Open a URL from the clipboard | **File → Open URL from Clipboard** | <kbd>⌘U</kbd> |
-| Manage recent launches | **Recently Opened** or **File → Recently Opened** | <kbd>⌘R</kbd> |
+| Reopen the most recent launch | Circular reopen button | <kbd>⌘R</kbd> |
+| Manage recent launches | **Recently Opened** or **File → Recently Opened** | <kbd>⇧⌘R</kbd> |
 | Forget recent launches | Remove one on the Recently Opened page, or clear all | — |
 
 You can also:

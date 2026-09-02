@@ -71,7 +71,7 @@ enum MPVLauncherApp {
             "Recently Opened",
             action: #selector(AppDelegate.showRecentLaunches(_:)),
             keyEquivalent: "r",
-            modifiers: [.command],
+            modifiers: [.command, .shift],
             to: fileMenu,
             target: target
         )

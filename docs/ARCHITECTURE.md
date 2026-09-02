@@ -62,11 +62,13 @@ chain so standard keyboard text editing works in SwiftUI text fields and
 selectable text. Its
 **File** menu exposes the same shared view-model actions as the window:
 **Open File…** (**Command-O**), **Open URL…** (**Shift-Command-O**), **Open URL
-from Clipboard** (**Command-U**), and **Recently Opened** (**Command-R**).
+from Clipboard** (**Command-U**), and **Recently Opened**
+(**Shift-Command-R**).
 **Recently Opened** opens the same in-window history page
-as the window button. **Open MPV Config Folder** remains in the **MPV Launcher**
-application menu. The Recently Opened control is disabled when no accepted
-launch is stored.
+as the window button. The adjacent circular window button reopens the newest
+stored batch with **Command-R**; it deliberately has no separate menu item.
+**Open MPV Config Folder** remains in the **MPV Launcher** application menu.
+Both recent-launch controls are disabled when no accepted launch is stored.
 
 Finder file events and URL events reuse the same view model and batch pipeline.
 The delegate does not launch one process per target.
@@ -269,8 +271,9 @@ empty or malformed decoded entries. The older `lastMPVLaunchTargets` array and
 next write or removal migrates them.
 
 Reopening a stored batch passes `remember: false`, so selection and failure do
-not reorder history. Individual removal rewrites the bounded collection;
-clearing removes current and legacy keys.
+not reorder history. The main-window shortcut reloads the collection and opens
+its newest batch through the same path. Individual removal rewrites the bounded
+collection; clearing removes current and legacy keys.
 
 ## Concurrency model
 

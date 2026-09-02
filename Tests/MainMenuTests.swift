@@ -34,6 +34,12 @@ struct MainMenuTests {
             "Recently Opened"
         ])
         #expect(items.allSatisfy { $0.target != nil })
+        let recentlyOpened = try #require(items.last)
+        #expect(recentlyOpened.keyEquivalent == "r")
+        #expect(
+            recentlyOpened.keyEquivalentModifierMask
+                == [.command, .shift]
+        )
     }
 
     @Test("Edit menu exposes standard nil-target text actions")

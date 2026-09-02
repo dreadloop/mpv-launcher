@@ -294,6 +294,44 @@ struct LauncherViewModelTests {
         #expect(viewModel.recentLaunches == recorder.recentLaunches)
     }
 
+    @Test("Reopen Most Recent opens the newest complete batch without promotion")
+    func reopensMostRecentBatchWithoutPromotion() {
+        let recorder = LaunchRecorder()
+        recorder.recentLaunches = [
+            .init(targets: ["test:newest", "test:second"]),
+            .init(targets: ["test:older"])
+        ]
+        let originalHistory = recorder.recentLaunches
+        let viewModel = LauncherViewModel(
+            dependencies: recorder.dependencies()
+        )
+
+        viewModel.reopenMostRecentLaunch()
+
+        #expect(recorder.launches.count == 1)
+        #expect(
+            recorder.launches[0].targets
+                == ["test:newest", "test:second"]
+        )
+        #expect(!recorder.launches[0].remember)
+        #expect(viewModel.recentLaunches == originalHistory)
+        #expect(recorder.recentLaunches == originalHistory)
+    }
+
+    @Test("Reopen Most Recent does nothing when history is empty")
+    func ignoresReopenMostRecentWithoutHistory() {
+        let recorder = LaunchRecorder()
+        let viewModel = LauncherViewModel(
+            dependencies: recorder.dependencies()
+        )
+
+        viewModel.reopenMostRecentLaunch()
+
+        #expect(recorder.launches.isEmpty)
+        #expect(!viewModel.hasRecentLaunches)
+        #expect(viewModel.recentLaunches.isEmpty)
+    }
+
     @Test("A selected recent batch opens without changing history order")
     func opensRecentBatchWithoutPromotion() {
         let recorder = LaunchRecorder()

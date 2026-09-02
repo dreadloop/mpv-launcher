@@ -7,7 +7,7 @@ component boundaries.
 
 ## Prerequisites
 
-- An Apple Silicon Mac running macOS 12 or newer
+- An Apple Silicon Mac running macOS 14 or newer
 - Xcode Command Line Tools for app compilation
 - A current full Xcode installation for the `Testing` framework used by the
   test target
@@ -57,7 +57,7 @@ This command:
 1. creates `MPV Launcher.app/Contents/MacOS` and `Contents/Resources`;
 2. copies `Info.plist` and the canonical `AppIcon.icns`;
 3. compiles the four production Swift sources with optimization, Swift 6, the
-   active macOS SDK, and an `arm64-apple-macosx12.0` target; and
+   active macOS SDK, and an `arm64-apple-macosx14.0` target; and
 4. asks LaunchServices to refresh the local app registration.
 
 The result is ignored by Git. The build does not sign, notarize, package, or
@@ -148,7 +148,8 @@ detection.
 3. Launch the built app and open a known-good local video.
 4. Confirm the loading screen stays visible until mpv accepts the file, then the
    launcher exits without closing mpv.
-5. Open the app again and confirm **Recently Opened** works.
+5. Open the app again and confirm **Reopen Most Recent** and **Recently
+   Opened** work.
 6. Start another launch and cancel while it is loading; confirm the pending mpv
    process is terminated and the launcher returns to idle.
 
@@ -182,7 +183,8 @@ Use the rows related to the code you changed:
 | Startup output | Launch with an isolated mpv setup whose configuration contains an unknown option | Failure details include the option error under “MPV startup output:”; nothing is stored |
 | Network extractor failure | Open a URL that produces a known yt-dlp error | Failure details include mpv's relevant warning or error without saving it |
 | Diagnostic success cleanup | Open a valid item after mpv emits an unrelated startup warning | Successful handoff is unchanged; launcher exits and leaves mpv running |
-| Recent history | Accept more than one launch, then use ⌘R | The in-window page opens newest-first; arrow keys move selection, Return opens, and Backspace removes the highlighted batch |
+| Reopen most recent | Accept a multi-item launch, accept an older launch, then use ⌘R | The complete newest batch reopens in order without changing history |
+| Recent history | Accept more than one launch, then use ⇧⌘R from the window and File menu | The in-window page opens newest-first; arrow keys move selection, Return opens, and Backspace removes the highlighted batch |
 | Recent removal | Hover or keyboard-focus a recent row, remove it, then clear all | The × removes only that batch; **Clear History** leaves the page in its empty state |
 | Recent privacy | Launch a URL containing sensitive components and inspect **Recently Opened** | The stored URL reopens exactly; its label omits credentials, query, and fragment |
 | Config directory | Test with `~/.config/mpv` present | Finder opens it |
@@ -225,7 +227,7 @@ Also review the diff for:
 Keep presentation in `ContentView`, put behavior and state in
 `LauncherViewModel`, and reuse the existing validation/launch pipeline. Add a
 keyboard shortcut, accessibility label, and help text when appropriate. Check
-the fixed 340×338 window at macOS 12-compatible APIs and in both light and dark
+the fixed 340×338 window at macOS 14-compatible APIs and in both light and dark
 appearance.
 
 ### Changing input or validation

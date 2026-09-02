@@ -32,7 +32,7 @@ SDK_PATH=$(xcrun --show-sdk-path)
 swiftc -O -parse-as-library \
   -swift-version 6 \
   -sdk "${SDK_PATH}" \
-  -target arm64-apple-macosx12.0 \
+  -target arm64-apple-macosx14.0 \
   -module-cache-path "${MODULE_CACHE_DIR}" \
   MPVProcessManager.swift \
   AppDelegate.swift \

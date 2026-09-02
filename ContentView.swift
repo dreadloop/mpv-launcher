@@ -395,6 +395,12 @@ final class LauncherViewModel: ObservableObject {
         isShowingRecentLaunchesPage = false
     }
 
+    func reopenMostRecentLaunch() {
+        reloadRecentLaunches()
+        guard let recentLaunch = recentLaunches.first else { return }
+        reopenRecentLaunch(recentLaunch)
+    }
+
     func reopenRecentLaunch(_ recentLaunch: MPVLaunchPersistence.RecentLaunch) {
         isShowingRecentLaunchesPage = false
         launch(recentLaunch.targets, remember: false)
@@ -687,17 +693,32 @@ struct ContentView: View {
                 .help("Open URL from clipboard")
             }
 
-            Button(action: viewModel.showRecentLaunches) {
-                Label("Recently Opened", systemImage: "clock.arrow.circlepath")
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
+            HStack(spacing: 8) {
+                Button(action: viewModel.showRecentLaunches) {
+                    Label("Recently Opened", systemImage: "clock.arrow.circlepath")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(!viewModel.hasRecentLaunches)
+                .help("View and manage Recently Opened (Shift-Command-R)")
+
+                Button(action: viewModel.reopenMostRecentLaunch) {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 36, height: 36)
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(!viewModel.hasRecentLaunches)
+                .accessibilityLabel("Reopen Most Recent")
+                .help("Reopen the most recent launch (Command-R)")
             }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .keyboardShortcut("r", modifiers: .command)
-            .disabled(!viewModel.hasRecentLaunches)
-            .help("View and manage Recently Opened")
 
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -817,7 +838,7 @@ private struct RecentlyOpenedPage: View {
                         }
                         .padding(4)
                     }
-                    .onChange(of: selectedLaunch) { launch in
+                    .onChange(of: selectedLaunch) { _, launch in
                         guard let launch else { return }
                         withAnimation {
                             proxy.scrollTo(launch, anchor: .center)
@@ -849,7 +870,7 @@ private struct RecentlyOpenedPage: View {
         .onAppear {
             selectedLaunch = viewModel.recentLaunches.first
         }
-        .onChange(of: viewModel.recentLaunches) { launches in
+        .onChange(of: viewModel.recentLaunches) { _, launches in
             if let selectedLaunch, launches.contains(selectedLaunch) {
                 return
             }

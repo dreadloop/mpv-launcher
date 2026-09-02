@@ -34,6 +34,7 @@ whether the media itself is supported.
 | Drag and drop | File URL → path; other URL → absolute URL string; plain text → unchanged text | One batch after every provider loads |
 | URL sheet | Trimmed text, with `https://` added if no scheme exists | Single target |
 | Clipboard URL button | Trimmed clipboard text, with `https://` added if no scheme exists | Single target |
+| Reopen Most Recent | Newest stored resolved strings | One batch; does not reorder or overwrite storage |
 | Recently Opened | Selected stored resolved strings | One batch; does not reorder or overwrite storage |
 
 Only the explicit URL sheet and clipboard URL button add a missing web scheme.
@@ -185,8 +186,10 @@ upgrades; the next history mutation migrates them to the current format.
 
 Storage happens only after mpv accepts at least one target. Choosing any recent
 entry uses the stored resolved values with `remember: false`, so success or
-failure does not reorder or replace the history. An individual remove control
-forgets one batch; **Clear History**
+failure does not reorder or replace the history. The circular **Reopen Most
+Recent** control and Command-R shortcut open the complete newest batch through
+that same path. **Recently Opened** and Shift-Command-R open the history page.
+An individual remove control forgets one batch; **Clear History**
 forgets all batches and removes every current and legacy storage key.
 
 The stored values are local but not redacted. They may include private paths,
@@ -209,7 +212,7 @@ The launcher does not read, write, or validate mpv configuration files.
 
 `Info.plist` declares:
 
-- macOS 12 as the minimum system version;
+- macOS 14 as the minimum system version;
 - an alternate Viewer role for a broad set of movie, video, audio, item, and
   data types;
 - an alternate Viewer role for `.webloc` internet locations under the content
