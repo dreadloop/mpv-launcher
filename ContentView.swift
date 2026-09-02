@@ -678,8 +678,12 @@ struct ContentView: View {
 
                 Button(action: viewModel.launchURLFromClipboard) {
                     HStack(spacing: 5) {
-                        Image(systemName: "doc.on.clipboard")
-                        Image(systemName: "bolt.fill")
+                        ZStack(alignment: .bottomTrailing) {
+                            Image(systemName: "doc.on.clipboard")
+                            Image(systemName: "bolt.fill")
+                                .font(.system(size: 7, weight: .bold))
+                                .offset(x: 3, y: 2)
+                        }
                         Text("URL")
                     }
                         .font(.system(size: 14, weight: .semibold))
