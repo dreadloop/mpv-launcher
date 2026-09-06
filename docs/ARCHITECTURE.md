@@ -15,6 +15,7 @@ observable behavior. This document explains how the implementation produces it.
 | `AppDelegate.swift` | Owns the single shared view model and window; receives Finder files, URL events, and Dock web-link drops |
 | `ContentView.swift` | UI, `LauncherViewModel`, launch-state transitions, input gathering, partial-validation prompts, config-folder actions |
 | `MPVProcessManager.swift` | Target normalization/resolution/validation, mpv discovery, persistence, child-process launch, IPC observation, cleanup |
+| `MPVStartupOutputCapture.swift` | Bounded in-memory startup output capture with a safe post-handoff writer |
 | `Info.plist` | Bundle identity, deployment target, icon, document types, URL scheme |
 | `Package.swift` | Swift Package Manager targets used for compilation and tests |
 | `build.sh` | Optimized arm64 app-bundle assembly and LaunchServices registration |
@@ -97,6 +98,18 @@ pending mixed-batch decision. It validates targets once, keeps
 creation. This avoids validation-to-launch drift and prevents a `.webloc` file
 from being parsed twice.
 
+Every new submitted input invalidates pending drop callbacks and cancels an
+active session, including input-collection failures such as an empty clipboard.
+Each drop has an operation ID; callbacks from replaced or canceled operations
+are ignored. Collection uses the loading surface so Cancel also works before
+providers finish. Opening the picker, URL sheet, or history abandons pending
+drop collection. Session callbacks are likewise tied to the current session ID.
+
+Retry retains the original `remember` policy, including validation failures
+and mixed batches. The URL sheet is attached to the stable root view so File
+menu commands work from history, loading, and failure. Canceling URL entry
+preserves the underlying launch or page.
+
 Drag providers load asynchronously. `DropTargetLoader` first requests a URL
 object, converts file URLs to paths, and falls back to plain text when needed.
 `DropAccumulator` preserves provider order by recording each result at its
@@ -151,12 +164,20 @@ The `--` separator is a security and correctness boundary: every user-controlled
 target after it is an operand, even if it begins with a hyphen. The launcher
 adds only its IPC option and otherwise leaves mpv configuration in control.
 
-Standard output is directed to the null device. Standard error is captured in
-a `stderr.log` file created with mode `0600` inside the same private per-launch
-directory as the control socket. A regular file is safe where a pipe would not
-be: the launcher exits after handoff while mpv continues running, and mpv can
-keep appending to a file — even an unlinked one — without blocking or losing
-data.
+`MPVStartupOutputCapture` connects both stdout and stderr to one anonymous
+Unix stream socket pair. mpv sends some startup errors, including option
+errors, to stdout; runtime/loader failures may instead use stderr. The writer
+has `O_NONBLOCK` and `SO_NOSIGPIPE`, and requests a 64 KiB kernel send buffer.
+A serial dispatch source drains into a 16 KiB byte tail; each drain turn is
+bounded so a continuous writer cannot starve cleanup. The parent closes its
+writer copy after `Process.run` and closes the reader on completion. Child
+writes then fail without blocking or SIGPIPE, even after the launcher exits.
+
+This is best-effort diagnostic capture: a burst that outruns the bounded
+socket buffer can lose output. No captured output is written to disk. This avoids
+both an unbounded unlinked log and a pipe that can block or signal mpv after
+the launcher stops draining it. Capture state is confined to its serial queue;
+EOF and cancellation close the descriptor on that queue.
 
 ## Launch-session state machine
 
@@ -177,7 +198,9 @@ stateDiagram-v2
 ```
 
 Terminal phases are guarded so racing window, IPC, process-termination, timeout,
-and cancellation events cannot complete the session more than once.
+and cancellation events cannot complete the session more than once. A recorded
+terminal failure immediately cancels readiness tasks and blocks later loads,
+window detection, and fallback success while child termination is pending.
 
 ### IPC setup and watcher
 
@@ -193,14 +216,16 @@ The actual socket is created by mpv. A detached task retries connecting every
 10 ms while the session is active. Once connected, it:
 
 1. requests warning and error `log-message` events;
-2. probes `file-format` to recover a load that completed before connection;
-3. probes `idle-active` to recover an early all-failed state;
-4. observes future `idle-active` changes; and
-5. reads newline-delimited JSON events.
+2. observes `media-title` opportunistically for recent-launch labels;
+3. probes `file-format` to recover a load that completed before connection;
+4. probes `idle-active` to recover an early all-failed state;
+5. observes future `idle-active` changes; and
+6. reads newline-delimited JSON events.
 
 Socket messages and unterminated buffers are limited to 1 MiB. Socket work is
 performed off the main thread; parsed events are delivered back to the
-main-actor session.
+main-actor session. Newline scanning examines only newly appended bytes, keeping
+framing work linear even for large messages.
 
 If no connection is made within five seconds, the session records a terminal
 monitoring failure and terminates the child.
@@ -235,16 +260,17 @@ structured reason; on success or cancellation it is discarded. Because the
 text may repeat private paths or URLs supplied to mpv, it is never persisted.
 
 Failures that occur before the IPC connection is established additionally
-include a bounded tail of mpv's captured standard error — at most 16 KiB,
+include a bounded tail of mpv's captured stdout/stderr — at most 16 KiB,
 decoded without splitting multi-byte characters — under an “MPV startup
 output:” heading. This is what makes configuration parse errors, unknown
 options, and startup crashes visible. Failures after connection use only the
 warning and error log events so the same text never appears twice; mpv echoes
-those events on standard error too. The file is removed with the rest of the
-private launch resources on success, cancellation, and after a failure is
-presented. A crash can leave those resources behind, so the next launcher
-startup best-effort removes verified `mpvl-<uid>-<UUID>` directories whose
-newest directory or expected-child timestamp is more than 24 hours old.
+those events on its terminal streams too. Captured bytes are discarded on completion.
+A crash can leave the IPC directory behind, so the next launcher startup
+best-effort removes verified `mpvl-<uid>-<UUID>` directories whose newest
+directory or expected-child timestamp is more than 24 hours old. The reaper
+also recognizes private `stderr.log` files left by older builds; current
+launches never create them.
 Cleanup uses descriptor-relative, no-follow inspection; it skips entries with
 unexpected names, ownership, types, permissions, or contents rather than
 recursively deleting them.
@@ -270,8 +296,16 @@ empty or malformed decoded entries. The older `lastMPVLaunchTargets` array and
 `lastMPVLaunchTarget` string remain readable as a one-entry fallback until the
 next write or removal migrates them.
 
-Reopening a stored batch passes `remember: false`, so selection and failure do
-not reorder history. The main-window shortcut reloads the collection and opens
+Each batch can include an optional sanitized title from the first accepted
+item. The session observes it before normal handoff, never waits for it, and
+freezes it when another playlist item starts. URL/path-like titles are rejected;
+titles are collapsed to one line and limited to 200 characters. Old entries
+and malformed optional titles remain readable. Deduplication and removal use
+the ordered targets, not display metadata; an ordinary duplicate launch without
+a new title retains its existing title.
+
+Reopening a stored batch passes `remember: false`, including every retry, so
+selection and failure do not reorder history. The main-window shortcut reloads the collection and opens
 its newest batch through the same path. Individual removal rewrites the bounded
 collection; clearing removes current and legacy keys.
 
@@ -327,4 +361,4 @@ These are design constraints, not incidental implementation details:
     behavior.
 11. Persistence happens only after observed acceptance.
 12. IPC paths stay private, bounded, unique, verified, and cleaned up,
-    including the per-launch standard-error log.
+    while startup output uses bounded in-memory storage with a safe detached writer.

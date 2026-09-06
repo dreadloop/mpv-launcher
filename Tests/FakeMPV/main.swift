@@ -85,6 +85,9 @@ if let recordPath = ProcessInfo.processInfo.environment[
 // These scenarios exit before creating an IPC socket, reproducing failures
 // where the launcher never connects and only standard error explains why.
 switch targets(from: arguments).first {
+case "integration://stdout-crash":
+    FileHandle.standardOutput.write(Data("mpv: unknown stdout option\n".utf8))
+    exit(9)
 case "integration://stderr-crash":
     FileHandle.standardError.write(Data(
         "mpv: unknown option '--broken-config-option'\n".utf8
@@ -121,6 +124,61 @@ case "integration://success":
         #"{"event":"log-message","prefix":"fixture","level":"warn","text":"harmless startup warning\n"}"#,
         #"{"event":"file-loaded"}"#
     ], to: client)
+case "integration://terminal-late-load", "integration://terminal-after-load":
+    signal(SIGTERM, SIG_IGN)
+    if scenario == "integration://terminal-late-load" {
+        send([
+            #"{"request_id":2,"error":"success","data":true}"#,
+            #"{"event":"file-loaded"}"#
+        ], to: client)
+    } else {
+        send([#"{"event":"file-loaded"}"#], to: client)
+        var oversized = Data(repeating: 0x20, count: 1_048_577)
+        oversized.append(0x0A)
+        send(oversized, to: client)
+    }
+    Thread.sleep(forTimeInterval: 1.2)
+    exit(0)
+case "integration://title", "integration://unsafe-title":
+    let title = scenario == "integration://title"
+        ? "A Distinct Movie Title"
+        : "https://user:password@example.com/watch?token=secret"
+    let titleEvent = try! JSONSerialization.data(withJSONObject: [
+        "event": "property-change", "id": 2, "name": "media-title", "data": title
+    ])
+    send(titleEvent + Data([0x0A]), to: client)
+    send([#"{"event":"file-loaded"}"#], to: client)
+case "integration://title-next-file":
+    send([
+        #"{"event":"property-change","id":2,"name":"media-title","data":"Accepted Movie"}"#,
+        #"{"event":"file-loaded"}"#,
+        #"{"event":"start-file"}"#,
+        #"{"event":"property-change","id":2,"name":"media-title","data":"Not Yet Loaded"}"#
+    ], to: client)
+case "integration://stderr-after-handoff":
+    // An inherited, ordinary SIGPIPE disposition must remain safe even after
+    // the launcher has closed its read end and is no longer draining output.
+    signal(SIGPIPE, SIG_DFL)
+    send([#"{"event":"file-loaded"}"#], to: client)
+    let bytes = [UInt8](repeating: 65, count: 4096)
+    var finalError: Int32 = 0
+    var stdoutError: Int32 = 0
+    for _ in 0..<300 {
+        let count = Darwin.write(STDERR_FILENO, bytes, bytes.count)
+        if count < 0 {
+            finalError = errno
+            if errno == EPIPE { break }
+        }
+        Thread.sleep(forTimeInterval: 0.01)
+    }
+    if Darwin.write(STDOUT_FILENO, bytes, bytes.count) < 0 { stdoutError = errno }
+    if let record = ProcessInfo.processInfo.environment["FAKE_MPV_ARGUMENT_RECORD"] {
+        var info = stat()
+        _ = fstat(STDERR_FILENO, &info)
+        let result = ["error": Int(finalError), "stdoutError": Int(stdoutError), "isSocket": (info.st_mode & S_IFMT) == S_IFSOCK ? 1 : 0]
+        try? JSONSerialization.data(withJSONObject: result)
+            .write(to: URL(fileURLWithPath: record + ".stderr-result"))
+    }
 case "integration://failure":
     send([
         #"{"event":"end-file","reason":"error","file_error":"fixture load failed"}"#,

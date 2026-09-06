@@ -33,6 +33,7 @@ Xcode setup before testing.
 ├── AppDelegate.swift          macOS lifecycle and external open events
 ├── ContentView.swift          UI and LauncherViewModel
 ├── MPVProcessManager.swift    validation, process launch, IPC, persistence
+├── MPVStartupOutputCapture.swift bounded in-memory startup capture
 ├── Info.plist                 bundle metadata and LaunchServices declarations
 ├── Package.swift              package and test targets
 ├── build.sh                   local .app bundle build
@@ -56,7 +57,7 @@ This command:
 
 1. creates `MPV Launcher.app/Contents/MacOS` and `Contents/Resources`;
 2. copies `Info.plist` and the canonical `AppIcon.icns`;
-3. compiles the four production Swift sources with optimization, Swift 6, the
+3. compiles the five production Swift sources with optimization, Swift 6, the
    active macOS SDK, and an `arm64-apple-macosx14.0` target; and
 4. asks LaunchServices to refresh the local app registration.
 
@@ -102,7 +103,10 @@ and Unix-socket boundary. It verifies the private IPC directory, argument
 separator and target order, successful no-window handoff, all-failed
 diagnostics, pre-connection startup-output capture with its size bound,
 rejection of oversized IPC framing, cancellation, child termination, and
-cleanup. The suite also verifies conservative startup reaping of stale private
+cleanup. Regression cases cover terminal errors followed by load/fallback,
+stale drop callbacks, retry persistence policy, optional title migration and
+redaction, and stdout/stderr flooding across successful handoff without SIGPIPE,
+blocking, or a disk log. The suite also verifies conservative startup reaping of stale private
 launch resources using synthetic metadata and temporary directories, never the
 real `/tmp`. Manager-level tests cover empty input and process-start failure
 without invoking the user's mpv installation. The suite uses synthetic events
@@ -169,7 +173,9 @@ Use the rows related to the code you changed:
 | Explicit scheme | Enter an `rtsp://` or `http://` URL | Scheme is preserved |
 | Custom URL scheme | With mpv 0.40+, run `open 'mpv://https://example.com/video'` using a known playable URL | The launcher passes the wrapper unchanged; mpv opens the nested URL |
 | Dock web-link drop | Drag a link from a browser address bar onto the launcher's Dock icon (rebuild + restart the Dock after changing scheme claims) | The icon accepts the drop; the URL is validated, played, and stored after acceptance |
-| Clipboard | Use an empty clipboard value | **No URL on Clipboard** appears with no Retry button |
+| Clipboard | Use an empty clipboard value while a launch is pending | The pending child is canceled; **No URL on Clipboard** appears with no Retry button |
+| Cross-screen URL input | Use Open URL from history, loading, and failure; cancel the sheet | The sheet opens immediately; Cancel preserves the underlying page or launch |
+| Delayed drop | Begin a slow drop, then cancel or submit newer input | The stale callback cannot launch anything or replace the current screen |
 | Text editing | In the URL sheet field, use ⌘A, ⌘C, ⌘X, ⌘V, ⌘Z, ⇧⌘Z | Standard editing behavior applies; File-menu shortcuts and sheet Esc cancel still work |
 | Drag and drop | Drop several readable files | Provider order is preserved and the batch launches once |
 | Drop accessibility | Inspect the drop area with VoiceOver or Accessibility Inspector | One element is announced as “Drop files, folders, or links to open them in MPV,” with an explanatory hint and no button role |
@@ -186,6 +192,8 @@ Use the rows related to the code you changed:
 | Reopen most recent | Accept a multi-item launch, accept an older launch, then use ⌘R and **File → Reopen Most Recent** | The complete newest batch reopens in order without changing history |
 | Recent history | Accept more than one launch, then use ⇧⌘R from the window and File menu | The in-window page opens newest-first; arrow keys move selection, Return opens, and Backspace removes the highlighted batch |
 | Recent removal | Hover or keyboard-focus a recent row, remove it, then clear all | The × removes only that batch; **Clear History** leaves the page in its empty state |
+| History retry | Reopen an older entry, fail, then retry successfully | The history order and stored batch remain unchanged |
+| Recent titles | Open media with distinct titles, then inspect history | Available titles distinguish entries; URL/path fallbacks stay redacted and handoff does not wait |
 | Recent privacy | Launch a URL containing sensitive components and inspect **Recently Opened** | The stored URL reopens exactly; its label omits credentials, query, and fragment |
 | Config directory | Test with `~/.config/mpv` present | Finder opens it |
 | Missing config | Test without that directory in an isolated account | App asks before creation |

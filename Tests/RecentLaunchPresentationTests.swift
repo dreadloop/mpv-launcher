@@ -58,4 +58,42 @@ struct RecentLaunchPresentationTests {
             subtitle: "2 more items"
         ))
     }
+    @Test("Media titles distinguish URL entries while keeping a redacted subtitle")
+    func titledURL() {
+        let description = RecentLaunchPresentation.description(for: .init(
+            targets: ["https://user:password@example.com/watch?token=secret#chapter"],
+            title: "A Distinct Movie"
+        ))
+        #expect(description.title == "A Distinct Movie")
+        #expect(description.subtitle == "example.com/watch")
+    }
+
+    @Test("Batch titles retain the submitted item count")
+    func titledBatch() {
+        let description = RecentLaunchPresentation.description(for: .init(
+            targets: ["test:one", "test:two"], title: "Accepted Movie"
+        ))
+        #expect(description.title == "2 items — Accepted Movie")
+        #expect(description.subtitle == "1 more item")
+    }
+
+    @Test("Unsafe title fallbacks cannot bypass label redaction", arguments: [
+        "https://user:password@example.com/?secret=1", "mpv://https://example.com/?token=secret",
+        "/Users/private/movie", "~/private/movie", "watch?token=secret", "custom:payload", ""
+    ])
+    func rejectsUnsafeTitle(_ title: String) {
+        #expect(MPVRecentTitle.sanitized(title) == nil)
+        let description = RecentLaunchPresentation.description(for: .init(
+            targets: ["https://example.com/watch?token=secret"], title: title
+        ))
+        #expect(description.title == "example.com/watch")
+    }
+
+    @Test("Titles are single-line bounded text")
+    func boundsTitles() {
+        #expect(MPVRecentTitle.sanitized("  A\n Movie\tTitle ") == "A Movie Title")
+        #expect(MPVRecentTitle.sanitized("Dune: Part Two") == "Dune: Part Two")
+        #expect(MPVRecentTitle.sanitized(String(repeating: "漢", count: 300))?.count == 200)
+    }
+
 }

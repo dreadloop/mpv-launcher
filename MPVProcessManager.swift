@@ -396,6 +396,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
     private enum IPCObserverID {
         static let idleState = 1
+        static let mediaTitle = 2
     }
 
     private enum IPCProtocol {
@@ -405,15 +406,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         static let maximumMessageSize = 1_048_576
     }
 
-    enum StartupErrorCapture {
-        // Startup failures print their real causes (unknown options, broken
-        // configuration files, dyld problems) on standard error. A bounded
-        // tail identifies those causes without flooding the details area.
-        static let tailByteLimit = 16_384
-    }
-
     enum IPCEvent: Equatable, Sendable {
         case fileLoaded
+        case fileStarted
+        case mediaTitle(String?)
         case idleWithoutLoadedFile
         case loadFailed(String?)
         case logMessage(prefix: String?, level: String?, text: String)
@@ -423,15 +419,17 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private let process: Process
     private let ipcDirectoryURL: URL
     private let ipcURL: URL
-    private let standardErrorLogURL: URL
-    private let standardErrorHandle: FileHandle
+    private let startupOutput: MPVStartupOutputCapture
     private let targetDescription: String
-    private let onReady: @MainActor @Sendable () -> Void
+    private let onReady: @MainActor @Sendable (String?) -> Void
     private let onFailure: @MainActor @Sendable (MPVLaunchFailure) -> Void
 
     private var phase = Phase.initialized
     private var didConnectToIPC = false
     private var outcomeTracker = MPVLaunchOutcomeTracker()
+    private var currentMediaTitle: String?
+    private var acceptedMediaTitle: String?
+    private var acceptedFileIsCurrent = false
     private var diagnosticLog = MPVDiagnosticLogBuffer()
     private var activeIPCDescriptor: Int32?
     private var ipcTask: Task<Void, Never>?
@@ -444,18 +442,18 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         executableURL: URL,
         targets: [String],
         environment: [String: String],
-        onReady: @MainActor @escaping @Sendable () -> Void,
+        onReady: @MainActor @escaping @Sendable (String?) -> Void,
         onFailure: @MainActor @escaping @Sendable (MPVLaunchFailure) -> Void
     ) throws {
         self.targetDescription = Self.describe(targets)
         self.onReady = onReady
         self.onFailure = onFailure
 
+        let capture = try MPVStartupOutputCapture()
         let ipcResources = try Self.createPrivateIPCResources()
+        startupOutput = capture
         ipcDirectoryURL = ipcResources.directory
         ipcURL = ipcResources.socket
-        standardErrorLogURL = ipcResources.standardErrorLog
-        standardErrorHandle = ipcResources.standardErrorHandle
 
         process = Process()
         process.executableURL = executableURL
@@ -464,11 +462,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             "--"
         ] + targets
         process.environment = environment
-        // Standard output carries nothing diagnostic-critical. Standard error
-        // goes to a private file so startup failures keep a readable cause;
-        // see createPrivateIPCResources for why a file is safe here.
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = standardErrorHandle
+        // mpv reports some startup errors on stdout (including option errors),
+        // and native runtime failures may use stderr. Both share one bound.
+        process.standardOutput = startupOutput.writer
+        process.standardError = startupOutput.writer
     }
 
     private static func describe(_ targets: [String]) -> String {
@@ -480,9 +477,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
     private nonisolated static func createPrivateIPCResources() throws -> (
         directory: URL,
-        socket: URL,
-        standardErrorLog: URL,
-        standardErrorHandle: FileHandle
+        socket: URL
     ) {
         let directoryPath = "/tmp/mpvl-\(geteuid())-\(UUID().uuidString)"
         guard Darwin.mkdir(directoryPath, mode_t(0o700)) == 0 else {
@@ -530,34 +525,9 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             )
         }
 
-        // Capturing standard error in a regular file inside this directory
-        // gives pre-connection failures visible causes. Unlike a pipe, a file
-        // cannot fill up while nobody reads it, so mpv can keep appending even
-        // after the launcher exits following a successful handoff. Requesting
-        // mode 0600 keeps the contents private regardless of umask.
-        let standardErrorPath = "\(directoryPath)/stderr.log"
-        let standardErrorDescriptor = Darwin.open(
-            standardErrorPath,
-            O_WRONLY | O_CREAT | O_TRUNC,
-            mode_t(0o600)
-        )
-        guard standardErrorDescriptor >= 0 else {
-            let errorCode = errno
-            Darwin.rmdir(directoryPath)
-            throw ipcSetupError(
-                code: errorCode,
-                description: "The launcher could not prepare MPV’s startup output log."
-            )
-        }
-
         return (
             URL(fileURLWithPath: directoryPath, isDirectory: true),
-            URL(fileURLWithPath: socketPath),
-            URL(fileURLWithPath: standardErrorPath),
-            FileHandle(
-                fileDescriptor: standardErrorDescriptor,
-                closeOnDealloc: true
-            )
+            URL(fileURLWithPath: socketPath)
         )
     }
 
@@ -603,51 +573,6 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         return value
     }
 
-    /// Reads at most the last `byteLimit` bytes of a file as display text.
-    /// Returns nil when the file is missing, empty, or blank.
-    nonisolated static func boundedStartupErrorTail(
-        at url: URL,
-        byteLimit: Int
-    ) -> String? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else {
-            return nil
-        }
-        defer { try? handle.close() }
-
-        let limit = max(1, byteLimit)
-        guard let endOffset = try? handle.seekToEnd() else { return nil }
-        // Reading always resumes from the position left by the last seek,
-        // so explicitly move to the start of the retained window.
-        let windowOffset = endOffset > UInt64(limit)
-            ? endOffset - UInt64(limit)
-            : 0
-        guard (try? handle.seek(toOffset: windowOffset)) != nil else {
-            return nil
-        }
-        guard let data = try? handle.read(upToCount: limit),
-              !data.isEmpty else {
-            return nil
-        }
-
-        var bytes = [UInt8](data)
-        // A size-based cut can land inside a multi-byte UTF-8 scalar. Drop
-        // orphaned continuation bytes so the decoded text starts cleanly.
-        while let first = bytes.first,
-              first & 0b1100_0000 == 0b1000_0000 {
-            bytes.removeFirst()
-        }
-        guard !bytes.isEmpty else { return nil }
-
-        var text = String(decoding: bytes, as: UTF8.self)
-        // A scalar truncated at the end of the window decodes as replacement
-        // characters; drop those along with trailing blank padding.
-        while let last = text.last,
-              last == "\u{FFFD}" || last.isWhitespace {
-            text.removeLast()
-        }
-        return text.isEmpty ? nil : text
-    }
-
     func start() throws {
         process.terminationHandler = { [weak self] process in
             let status = process.terminationStatus
@@ -659,6 +584,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
         do {
             try process.run()
+            startupOutput.closeParentWriter()
         } catch {
             cleanupIPCFile()
             throw error
@@ -792,6 +718,11 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         let requests: [[String: Any]] = [
             [
                 "command": ["request_log_messages", "warn"]
+            ],
+            [
+                "command": [
+                    "observe_property", IPCObserverID.mediaTitle, "media-title"
+                ]
             ],
             [
                 "command": ["get_property", "file-format"],
@@ -940,9 +871,12 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
                 continue
             }
             guard byteCount > 0 else { return }
+            // Previously buffered bytes have already been searched. Scanning
+            // them again for each read makes a long frame quadratic to parse.
+            var searchStart = pending.endIndex
             pending.append(buffer, count: byteCount)
 
-            while let newline = pending.firstIndex(of: 0x0A) {
+            while let newline = pending[searchStart...].firstIndex(of: 0x0A) {
                 let line = pending.prefix(upTo: newline)
                 guard line.count <= IPCProtocol.maximumMessageSize else {
                     await session.handleIPCEvent(.monitoringFailed(
@@ -951,6 +885,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
                     return
                 }
                 pending.removeSubrange(...newline)
+                searchStart = pending.startIndex
                 if let event = parseIPCEvent(Data(line)) {
                     await session.handleIPCEvent(event)
                 }
@@ -995,6 +930,15 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             return .idleWithoutLoadedFile
         }
 
+        if event["event"] as? String == "property-change",
+           event["id"] as? Int == IPCObserverID.mediaTitle,
+           event["name"] as? String == "media-title" {
+            return .mediaTitle(event["data"] as? String)
+        }
+        if event["event"] as? String == "start-file" {
+            return .fileStarted
+        }
+
         if event["event"] as? String == "file-loaded" {
             return .fileLoaded
         } else if event["event"] as? String == "end-file",
@@ -1017,6 +961,14 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         switch event {
         case .fileLoaded:
             recordFileLoaded()
+        case .fileStarted:
+            currentMediaTitle = nil
+            acceptedFileIsCurrent = false
+        case .mediaTitle(let title):
+            currentMediaTitle = MPVRecentTitle.sanitized(title)
+            if acceptedFileIsCurrent, let currentMediaTitle {
+                acceptedMediaTitle = currentMediaTitle
+            }
         case .idleWithoutLoadedFile:
             recordIdleWithoutLoadedFile()
         case .loadFailed(let reason):
@@ -1047,6 +999,11 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         guard phase == .observing,
               outcomeTracker.recordTerminalFailure(reason) else { return }
 
+        windowTask?.cancel()
+        windowTask = nil
+        readinessFallbackTask?.cancel()
+        readinessFallbackTask = nil
+
         // Configurations using idle=yes keep MPV alive after every playlist
         // entry fails. Once MPV reports that it is idle, terminate it so the
         // launcher can present the retained error instead of waiting forever.
@@ -1056,7 +1013,12 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     }
 
     private func recordFileLoaded() {
-        guard phase == .observing else { return }
+        guard phase == .observing,
+              outcomeTracker.terminalFailureReason == nil else { return }
+        if !outcomeTracker.didLoadFile {
+            acceptedFileIsCurrent = true
+            acceptedMediaTitle = currentMediaTitle
+        }
         outcomeTracker.recordFileLoaded()
 
         // Window enumeration inspects the system-wide on-screen window list.
@@ -1079,12 +1041,14 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     }
 
     private func finishSuccessfully() {
-        guard phase == .observing else { return }
+        guard phase == .observing,
+              outcomeTracker.didLoadFile,
+              outcomeTracker.terminalFailureReason == nil else { return }
         phase = .succeeded
         stopObserving()
         diagnosticLog.removeAll()
         cleanupIPCFile()
-        onReady()
+        onReady(acceptedMediaTitle)
     }
 
     private func processDidTerminate(
@@ -1113,17 +1077,13 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
         phase = .failed
 
-        // The child has terminated, so its captured standard error is final.
-        // Read it before removing the private directory that contains it.
+        // Drain already-buffered output after the child exits, before cleanup.
         // Post-connection failures already have warning/error log events and
-        // mpv echoes those on standard error, so the tail is pre-connection
+        // mpv echoes those on its terminal streams, so the tail is pre-connection
         // only to avoid duplicating the same text twice.
         let startupOutputTail = didConnectToIPC
             ? nil
-            : Self.boundedStartupErrorTail(
-                at: standardErrorLogURL,
-                byteLimit: StartupErrorCapture.tailByteLimit
-            )
+            : startupOutput.snapshot()
 
         stopObserving()
         cleanupIPCFile()
@@ -1171,9 +1131,8 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
     private func cleanupIPCFile() {
         Darwin.unlink(ipcURL.path)
-        Darwin.unlink(standardErrorLogURL.path)
         Darwin.rmdir(ipcDirectoryURL.path)
-        try? standardErrorHandle.close()
+        startupOutput.stop()
     }
 
     private func hasVisibleWindow(processIdentifier: Int32) -> Bool {
@@ -1202,6 +1161,30 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
 }
 
+enum MPVRecentTitle {
+    static func sanitized(_ title: String?) -> String? {
+        guard let title else { return nil }
+        let cleaned = title.components(separatedBy: .controlCharacters)
+            .joined(separator: " ")
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+        guard !cleaned.isEmpty else { return nil }
+        // media-title can fall back to a URL or a full path. Never use that
+        // fallback to bypass the recent-label redaction policy.
+        let lower = cleaned.lowercased()
+        let isOpaqueURL = URLComponents(string: cleaned)?.scheme != nil
+            && !cleaned.contains(": ")
+        guard !cleaned.contains("://"),
+              !cleaned.contains("?"), !cleaned.contains("#"),
+              !cleaned.contains("@"), !lower.contains("%3a"),
+              !lower.contains("www."),
+              !cleaned.hasPrefix("/"), !cleaned.hasPrefix("~/"),
+              !cleaned.hasPrefix("./"), !cleaned.hasPrefix("../"),
+              !isOpaqueURL else { return nil }
+        return String(cleaned.prefix(200))
+    }
+}
+
 @MainActor
 struct MPVLaunchPersistence {
     static let lastTargetKey = "lastMPVLaunchTarget"
@@ -1211,6 +1194,21 @@ struct MPVLaunchPersistence {
 
     struct RecentLaunch: Codable, Equatable, Hashable, Sendable {
         let targets: [String]
+        let title: String?
+
+        init(targets: [String], title: String? = nil) {
+            self.targets = targets
+            self.title = title
+        }
+
+        private enum CodingKeys: String, CodingKey { case targets, title }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            targets = try values.decode([String].self, forKey: .targets)
+            // Metadata is optional: malformed titles must not discard a batch.
+            title = MPVRecentTitle.sanitized(try? values.decode(String.self, forKey: .title))
+        }
     }
 
     let defaults: UserDefaults
@@ -1230,17 +1228,22 @@ struct MPVLaunchPersistence {
             : [RecentLaunch(targets: legacyTargets)]
     }
 
-    func store(_ targets: [String]) {
+    func store(_ targets: [String], title: String? = nil) {
         let cleanedTargets = targets.filter { !$0.isEmpty }
         guard !cleanedTargets.isEmpty else { return }
 
-        let launch = RecentLaunch(targets: cleanedTargets)
-        let updated = [launch] + recentLaunches.filter { $0 != launch }
+        let history = recentLaunches
+        let previousTitle = history.first { $0.targets == cleanedTargets }?.title
+        let launch = RecentLaunch(
+            targets: cleanedTargets,
+            title: MPVRecentTitle.sanitized(title) ?? previousTitle
+        )
+        let updated = [launch] + history.filter { $0.targets != cleanedTargets }
         write(Array(updated.prefix(Self.maximumRecentLaunchCount)))
     }
 
     func remove(_ launch: RecentLaunch) {
-        write(recentLaunches.filter { $0 != launch })
+        write(recentLaunches.filter { $0.targets != launch.targets })
     }
 
     func clear() {
@@ -1265,9 +1268,11 @@ struct MPVLaunchPersistence {
         var result: [RecentLaunch] = []
         for launch in launches {
             let cleaned = RecentLaunch(
-                targets: launch.targets.filter { !$0.isEmpty }
+                targets: launch.targets.filter { !$0.isEmpty },
+                title: MPVRecentTitle.sanitized(launch.title)
             )
-            guard !cleaned.targets.isEmpty, !result.contains(cleaned) else {
+            guard !cleaned.targets.isEmpty,
+                  !result.contains(where: { $0.targets == cleaned.targets }) else {
                 continue
             }
             result.append(cleaned)
@@ -1593,13 +1598,13 @@ enum MPVProcessManager {
                 executableURL: mpvURL,
                 targets: resolvedTargets,
                 environment: environment,
-                onReady: {
+                onReady: { title in
                     if remember {
                         // Recently Opened persists the complete successful
                         // playlist for maximum convenience. This is
                         // local UserDefaults data and can include file paths or
                         // sensitive URL components such as query tokens.
-                        launchPersistence.store(resolvedTargets)
+                        launchPersistence.store(resolvedTargets, title: title)
                     }
                     onReady()
                 },

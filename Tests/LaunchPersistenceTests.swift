@@ -194,6 +194,40 @@ struct LaunchPersistenceTests {
         ) == nil)
     }
 
+    @Test("Optional titles round trip without changing target identity")
+    @MainActor
+    func titlePersistenceAndIdentity() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        fixture.store.store(["test:one"], title: "First Title")
+        fixture.store.store(["test:two"], title: "Other Title")
+        fixture.store.store(["test:one"], title: "Updated Title")
+        #expect(fixture.store.recentLaunches.count == 2)
+        #expect(fixture.store.recentLaunches.first?.title == "Updated Title")
+        fixture.store.store(["test:one"])
+        #expect(fixture.store.recentLaunches.first?.title == "Updated Title")
+        fixture.store.remove(.init(targets: ["test:one"], title: "Stale Title"))
+        #expect(fixture.store.recentLaunches.map(\.targets) == [["test:two"]])
+    }
+
+    @Test("Old entries and malformed optional titles remain readable")
+    @MainActor
+    func readsOptionalMetadata() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let entries: [[String: Any]] = [
+            ["targets": ["test:old"]],
+            ["targets": ["test:malformed"], "title": 42],
+            ["targets": ["test:private"], "title": "https://user:password@example.com/?secret=1"]
+        ]
+        fixture.defaults.set(
+            try PropertyListSerialization.data(fromPropertyList: entries, format: .binary, options: 0),
+            forKey: MPVLaunchPersistence.recentLaunchesKey
+        )
+        #expect(fixture.store.recentLaunches.map(\.targets) == entries.map { $0["targets"] as! [String] })
+        #expect(fixture.store.recentLaunches.allSatisfy { $0.title == nil })
+    }
+
     @MainActor
     private struct Fixture {
         let suiteName: String

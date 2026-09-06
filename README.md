@@ -17,7 +17,7 @@ app.
 - Resolve macOS `.webloc` internet shortcuts before passing them to mpv.
 - Send a valid multi-item batch to one mpv process as a playlist.
 - Offer to skip invalid items when the rest of a batch is usable.
-- Choose from ten recently opened launch batches.
+- Choose from ten recently opened launch batches, with media titles when available.
 - Reopen the most recent launch directly.
 - Open, or offer to create, `~/.config/mpv`.
 - Report startup and load failures with recent mpv diagnostics — including
@@ -106,7 +106,7 @@ MPV Launcher contains no telemetry and makes no network requests itself.
 Network access and playback are performed by the separate mpv process.
 
 After mpv accepts a launch, the app stores up to ten complete resolved target
-lists in local macOS preferences for **Recently Opened**.
+lists and available display titles in local macOS preferences for **Recently Opened**.
 That data can contain local file paths or full URLs, including private query
 parameters or tokens. Visible recent-launch labels omit URL credentials,
 queries, and fragments. Remove one entry from the **Recently Opened** page, or
@@ -114,7 +114,10 @@ use **Clear History** there to remove the entire history.
 
 While a launch is pending, MPV Launcher keeps a small in-memory tail of mpv
 warning and error messages. It displays that text only if the launch fails and
-does not save it. Diagnostic text can still contain private paths or URLs.
+does not save it. Startup stdout/stderr also use bounded in-memory capture; unusually
+large bursts can lose diagnostic output. Diagnostic text can still contain
+private paths or URLs. See [recent-launch privacy](docs/PRODUCT_BEHAVIOR.md#recent-launches-and-privacy)
+for display-title handling.
 
 ## Troubleshooting
 

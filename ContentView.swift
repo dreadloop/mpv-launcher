@@ -118,6 +118,14 @@ final class LauncherViewModel: ObservableObject {
         var clearLastLaunch: @MainActor () -> Void
         var terminateApplication: @MainActor () -> Void
         var activateApplication: @MainActor () -> Void
+        var loadDropTarget: @MainActor (
+            NSItemProvider, @escaping @Sendable (String?, String?) -> Void
+        ) -> Void = { provider, completion in
+            DropTargetLoader.loadTarget(from: provider, completion: completion)
+        }
+        var clipboardText: @MainActor () -> String? = {
+            NSPasteboard.general.string(forType: .string)
+        }
 
         static var live: Self {
             Self(
@@ -174,6 +182,9 @@ final class LauncherViewModel: ObservableObject {
     private let dependencies: Dependencies
     private var launchSession: (any MPVLaunchSessionControlling)?
     private var pendingPartialLaunch: PendingPartialLaunch?
+    private var pendingDropID: UUID?
+    private var sessionID = UUID()
+    private var retryRemember = true
 
     init(dependencies: Dependencies = .live) {
         self.dependencies = dependencies
@@ -194,10 +205,8 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func launch(_ targets: [String], remember: Bool = true) {
-        cancelActiveLaunch()
-        clearPendingPartialLaunch()
-        isShowingURLSheet = false
-        launchState = .idle
+        beginInput()
+        retryRemember = remember
 
         var validTargets: [MPVProcessManager.ValidatedTarget] = []
         var skippedItems: [(target: String, failure: MPVLaunchFailure)] = []
@@ -266,16 +275,20 @@ final class LauncherViewModel: ObservableObject {
             description: displayTarget
         )
 
-        launchSession = dependencies.launch(
+        let currentSessionID = sessionID
+        let session = dependencies.launch(
             targets,
             remember,
             { [weak self] in
-                self?.launchSession = nil
-                self?.dependencies.terminateApplication()
+                guard let self, self.sessionID == currentSessionID else { return }
+                self.launchSession = nil
+                self.sessionID = UUID()
+                self.dependencies.terminateApplication()
             },
             { [weak self] failure in
-                guard let self else { return }
+                guard let self, self.sessionID == currentSessionID else { return }
                 self.launchSession = nil
+                self.sessionID = UUID()
                 self.launchState = .failure(
                     targets: retryTargets,
                     description: displayTarget,
@@ -285,15 +298,21 @@ final class LauncherViewModel: ObservableObject {
                 self.dependencies.activateApplication()
             }
         )
+        // Production can report a start failure synchronously. Do not install
+        // a session after its callback has already finished the operation.
+        if sessionID == currentSessionID, case .loading = launchState {
+            launchSession = session
+        }
     }
 
     func cancelLaunch() {
-        cancelActiveLaunch()
-        launchState = .idle
+        beginInput()
     }
 
     func prepareForApplicationTermination() {
+        pendingDropID = nil
         cancelActiveLaunch()
+        clearPendingPartialLaunch()
     }
 
     func retryLaunch() {
@@ -301,7 +320,7 @@ final class LauncherViewModel: ObservableObject {
               !targets.isEmpty else {
             return
         }
-        launch(targets)
+        launch(targets, remember: retryRemember)
     }
 
     func dismissFailure() {
@@ -309,6 +328,7 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func openFilePicker() {
+        cancelPendingDrop()
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = true
@@ -322,16 +342,17 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func showURLInput() {
+        cancelPendingDrop()
         inputURL = ""
         isShowingURLSheet = true
     }
 
     func launchURLFromClipboard() {
-        let target = NSPasteboard.general
-            .string(forType: .string)?
+        let target = dependencies.clipboardText()?
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard let target, !target.isEmpty else {
+            beginInput()
             launchState = .failure(
                 targets: [],
                 description: "Clipboard",
@@ -350,14 +371,21 @@ final class LauncherViewModel: ObservableObject {
     func handleDrop(providers: [NSItemProvider]) -> Bool {
         guard !providers.isEmpty else { return false }
 
+        beginInput()
+        let dropID = UUID()
+        pendingDropID = dropID
         let providerCount = providers.count
+        launchState = .loading(
+            targets: [], description: providerCount == 1
+                ? "Reading dropped item…" : "Reading \(providerCount) dropped items…"
+        )
         let accumulator = DropAccumulator(count: providerCount)
 
         for (index, provider) in providers.enumerated() {
-            DropTargetLoader.loadTarget(from: provider) {
+            dependencies.loadDropTarget(provider) {
                 [weak self] target, errorDescription in
                 DispatchQueue.main.async {
-                    guard let self else { return }
+                    guard let self, self.pendingDropID == dropID else { return }
                     guard let result = accumulator.record(
                         target: target,
                         errorDescription: errorDescription,
@@ -366,6 +394,7 @@ final class LauncherViewModel: ObservableObject {
                         return
                     }
 
+                    self.pendingDropID = nil
                     if result.targets.count == providerCount {
                         self.launch(result.targets)
                     } else {
@@ -386,6 +415,7 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func showRecentLaunches() {
+        cancelPendingDrop()
         reloadRecentLaunches()
         guard hasRecentLaunches else { return }
         isShowingRecentLaunchesPage = true
@@ -466,7 +496,23 @@ final class LauncherViewModel: ObservableObject {
         isShowingConfigDirectoryError = true
     }
 
+    private func beginInput() {
+        pendingDropID = nil
+        cancelActiveLaunch()
+        clearPendingPartialLaunch()
+        isShowingURLSheet = false
+        retryRemember = true
+        launchState = .idle
+    }
+
+    private func cancelPendingDrop() {
+        guard pendingDropID != nil else { return }
+        pendingDropID = nil
+        launchState = .idle
+    }
+
     private func cancelActiveLaunch() {
+        sessionID = UUID()
         let session = launchSession
         launchSession = nil
         session?.cancel()
@@ -547,14 +593,18 @@ enum RecentLaunchPresentation {
         }
 
         let firstLabel = targetLabel(firstTarget)
+        let mediaTitle = MPVRecentTitle.sanitized(launch.title)
         guard launch.targets.count > 1 else {
-            return Description(title: firstLabel, subtitle: nil)
+            return Description(
+                title: mediaTitle ?? firstLabel,
+                subtitle: mediaTitle != nil && mediaTitle != firstLabel ? firstLabel : nil
+            )
         }
 
         let remainingCount = launch.targets.count - 1
         let remainingLabel = remainingCount == 1 ? "item" : "items"
         return Description(
-            title: "\(launch.targets.count) items — \(firstLabel)",
+            title: "\(launch.targets.count) items — \(mediaTitle ?? firstLabel)",
             subtitle: "\(remainingCount) more \(remainingLabel)"
         )
     }
@@ -622,6 +672,17 @@ struct ContentView: View {
             }
         }
         .frame(width: 340, height: 338)
+        .sheet(isPresented: $viewModel.isShowingURLSheet) {
+            URLInputSheet(
+                urlText: $viewModel.inputURL,
+                onPlay: { target in
+                    viewModel.launchURL(target)
+                },
+                onCancel: {
+                    viewModel.isShowingURLSheet = false
+                }
+            )
+        }
         .alert(
             "Some Items Can’t Be Opened",
             isPresented: $viewModel.isShowingPartialValidationAlert
@@ -770,17 +831,6 @@ struct ContentView: View {
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 20)
-        .sheet(isPresented: $viewModel.isShowingURLSheet) {
-            URLInputSheet(
-                urlText: $viewModel.inputURL,
-                onPlay: { target in
-                    viewModel.launchURL(target)
-                },
-                onCancel: {
-                    viewModel.isShowingURLSheet = false
-                }
-            )
-        }
     }
 
 }
@@ -1067,7 +1117,7 @@ private struct LoadingView: View {
             Text("Opening…")
                 .font(.system(size: 18, weight: .semibold))
 
-            Text("The launcher will close after MPV has accepted the target and opened its window.")
+            Text("The launcher will close once MPV accepts the media. Audio may open without a window.")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

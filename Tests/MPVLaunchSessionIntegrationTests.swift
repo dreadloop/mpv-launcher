@@ -17,11 +17,13 @@ struct MPVLaunchSessionIntegrationTests {
             executableURL: fixture.executableURL,
             targets: targets,
             environment: fixture.environment,
-            onReady: { didBecomeReady = true },
+            onReady: { _ in didBecomeReady = true },
             onFailure: { receivedFailure = $0 }
         )
         try assertPrivateDirectory(at: session.ipcDirectoryPath)
-        try assertPrivateStandardErrorLog(inDirectory: session.ipcDirectoryPath)
+        #expect(!FileManager.default.fileExists(
+            atPath: session.ipcDirectoryPath + "/stderr.log"
+        ))
         #expect(Array(session.launchArguments.dropFirst()) == ["--"] + targets)
 
         try session.start()
@@ -52,7 +54,7 @@ struct MPVLaunchSessionIntegrationTests {
             executableURL: fixture.executableURL,
             targets: ["integration://failure"],
             environment: fixture.environment,
-            onReady: { didBecomeReady = true },
+            onReady: { _ in didBecomeReady = true },
             onFailure: { receivedFailure = $0 }
         )
 
@@ -98,7 +100,7 @@ struct MPVLaunchSessionIntegrationTests {
             executableURL: fixture.executableURL,
             targets: ["integration://wait"],
             environment: fixture.environment,
-            onReady: { didBecomeReady = true },
+            onReady: { _ in didBecomeReady = true },
             onFailure: { receivedFailure = $0 }
         )
 
@@ -124,16 +126,17 @@ struct MPVLaunchSessionIntegrationTests {
         ))
     }
 
-    @Test("Surfaces startup output when the child exits before IPC connects")
-    func startupFailureIncludesStandardErrorTail() async throws {
+    @Test("Surfaces either startup stream when the child exits before IPC connects",
+          arguments: ["stderr-crash", "stdout-crash"])
+    func startupFailureIncludesStandardErrorTail(_ scenario: String) async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
         var receivedFailure: MPVLaunchFailure?
         let session = try MPVLaunchSession(
             executableURL: fixture.executableURL,
-            targets: ["integration://stderr-crash"],
+            targets: ["integration://" + scenario],
             environment: fixture.environment,
-            onReady: {},
+            onReady: { _ in},
             onFailure: { receivedFailure = $0 }
         )
 
@@ -146,7 +149,7 @@ struct MPVLaunchSessionIntegrationTests {
         let failure = try #require(receivedFailure)
         #expect(failure.title == "MPV Couldn’t Open This Target")
         #expect(failure.message.contains("exited with status 9"))
-        #expect(failure.details?.contains("unknown option") == true)
+        #expect(failure.details?.contains("unknown") == true)
         #expect(failure.details?.contains("MPV startup output:") == true)
         #expect(failure.details?.contains("MPV diagnostics:") != true)
         #expect(!session.isProcessRunning)
@@ -164,7 +167,7 @@ struct MPVLaunchSessionIntegrationTests {
             executableURL: fixture.executableURL,
             targets: ["integration://stderr-flood"],
             environment: fixture.environment,
-            onReady: {},
+            onReady: { _ in},
             onFailure: { receivedFailure = $0 }
         )
 
@@ -180,7 +183,7 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(!details.contains("fixture head marker"))
         #expect(
             details.utf8.count
-                < MPVLaunchSession.StartupErrorCapture.tailByteLimit + 512
+                < MPVStartupOutputCapture.tailByteLimit + 512
         )
         #expect(!session.isProcessRunning)
         #expect(!FileManager.default.fileExists(
@@ -192,7 +195,7 @@ struct MPVLaunchSessionIntegrationTests {
     func managerStoresAcceptedBatch() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
-        let target = try validatedTarget("integration://success")
+        let target = try validatedTarget("integration://title")
         var didBecomeReady = false
         var receivedFailure: MPVLaunchFailure?
 
@@ -214,8 +217,9 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(receivedFailure == nil)
         #expect(
             fixture.persistence.recentLaunches.first?.targets
-                == ["integration://success"]
+                == ["integration://title"]
         )
+        #expect(fixture.persistence.recentLaunches.first?.title == "A Distinct Movie Title")
         Darwin.kill(session.processIdentifier, SIGTERM)
     }
 
@@ -246,6 +250,83 @@ struct MPVLaunchSessionIntegrationTests {
         )
     }
 
+    @Test("Terminal failure cannot be reversed by load or readiness fallback",
+          arguments: ["terminal-late-load", "terminal-after-load"])
+    func terminalFailureWins(_ scenario: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var readyCount = 0
+        var failures: [MPVLaunchFailure] = []
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL,
+            targets: ["integration://" + scenario],
+            environment: fixture.environment,
+            onReady: { _ in readyCount += 1 },
+            onFailure: { failures.append($0) }
+        )
+        try session.start()
+        let finished = await TestSupport.waitUntil { !failures.isEmpty }
+        #expect(finished)
+        #expect(readyCount == 0)
+        #expect(failures.count == 1)
+        #expect(!session.isProcessRunning)
+        #expect(failures.first?.details?.contains(
+            scenario == "terminal-late-load" ? "returned to idle" : "oversized"
+        ) == true)
+    }
+
+    @Test("Captured stderr remains bounded and safe after handoff")
+    func outputAfterHandoff() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var ready = false
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL,
+            targets: ["integration://stderr-after-handoff"],
+            environment: fixture.environment,
+            onReady: { _ in ready = true },
+            onFailure: { _ in Issue.record("Unexpected failure") }
+        )
+        try session.start()
+        defer { if session.isProcessRunning { Darwin.kill(session.processIdentifier, SIGTERM) } }
+        let resultURL = URL(fileURLWithPath: fixture.argumentRecordURL.path + ".stderr-result")
+        let finished = await TestSupport.waitUntil {
+            ready && FileManager.default.fileExists(atPath: resultURL.path)
+        }
+        #expect(finished)
+        let result = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: resultURL)) as? [String: Int])
+        #expect(result["isSocket"] == 1)
+        #expect(result["error"] == Int(EPIPE))
+        #expect(result["stdoutError"] == Int(EPIPE))
+        #expect(session.isProcessRunning)
+        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
+    }
+
+    @Test("Titles are opportunistic, sanitized, and tied to an accepted item",
+          arguments: ["title", "unsafe-title", "title-next-file"])
+    func acceptedTitles(_ scenario: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var ready = false
+        var title: String?
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL,
+            targets: ["integration://" + scenario],
+            environment: fixture.environment,
+            onReady: { title = $0; ready = true },
+            onFailure: { _ in Issue.record("Unexpected failure") }
+        )
+        try session.start()
+        defer { if session.isProcessRunning { Darwin.kill(session.processIdentifier, SIGTERM) } }
+        let finished = await TestSupport.waitUntil { ready }
+        #expect(finished)
+        switch scenario {
+        case "title": #expect(title == "A Distinct Movie Title")
+        case "title-next-file": #expect(title == "Accepted Movie")
+        default: #expect(title == nil)
+        }
+    }
+
     private func assertMonitoringFailure(
         target: String,
         expectedDetail: String
@@ -258,7 +339,7 @@ struct MPVLaunchSessionIntegrationTests {
             executableURL: fixture.executableURL,
             targets: [target],
             environment: fixture.environment,
-            onReady: { didBecomeReady = true },
+            onReady: { _ in didBecomeReady = true },
             onFailure: { receivedFailure = $0 }
         )
 
@@ -281,16 +362,6 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(Darwin.lstat(path, &info) == 0)
         #expect(info.st_uid == geteuid())
         #expect((info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFDIR))
-        #expect((info.st_mode & mode_t(0o077)) == 0)
-    }
-
-    private func assertPrivateStandardErrorLog(inDirectory path: String) throws {
-        let logPath = (path as NSString).appendingPathComponent("stderr.log")
-        var info = stat()
-        #expect(Darwin.lstat(logPath, &info) == 0)
-        #expect(info.st_uid == geteuid())
-        #expect((info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG))
-        // The captured output may contain private paths or URLs.
         #expect((info.st_mode & mode_t(0o077)) == 0)
     }
 

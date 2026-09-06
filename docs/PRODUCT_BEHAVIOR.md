@@ -51,7 +51,12 @@ back to plain text when no URL object can be loaded. Plain text does not gain an
 entire drop is rejected. The failure includes the first useful provider error,
 or a generic explanation when the provider supplies no error details. If every
 provider produces a target but some targets fail validation, the normal
-mixed-batch prompt applies.
+mixed-batch prompt applies. While providers are loading, Cancel abandons that
+drop. New input, opening URL entry/the picker/history, and app shutdown
+invalidate its callbacks so delayed results cannot override newer work.
+
+**Open URL…** works from every main-window screen. Canceling its sheet returns
+to the previous page or launch state; submitting a URL replaces pending work.
 
 ## Target normalization and validation
 
@@ -113,7 +118,7 @@ The UI has three primary states:
 | State | Meaning | Allowed transition |
 | --- | --- | --- |
 | Idle | Waiting for input | Validate and launch |
-| Loading | A new mpv process is being observed | Success, failure, or cancel |
+| Loading | Drop providers are being read, or a new mpv process is being observed | Success, failure, or cancel |
 | Failure | Nothing was accepted, startup failed, or every target failed | Retry when targets exist, or return |
 
 Starting a new launch cancels the currently observed launch first.
@@ -150,23 +155,29 @@ The launch fails when, among other cases:
 
 If all playlist entries fail and an `idle=yes` configuration keeps mpv alive,
 the launcher terminates that mpv process so it can surface the retained error.
-Standard output from mpv remains discarded. Standard error is written to a
-private `0600` log file inside the per-launch IPC directory. After the JSON
-IPC connection is established, the launcher requests warning and error log
+Once a terminal failure is recorded, later events cannot turn it into success.
+Input-collection failures also cancel any pending launch before replacing its
+loading screen, so a failure never hides that child's Cancel control.
+
+Both stdout and stderr use one bounded in-memory startup capture, with no log
+file; mpv can report startup errors on either stream. After the JSON IPC connection is established, the launcher requests warning and error log
 events from mpv and keeps only the newest 50 nonempty lines, bounded to 64 KiB.
 If the launch fails, those human-readable messages are appended to the existing
 structured failure reason in the selectable details area. They are hints for
 the user and are never parsed to determine launch success or failure.
 
 Failures that happen before IPC connects include a bounded tail of mpv's
-standard error — at most 16 KiB — under an “MPV startup output:” heading in
+combined stdout/stderr — at most 16 KiB — under an “MPV startup output:” heading in
 the same details area; this is how configuration parse errors, unknown
 options, and startup crashes become visible. Failures after the connection
 keep using only the warning and error log events, so the same text never
-appears twice. The stderr tail is shown only while presenting that failure;
+appears twice. The startup tail is shown only while presenting that failure;
 like the in-memory log tail it is discarded afterwards and never written to
 preferences or another file. Text from either source comes from mpv and may
-contain private paths, URLs, query parameters, or tokens.
+contain private paths, URLs, query parameters, or tokens. Startup capture is
+best effort: output can be dropped if a burst exceeds the socket buffer. After
+handoff, further stdout/stderr writes neither accumulate on disk nor block or signal
+mpv when the launcher exits.
 
 ### Cancellation
 
@@ -186,7 +197,8 @@ upgrades; the next history mutation migrates them to the current format.
 
 Storage happens only after mpv accepts at least one target. Choosing any recent
 entry uses the stored resolved values with `remember: false`, so success or
-failure does not reorder or replace the history. The circular **Reopen Most
+failure does not reorder or replace the history. Retry preserves this policy,
+including when validation failed or only a valid remainder was opened. The circular **Reopen Most
 Recent** control, matching File-menu command, and Command-R shortcut open the
 complete newest batch through that same path. **Recently Opened** and
 Shift-Command-R open the history page.
@@ -196,6 +208,14 @@ forgets all batches and removes every current and legacy storage key.
 The stored values are local but not redacted. They may include private paths,
 URL query strings, fragments, credentials, or access tokens. Labels on the
 **Recently Opened** page omit URL credentials, queries, and fragments.
+
+When mpv supplies a usable media title before normal handoff, the batch also
+stores that optional title. Single-item rows show it above the redacted target
+label; batches retain their item count. Titles that look like URLs or paths
+are discarded, and text is limited to one line and 200 characters. A title can
+still contain private media names; removing the entry or clearing history
+removes it too. Missing titles and older history use the existing labels. The
+launcher makes no extra network request and never delays handoff for a title.
 
 ## Configuration folder behavior
 

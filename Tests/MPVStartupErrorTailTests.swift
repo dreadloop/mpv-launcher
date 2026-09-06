@@ -1,97 +1,52 @@
+import Darwin
 import Foundation
 import Testing
 @testable import MPVLauncher
 
 @Suite("MPV startup error tail")
 struct MPVStartupErrorTailTests {
-    @Test("Returns nil for a missing file")
-    func missingFileYieldsNil() throws {
-        let directory = try TestSupport.temporaryDirectory()
-        defer { TestSupport.removeTemporaryItem(directory) }
-
-        #expect(
-            MPVLaunchSession.boundedStartupErrorTail(
-                at: directory.appendingPathComponent("missing.log"),
-                byteLimit: 128
-            ) == nil
-        )
+    @Test("Empty and blank captured output has no display text")
+    func emptyOutput() {
+        #expect(MPVStartupOutputCapture.displayText(Data()) == nil)
+        #expect(MPVStartupOutputCapture.displayText(Data(" \n\t".utf8)) == nil)
     }
 
-    @Test("Returns nil for an empty or blank file")
-    func emptyOrBlankFileYieldsNil() throws {
-        let directory = try TestSupport.temporaryDirectory()
-        defer { TestSupport.removeTemporaryItem(directory) }
-
-        let empty = directory.appendingPathComponent("empty.log")
-        try Data().write(to: empty)
-        #expect(
-            MPVLaunchSession.boundedStartupErrorTail(at: empty, byteLimit: 128) == nil
-        )
-
-        let blank = directory.appendingPathComponent("blank.log")
-        try Data("\n  \n\t\n".utf8).write(to: blank)
-        #expect(
-            MPVLaunchSession.boundedStartupErrorTail(at: blank, byteLimit: 128) == nil
-        )
+    @Test("Output decoding retains a bounded UTF-8 suffix")
+    func decodesBoundedTail() {
+        let data = Data((String(repeating: "漢", count: 6000) + "final\n").utf8)
+        let text = MPVStartupOutputCapture.displayText(data)
+        #expect(text?.hasSuffix("final") == true)
+        #expect(text?.contains("\u{FFFD}") == false)
+        #expect((text?.utf8.count ?? 0) <= MPVStartupOutputCapture.tailByteLimit)
+        #expect(MPVStartupOutputCapture.displayText(Data([65, 0xF0, 0x9F])) == "A")
+        let malformed = Data(repeating: 0xFF, count: 20_000) + Data("final".utf8)
+        #expect((MPVStartupOutputCapture.displayText(malformed)?.utf8.count ?? 0)
+            <= MPVStartupOutputCapture.tailByteLimit)
     }
 
-    @Test("Reads short content and trims the trailing newline")
-    func readsShortContent() throws {
-        let directory = try TestSupport.temporaryDirectory()
-        defer { TestSupport.removeTemporaryItem(directory) }
-
-        let log = directory.appendingPathComponent("stderr.log")
-        try Data("mpv: boom\nconfig error\n".utf8).write(to: log)
-
-        #expect(
-            MPVLaunchSession.boundedStartupErrorTail(at: log, byteLimit: 128)
-                == "mpv: boom\nconfig error"
-        )
-    }
-
-    @Test("Drops continuation bytes when a cut lands inside a multi-byte scalar")
-    func dropsLeadingContinuationBytes() throws {
-        let directory = try TestSupport.temporaryDirectory()
-        defer { TestSupport.removeTemporaryItem(directory) }
-
-        let log = directory.appendingPathComponent("stderr.log")
-        try Data("abcdefghij漢字".utf8).write(to: log)
-
-        // The window starts inside 漢; only 字 remains intact.
-        #expect(
-            MPVLaunchSession.boundedStartupErrorTail(at: log, byteLimit: 5) == "字"
-        )
-    }
-
-    @Test("Keeps the suffix of content larger than the limit")
-    func keepsSuffixWithinLimit() throws {
-        let directory = try TestSupport.temporaryDirectory()
-        defer { TestSupport.removeTemporaryItem(directory) }
-
-        let log = directory.appendingPathComponent("stderr.log")
-        let content = "HEAD" + String(repeating: "a", count: 100) + "TAIL"
-        try Data(content.utf8).write(to: log)
-
-        #expect(
-            MPVLaunchSession.boundedStartupErrorTail(at: log, byteLimit: 6) == "aaTAIL"
-        )
-    }
-
-    @Test("Strips replacement characters from a truncated trailing scalar")
-    func stripsTruncatedTrailingScalar() throws {
-        let directory = try TestSupport.temporaryDirectory()
-        defer { TestSupport.removeTemporaryItem(directory) }
-
-        let log = directory.appendingPathComponent("stderr.log")
-        // Simulate output that was cut off mid-character on disk.
-        var bytes = Data("abcdef".utf8)
-        bytes.append(contentsOf: [0xF0, 0x9F, 0x98])
-        try bytes.write(to: log)
-
-        #expect(
-            MPVLaunchSession.boundedStartupErrorTail(at: log, byteLimit: 128)
-                == "abcdef"
-        )
+    @Test("Streaming capture keeps only a bounded tail and survives EOF")
+    func boundedStreamingCapture() async throws {
+        let capture = try MPVStartupOutputCapture()
+        defer { capture.stop() }
+        let descriptor = capture.writer.fileDescriptor
+        #expect(fcntl(descriptor, F_GETFL) & O_NONBLOCK != 0)
+        let data = [UInt8](repeating: 65, count: 4096)
+        for _ in 0..<100 {
+            let count = Darwin.write(descriptor, data, data.count)
+            #expect(count >= 0 || errno == EAGAIN)
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        // Drain before writing the final marker, ensuring room in the socket.
+        _ = capture.snapshot()
+        let marker = Array("final startup line\n".utf8)
+        #expect(Darwin.write(descriptor, marker, marker.count) == marker.count)
+        capture.closeParentWriter()
+        try await Task.sleep(for: .milliseconds(20))
+        let text = capture.snapshot()
+        #expect(text?.hasSuffix("final startup line") == true)
+        #expect((text?.utf8.count ?? 0) <= MPVStartupOutputCapture.tailByteLimit)
+        capture.stop()
+        #expect(capture.snapshot() == nil)
     }
 
     @Test("Composes reason, diagnostics, and startup output in order")

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import MPVLauncher
@@ -396,6 +397,147 @@ struct LauncherViewModelTests {
         #expect(!viewModel.hasRecentLaunches)
         #expect(viewModel.isShowingRecentLaunchesPage)
     }
+    @Test("Retry preserves a recent launch's no-promotion policy")
+    func recentRetryDoesNotPromote() {
+        let recorder = LaunchRecorder()
+        let model = LauncherViewModel(dependencies: recorder.dependencies())
+        model.reopenRecentLaunch(.init(targets: ["test:older"]))
+        recorder.failLaunch(at: 0, with: .init(title: "Failed", message: "fixture", details: nil))
+        model.retryLaunch()
+        #expect(recorder.launches.map(\.remember) == [false, false])
+    }
+
+    @Test("Validation failure and mixed-batch retry preserve no-promotion")
+    func recentValidationRetryDoesNotPromote() {
+        let recorder = LaunchRecorder()
+        var valid = false
+        var deps = recorder.dependencies()
+        deps.validatedTarget = { target in
+            valid ? MPVProcessManager.validatedTarget(target)
+                : .failure(.init(title: "Missing", message: "fixture", details: nil))
+        }
+        let model = LauncherViewModel(dependencies: deps)
+        model.reopenRecentLaunch(.init(targets: ["test:older"]))
+        valid = true
+        model.retryLaunch()
+        #expect(recorder.launches.count == 1)
+        #expect(!recorder.launches[0].remember)
+        model.reopenRecentLaunch(.init(targets: ["test:older", "missing-without-scheme"]))
+        model.openRemainingItems()
+        recorder.failLaunch(at: 1, with: .init(title: "Failed", message: "fixture", details: nil))
+        model.retryLaunch()
+        #expect(recorder.launches.map(\.remember) == [false, false, false])
+    }
+
+    @Test("A stale drop success or failure cannot replace a newer launch")
+    func discardsStaleDrops() async {
+        for result in ["test:stale", nil] as [String?] {
+            let recorder = LaunchRecorder()
+            let model = LauncherViewModel(dependencies: recorder.dependencies())
+            #expect(model.handleDrop(providers: [NSItemProvider()]))
+            model.launch("test:new")
+            recorder.dropCallbacks[0](result, "fixture failure")
+            await drainMainQueue()
+            #expect(recorder.launches.map(\.targets) == [["test:new"]])
+            #expect(recorder.sessions[0].cancellationCount == 0)
+            guard case .loading = model.launchState else {
+                Issue.record("Stale drop replaced loading state"); continue
+            }
+        }
+    }
+
+    @Test("Replacement drops retain provider order and launch only once")
+    func replacementDropWins() async {
+        let recorder = LaunchRecorder()
+        let model = LauncherViewModel(dependencies: recorder.dependencies())
+        _ = model.handleDrop(providers: [NSItemProvider()])
+        _ = model.handleDrop(providers: [NSItemProvider(), NSItemProvider()])
+        recorder.dropCallbacks[2]("test:second", nil)
+        recorder.dropCallbacks[0]("test:stale", nil)
+        recorder.dropCallbacks[1]("test:first", nil)
+        await drainMainQueue()
+        #expect(recorder.launches.map(\.targets) == [["test:first", "test:second"]])
+    }
+
+    @Test("Cancel, shutdown and opening URL input invalidate pending drops")
+    func cancelsPendingDrops() async {
+        for action in 0..<3 {
+            let recorder = LaunchRecorder()
+            let model = LauncherViewModel(dependencies: recorder.dependencies())
+            _ = model.handleDrop(providers: [NSItemProvider()])
+            switch action {
+            case 0: model.cancelLaunch()
+            case 1: model.prepareForApplicationTermination()
+            default: model.showURLInput()
+            }
+            recorder.dropCallbacks[0]("test:stale", nil)
+            await drainMainQueue()
+            #expect(recorder.launches.isEmpty)
+        }
+    }
+
+    @Test("Input collection failures never hide an active child")
+    func inputErrorsCancelActiveSession() async {
+        let recorder = LaunchRecorder()
+        let model = LauncherViewModel(dependencies: recorder.dependencies())
+        model.launch("test:pending")
+        model.launchURLFromClipboard()
+        #expect(recorder.sessions[0].cancellationCount == 1)
+        guard case .failure(let targets, _, _) = model.launchState else {
+            Issue.record("Expected clipboard failure"); return
+        }
+        #expect(targets.isEmpty)
+        model.launch("test:pending-again")
+        _ = model.handleDrop(providers: [NSItemProvider()])
+        recorder.dropCallbacks[0](nil, "unreadable")
+        await drainMainQueue()
+        #expect(recorder.sessions[1].cancellationCount == 1)
+        guard case .failure = model.launchState else {
+            Issue.record("Expected drop failure"); return
+        }
+    }
+
+    @Test("URL sheet presentation does not replace history, loading or failure")
+    func urlSheetPreservesUnderlyingState() {
+        let recorder = LaunchRecorder()
+        recorder.recentLaunches = [.init(targets: ["test:recent"])]
+        let model = LauncherViewModel(dependencies: recorder.dependencies())
+        model.showRecentLaunches()
+        model.showURLInput()
+        #expect(model.isShowingURLSheet && model.isShowingRecentLaunchesPage)
+        model.isShowingURLSheet = false
+        model.launch("test:pending")
+        model.showURLInput()
+        model.isShowingURLSheet = false
+        #expect(recorder.sessions[0].cancellationCount == 0)
+        guard case .loading = model.launchState else { Issue.record("Lost loading state"); return }
+        recorder.failLaunch(at: 0, with: .init(title: "Failed", message: "fixture", details: nil))
+        model.showURLInput()
+        model.isShowingURLSheet = false
+        guard case .failure = model.launchState else { Issue.record("Lost failure state"); return }
+    }
+
+    @Test("Callbacks from a replaced session cannot terminate or overwrite the app")
+    func ignoresStaleSessionCallbacks() {
+        let recorder = LaunchRecorder()
+        let model = LauncherViewModel(dependencies: recorder.dependencies())
+        model.launch("test:old")
+        model.launch("test:new")
+        recorder.failLaunch(at: 0, with: .init(title: "Failed", message: "fixture", details: nil))
+        recorder.completeLaunch(at: 0)
+        #expect(recorder.terminationCount == 0)
+        guard case .loading(let targets, _) = model.launchState else {
+            Issue.record("Stale callback replaced state"); return
+        }
+        #expect(targets == ["test:new"])
+    }
+
+    private func drainMainQueue() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+
 }
 
 @MainActor
@@ -415,6 +557,7 @@ private final class LaunchRecorder {
     }
 
     var recentLaunches: [MPVLaunchPersistence.RecentLaunch] = []
+    var dropCallbacks: [@Sendable (String?, String?) -> Void] = []
     private(set) var launches: [Launch] = []
     private(set) var sessions: [TestLaunchSession] = []
     private(set) var clearCount = 0
@@ -459,7 +602,11 @@ private final class LaunchRecorder {
             },
             activateApplication: { [weak self] in
                 self?.activationCount += 1
-            }
+            },
+            loadDropTarget: { [weak self] _, completion in
+                self?.dropCallbacks.append(completion)
+            },
+            clipboardText: { nil }
         )
     }
 

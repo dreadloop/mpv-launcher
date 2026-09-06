@@ -84,6 +84,9 @@ product behavior.
   batch prompts, config-folder interaction.
 - `MPVProcessManager.swift`: normalization, `.webloc`, validation, mpv discovery,
   persistence, process/IPC lifecycle.
+- `MPVStartupOutputCapture.swift`: bounded in-memory stdout/stderr capture and
+  descriptor ownership; writes must remain nonblocking and SIGPIPE-safe after
+  the launcher exits.
 - `Tests/`: deterministic behavior tests using Swift Testing.
 
 Keep UI details out of the process layer and process/Unix-socket mechanics out
