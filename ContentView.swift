@@ -1117,7 +1117,7 @@ private struct LoadingView: View {
             Text("Opening…")
                 .font(.system(size: 18, weight: .semibold))
 
-            Text("The launcher will close once MPV accepts the media. Audio may open without a window.")
+            Text("The launcher will close once MPV accepts the target.")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
