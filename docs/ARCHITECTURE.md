@@ -70,6 +70,8 @@ as the window button. **Reopen Most Recent** and the adjacent circular window
 button reopen the newest stored batch.
 **Open MPV Config Folder** remains in the **MPV Launcher** application menu.
 Both recent-launch controls are disabled when no accepted launch is stored.
+History navigation is additionally disabled during validation/process loading;
+it navigates directly from failure. See the product contract for drop behavior.
 
 Finder file events and URL events reuse the same view model and batch pipeline.
 The delegate does not launch one process per target.
@@ -93,22 +95,32 @@ types alone never enable Dock URL drops.
 - the recent-launch collection and its in-window page state.
 
 Calling `launch` first cancels an existing active session and discards any
-pending mixed-batch decision. It validates targets once, keeps
+pending mixed-batch decision. It validates targets once off the main actor, keeps
 `ValidatedTarget` values, and passes those exact resolved values into process
 creation. This avoids validation-to-launch drift and prevents a `.webloc` file
 from being parsed twice.
 
 Every new submitted input invalidates pending drop callbacks and cancels an
 active session, including input-collection failures such as an empty clipboard.
-Each drop has an operation ID; callbacks from replaced or canceled operations
+Validation tasks are canceled and guarded by the session ID before and after
+awaiting each result. The live validator runs filesystem work in a detached task;
+it cannot interrupt a filesystem syscall already in progress. Each drop has an operation ID; callbacks from replaced or canceled operations
 are ignored. Collection uses the loading surface so Cancel also works before
 providers finish. Opening the picker, URL sheet, or history abandons pending
-drop collection. Session callbacks are likewise tied to the current session ID.
+drop collection. The modal picker snapshots a separate input ID and discards its selection if
+new input, cancellation, another input surface, or shutdown superseded it during
+the modal loop. An existing session failing does not invalidate that selection.
+Session callbacks are
+likewise tied to the current session ID.
 
 Retry retains the original `remember` policy, including validation failures
 and mixed batches. The URL sheet is attached to the stable root view so File
 menu commands work from history, loading, and failure. Canceling URL entry
-preserves the underlying launch or page.
+preserves the underlying launch or page. Validation completion is deferred while
+a newer URL sheet is open, so it cannot dismiss the draft, start a process, or
+present a competing mixed-batch prompt. Sheet cancellation applies the retained
+result with its original session ID and `remember` policy; new input/shutdown
+clears it before dismissing the sheet.
 
 Drag providers load asynchronously. `DropTargetLoader` first requests a URL
 object, converts file URLs to paths, and falls back to plain text when needed.
@@ -228,7 +240,13 @@ main-actor session. Newline scanning examines only newly appended bytes, keeping
 framing work linear even for large messages.
 
 If no connection is made within five seconds, the session records a terminal
-monitoring failure and terminates the child.
+monitoring failure and terminates the child. A disconnect before acceptance
+starts another five-second connection deadline; reconnection cancels it. This
+does not impose a deadline on media loading while monitoring remains connected.
+On process termination, readiness timers stop and the IPC reader drains through
+EOF before finalization. A 250 ms shutdown timer bounds a reader retained by
+another process. The reader does not stop merely because `Process.isRunning`
+became false.
 
 ### Success detection
 
@@ -277,14 +295,35 @@ recursively deleting them.
 
 Process termination combines exit status, termination reason, confirmed-load
 state, retained IPC errors, diagnostic log tail, and any pre-connection
-standard-error tail into the final user-facing failure.
+stdout/stderr tail into the final user-facing failure.
 
 ### Cancellation and cleanup
 
 Cancellation moves the session to a terminal state, cancels watcher tasks,
 shuts down any active IPC descriptor to unblock its reader, terminates a running
 child, and unlinks the socket and directory. Cleanup functions tolerate already
-absent paths.
+absent paths. Child termination captures the PID and `proc_pid_rusage` process birth time,
+which remains stable across `exec`. Before each signal, `MPVChildIdentity` obtains
+a fresh audit token through a task-name port, then verifies the original birth
+time. The ordering prevents adopting a recycled PID; the kernel atomically
+rejects an intervening exec or exit when signaling the token. A token rejected
+with ESRCH is retried up to three times with the same lifetime check.
+
+SIGTERM is followed by SIGKILL after one second. A main-actor registry retains
+force-stop operations until escalation finishes, so app shutdown also handles
+children whose view-model sessions have been replaced. Successful handoffs never
+enter the registry. Signal errors are checked and logged without target data.
+
+The audit-token signaling function is resolved with `dlsym` because older
+macOS 14 libproc versions lack the symbol despite the current SDK's unannotated
+declaration. Missing initial process identity or an unavailable/denied capability
+falls back to Foundation's immediate
+termination request, never a delayed raw-PID kill. If a terminal startup failure
+cannot stop the child, it reports that condition after the grace period rather
+than remaining in loading indefinitely. Injectable identity capture and signaling operations test
+these paths without requiring an older OS or changing machine permissions.
+Identity capture failure still schedules the reporting deadline, but never
+registers a force-stop operation or adopts a later process identity.
 
 ## Persistence
 
@@ -292,7 +331,8 @@ After `MPVLaunchSession` reports success, `MPVProcessManager.launch` adds the
 entire resolved target array to a `UserDefaults` history when `remember` is
 true. `MPVLaunchPersistence` encodes up to ten batches under
 `recentMPVLaunchesV1`, removes exact duplicates before prepending, and sanitizes
-empty or malformed decoded entries. The older `lastMPVLaunchTargets` array and
+empty or malformed decoded batches. Records decode independently; invalid
+required targets discard that entire batch, while other batches survive. The older `lastMPVLaunchTargets` array and
 `lastMPVLaunchTarget` string remain readable as a one-entry fallback until the
 next write or removal migrates them.
 

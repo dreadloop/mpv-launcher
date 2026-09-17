@@ -104,7 +104,7 @@ final class LauncherViewModel: ObservableObject {
             @MainActor @escaping @Sendable (MPVLaunchFailure) -> Void
         ) -> (any MPVLaunchSessionControlling)?
 
-        var validatedTarget: @MainActor (String) -> Result<
+        var validatedTarget: @MainActor (String) async -> Result<
             MPVProcessManager.ValidatedTarget,
             MPVLaunchFailure
         >
@@ -127,9 +127,23 @@ final class LauncherViewModel: ObservableObject {
             NSPasteboard.general.string(forType: .string)
         }
 
+        var chooseFiles: @MainActor () -> [URL]? = {
+            let panel = NSOpenPanel()
+            panel.allowsMultipleSelection = true
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = true
+            panel.title = "Select Files or Folders for MPV"
+            panel.prompt = "Open in MPV"
+            return panel.runModal() == .OK ? panel.urls : nil
+        }
+
         static var live: Self {
             Self(
-                validatedTarget: MPVProcessManager.validatedTarget,
+                validatedTarget: { target in
+                    await Task.detached(priority: .userInitiated) {
+                        MPVProcessManager.validatedTarget(target)
+                    }.value
+                },
                 launch: { targets, remember, onReady, onFailure in
                     MPVProcessManager.launch(
                         validatedTargets: targets,
@@ -164,7 +178,14 @@ final class LauncherViewModel: ObservableObject {
         )
     }
 
-    @Published var isShowingURLSheet = false
+    @Published var isShowingURLSheet = false {
+        didSet {
+            guard !isShowingURLSheet else { return }
+            let completion = deferredValidationCompletion
+            deferredValidationCompletion = nil
+            completion?()
+        }
+    }
     @Published var inputURL = ""
     @Published var isTargeted = false
     @Published var hasRecentLaunches: Bool
@@ -183,7 +204,11 @@ final class LauncherViewModel: ObservableObject {
     private var launchSession: (any MPVLaunchSessionControlling)?
     private var pendingPartialLaunch: PendingPartialLaunch?
     private var pendingDropID: UUID?
+    private var validationTask: Task<Void, Never>?
+    private var deferredValidationCompletion: (() -> Void)?
+    private(set) var isValidating = false
     private var sessionID = UUID()
+    private var inputID = UUID()
     private var retryRemember = true
 
     init(dependencies: Dependencies = .live) {
@@ -208,11 +233,21 @@ final class LauncherViewModel: ObservableObject {
         beginInput()
         retryRemember = remember
 
+        let operationID = sessionID
+        isValidating = true
+        launchState = .loading(targets: targets, description: "Checking items…")
+        validationTask = Task { [weak self] in
+            await self?.validate(targets, remember: remember, operationID: operationID)
+        }
+    }
+
+    private func validate(_ targets: [String], remember: Bool, operationID: UUID) async {
         var validTargets: [MPVProcessManager.ValidatedTarget] = []
         var skippedItems: [(target: String, failure: MPVLaunchFailure)] = []
 
         for target in targets {
-            switch dependencies.validatedTarget(target) {
+            guard !Task.isCancelled, sessionID == operationID else { return }
+            switch await dependencies.validatedTarget(target) {
             case .success(let validTarget):
                 validTargets.append(validTarget)
             case .failure(let failure):
@@ -220,6 +255,33 @@ final class LauncherViewModel: ObservableObject {
             }
         }
 
+        guard !Task.isCancelled, sessionID == operationID else { return }
+        isValidating = false
+        validationTask = nil
+        if isShowingURLSheet {
+            deferredValidationCompletion = { [weak self] in
+                self?.finishValidation(
+                    targets, validTargets: validTargets, skippedItems: skippedItems,
+                    remember: remember, operationID: operationID
+                )
+            }
+            return
+        }
+        finishValidation(
+            targets, validTargets: validTargets, skippedItems: skippedItems,
+            remember: remember, operationID: operationID
+        )
+    }
+
+    private func finishValidation(
+        _ targets: [String],
+        validTargets: [MPVProcessManager.ValidatedTarget],
+        skippedItems: [(target: String, failure: MPVLaunchFailure)],
+        remember: Bool,
+        operationID: UUID
+    ) {
+        guard sessionID == operationID else { return }
+        launchState = .idle
         if !validTargets.isEmpty, !skippedItems.isEmpty {
             pendingPartialLaunch = PendingPartialLaunch(
                 targets: validTargets,
@@ -269,7 +331,6 @@ final class LauncherViewModel: ObservableObject {
     ) {
         let retryTargets = targets.map(\.original)
         let displayTarget = displayDescription(for: targets)
-        isShowingURLSheet = false
         launchState = .loading(
             targets: retryTargets,
             description: displayTarget
@@ -283,6 +344,7 @@ final class LauncherViewModel: ObservableObject {
                 guard let self, self.sessionID == currentSessionID else { return }
                 self.launchSession = nil
                 self.sessionID = UUID()
+                self.inputID = UUID()
                 self.dependencies.terminateApplication()
             },
             { [weak self] failure in
@@ -310,8 +372,15 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func prepareForApplicationTermination() {
+        inputID = UUID()
         pendingDropID = nil
-        cancelActiveLaunch()
+        deferredValidationCompletion = nil
+        validationTask?.cancel()
+        validationTask = nil
+        isValidating = false
+        sessionID = UUID()
+        launchSession?.cancelForApplicationTermination()
+        launchSession = nil
         clearPendingPartialLaunch()
     }
 
@@ -329,21 +398,20 @@ final class LauncherViewModel: ObservableObject {
 
     func openFilePicker() {
         cancelPendingDrop()
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = true
-        panel.title = "Select Files or Folders for MPV"
-        panel.prompt = "Open in MPV"
-
-        if panel.runModal() == .OK, !panel.urls.isEmpty {
-            launch(panel.urls.map(\.path))
+        inputID = UUID()
+        let operationID = inputID
+        if let urls = dependencies.chooseFiles(), inputID == operationID, !urls.isEmpty {
+            launch(urls.map(\.path))
         }
     }
 
     func showURLInput() {
+        inputID = UUID()
         cancelPendingDrop()
         inputURL = ""
+        clearPendingPartialLaunch()
+        isShowingConfigCreationAlert = false
+        isShowingConfigDirectoryError = false
         isShowingURLSheet = true
     }
 
@@ -414,10 +482,19 @@ final class LauncherViewModel: ObservableObject {
         return true
     }
 
+    var canShowRecentLaunches: Bool {
+        guard hasRecentLaunches else { return false }
+        if case .loading = launchState { return pendingDropID != nil }
+        return true
+    }
+
     func showRecentLaunches() {
+        guard canShowRecentLaunches else { return }
+        inputID = UUID()
         cancelPendingDrop()
         reloadRecentLaunches()
         guard hasRecentLaunches else { return }
+        launchState = .idle
         isShowingRecentLaunchesPage = true
     }
 
@@ -497,10 +574,17 @@ final class LauncherViewModel: ObservableObject {
     }
 
     private func beginInput() {
+        inputID = UUID()
         pendingDropID = nil
+        deferredValidationCompletion = nil
+        validationTask?.cancel()
+        validationTask = nil
+        isValidating = false
         cancelActiveLaunch()
         clearPendingPartialLaunch()
         isShowingURLSheet = false
+        isShowingConfigCreationAlert = false
+        isShowingConfigDirectoryError = false
         retryRemember = true
         launchState = .idle
     }
@@ -1075,6 +1159,7 @@ private struct RecentLaunchRow: View {
             }
             .buttonStyle(.plain)
             .focused($focusedControl, equals: .open)
+            .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             .help(description.title)
 
             Button(action: onRemove) {
@@ -1153,24 +1238,29 @@ private struct LaunchFailureView: View {
                 .font(.system(size: 17, weight: .semibold))
                 .multilineTextAlignment(.center)
 
-            Text(error.message)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(spacing: 12) {
+                    Text(error.message)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
 
-            if let details = error.details, !details.isEmpty {
-                ScrollView {
-                    Text(details)
-                        .font(.system(size: 10.5, design: .monospaced))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let details = error.details, !details.isEmpty {
+                        Group {
+                            Text(details)
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(8)
+                        .background(Color.primary.opacity(0.05))
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                    }
                 }
-                .padding(8)
-                .background(Color.primary.opacity(0.05))
-                .clipShape(RoundedRectangle(cornerRadius: 7))
-                .frame(maxHeight: 100)
             }
+            .frame(maxHeight: 150)
+            .clipped()
 
             HStack {
                 Button("Back", action: onBack)

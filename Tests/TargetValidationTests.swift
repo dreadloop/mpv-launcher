@@ -107,6 +107,21 @@ struct TargetValidationTests {
         #expect(failure.title == "Nothing to Open")
     }
 
+    @Test("Anchors existing relative targets without resolving symlinks")
+    func anchorsRelativeTarget() throws {
+        let target = try MPVProcessManager.validatedTarget("./README.md").get()
+        #expect(target.original == "./README.md")
+        #expect(target.resolved == FileManager.default.currentDirectoryPath + "/./README.md")
+    }
+
+    @Test("Rejects raw and decoded null characters", arguments: ["https://example.com/a\0b", "file:///tmp/a%00b", "/tmp/a\0b"])
+    func rejectsNulls(_ value: String) {
+        guard case .failure(let failure) = MPVProcessManager.validatedTarget(value) else {
+            Issue.record("Accepted a null character"); return
+        }
+        #expect(failure.title == "Invalid Target")
+    }
+
     @MainActor
     private func success(
         _ result: Result<

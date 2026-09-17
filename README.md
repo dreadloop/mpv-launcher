@@ -78,7 +78,9 @@ You can also:
 The loading screen remains visible until mpv reports a loaded target. For video,
 the launcher normally closes as soon as mpv's window appears. Audio-only media
 or configurations that suppress the video window use a short fallback after
-mpv confirms the load.
+mpv confirms the load. Validation also keeps Cancel responsive.
+**Recently Opened** is disabled during validation or pending playback; cancel
+the launch first to browse history.
 
 ### Accepted input
 
@@ -138,7 +140,8 @@ FTP(S), RTMP, and RTSP URLs also need a host name.
 
 MPV Launcher requires mpv's JSON IPC socket to observe whether a target loads.
 The app reports a failure if that socket never appears within five seconds, if
-every playlist entry fails, or if mpv exits before accepting a target. When
+a lost connection cannot be restored within five seconds before acceptance,
+if every playlist entry fails, or if mpv exits before accepting a target. When
 available, recent mpv warning and error messages appear in the selectable
 details area, and failures from before that connection include the last part
 of mpv's startup output instead. These details may identify configuration,

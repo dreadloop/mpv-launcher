@@ -365,9 +365,89 @@ struct MPVLaunchOutcomeTracker: Sendable {
     }
 }
 
+// A process birth time survives exec, whereas an audit token identifies one
+// executable image. Obtain the image token BEFORE rechecking the birth time;
+// the kernel then atomically rejects exit/reuse or another intervening exec.
+struct MPVChildIdentity: Sendable {
+    enum SignalResult: Equatable {
+        case sent
+        case exitedOrReplaced
+        case unavailable
+        case failed(Int32)
+    }
+
+    let pid: pid_t
+    let birthTime: UInt64
+
+    static func capture(pid: pid_t) -> Self? {
+        guard pid > 0, case .success(let birthTime) = processBirthTime(pid) else { return nil }
+        return Self(pid: pid, birthTime: birthTime)
+    }
+
+    private typealias SignalFunction = @convention(c) (
+        UnsafeMutablePointer<audit_token_t>?, Int32
+    ) -> Int32
+
+    // The SDK declaration has no availability annotation, but macOS 14.0's
+    // libproc does not export this symbol. Do not create a hard dyld dependency.
+    private static let signalFunction: SignalFunction? = {
+        guard let symbol = dlsym(
+            UnsafeMutableRawPointer(bitPattern: -2), // RTLD_DEFAULT
+            "proc_signal_with_audittoken"
+        ) else { return nil }
+        return unsafeBitCast(symbol, to: SignalFunction.self)
+    }()
+
+    static var supportsSafeSignaling: Bool { signalFunction != nil }
+
+    func send(_ signal: Int32) -> SignalResult {
+        guard let function = Self.signalFunction else { return .unavailable }
+        for _ in 0..<3 {
+            guard var token = MPVLaunchSession.auditToken(for: pid) else {
+                return verifiedLifetimeFailure() ?? .failed(EACCES)
+            }
+            if let failure = verifiedLifetimeFailure() { return failure }
+            let error = function(&token, signal)
+            if error == 0 { return .sent }
+            // exec may race token acquisition. Retry with a new image token,
+            // always checking the original process birth identity again.
+            if error != ESRCH { return .failed(error) }
+        }
+        return .failed(ESRCH)
+    }
+
+    private func verifiedLifetimeFailure() -> SignalResult? {
+        switch Self.processBirthTime(pid) {
+        case .success(let current):
+            return current == birthTime ? nil : .exitedOrReplaced
+        case .failure(let error):
+            return error.code == .ESRCH ? .exitedOrReplaced : .failed(error.code.rawValue)
+        }
+    }
+
+    private static func processBirthTime(_ pid: pid_t) -> Result<UInt64, POSIXError> {
+        var usage = rusage_info_v0()
+        let result = withUnsafeMutablePointer(to: &usage) { pointer in
+            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(pid, RUSAGE_INFO_V0, $0)
+            }
+        }
+        guard result == 0 else {
+            return .failure(POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO))
+        }
+        guard usage.ri_proc_start_abstime != 0 else { return .failure(POSIXError(.EIO)) }
+        return .success(usage.ri_proc_start_abstime)
+    }
+}
+
 @MainActor
 protocol MPVLaunchSessionControlling: AnyObject {
     func cancel()
+    func cancelForApplicationTermination()
+}
+
+extension MPVLaunchSessionControlling {
+    func cancelForApplicationTermination() { cancel() }
 }
 
 @MainActor
@@ -416,7 +496,11 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         case monitoringFailed(String)
     }
 
+    typealias SignalChild = @MainActor @Sendable (MPVChildIdentity, Int32) -> MPVChildIdentity.SignalResult
+
     private let process: Process
+    private let captureIdentity: @MainActor (pid_t) -> MPVChildIdentity?
+    private let signalChild: SignalChild
     private let ipcDirectoryURL: URL
     private let ipcURL: URL
     private let startupOutput: MPVStartupOutputCapture
@@ -426,6 +510,11 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
     private var phase = Phase.initialized
     private var didConnectToIPC = false
+    private var isIPCConnected = false
+    private var isDrainingTermination = false
+    private var childIdentity: MPVChildIdentity?
+    private var terminationTask: Task<Void, Never>?
+    private static var terminatingChildren: [UUID: @MainActor @Sendable () -> MPVChildIdentity.SignalResult] = [:]
     private var outcomeTracker = MPVLaunchOutcomeTracker()
     private var currentMediaTitle: String?
     private var acceptedMediaTitle: String?
@@ -442,9 +531,13 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         executableURL: URL,
         targets: [String],
         environment: [String: String],
+        captureIdentity: @escaping @MainActor (pid_t) -> MPVChildIdentity? = { MPVChildIdentity.capture(pid: $0) },
+        signalChild: @escaping SignalChild = { $0.send($1) },
         onReady: @MainActor @escaping @Sendable (String?) -> Void,
         onFailure: @MainActor @escaping @Sendable (MPVLaunchFailure) -> Void
     ) throws {
+        self.captureIdentity = captureIdentity
+        self.signalChild = signalChild
         self.targetDescription = Self.describe(targets)
         self.onReady = onReady
         self.onFailure = onFailure
@@ -578,12 +671,13 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             let status = process.terminationStatus
             let reason = process.terminationReason
             Task { @MainActor [weak self] in
-                self?.processDidTerminate(status: status, reason: reason)
+                await self?.processDidTerminate(status: status, reason: reason)
             }
         }
 
         do {
             try process.run()
+            childIdentity = captureIdentity(process.processIdentifier)
             startupOutput.closeParentWriter()
         } catch {
             cleanupIPCFile()
@@ -604,10 +698,91 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         phase = .cancelled
         stopObserving()
         diagnosticLog.removeAll()
-        if process.isRunning {
+        terminateChild()
+        cleanupIPCFile()
+    }
+
+    func cancelForApplicationTermination() {
+        guard phase != .succeeded else { return }
+        cancel()
+        // The app will not remain alive to run the grace-period task.
+        if let identity = childIdentity {
+            Self.reportSignalFailure(signalChild(identity, SIGKILL))
+        }
+    }
+
+    static func terminatePendingChildren() {
+        for forceStop in terminatingChildren.values {
+            reportSignalFailure(forceStop())
+        }
+        terminatingChildren.removeAll()
+    }
+
+    private func terminateChild() {
+        guard process.isRunning, terminationTask == nil else { return }
+        let identity = childIdentity
+        let result = identity.map { signalChild($0, SIGTERM) }
+        if result != .sent, result != .exitedOrReplaced {
+            if let result { Self.reportSignalFailure(result) }
+            else { NSLog("MPV Launcher: child identity capture failed; force-stop is disabled.") }
+            // Foundation owns its immediate signaling/reaping synchronization.
+            // Never substitute a delayed raw-PID kill for identity-safe signaling.
             process.terminate()
         }
+        let shutdownID = UUID()
+        let signalChild = self.signalChild
+        if let identity {
+            Self.terminatingChildren[shutdownID] = { signalChild(identity, SIGKILL) }
+        }
+        terminationTask = Task { @MainActor [weak self] in
+            defer { Self.terminatingChildren.removeValue(forKey: shutdownID) }
+            do { try await Task.sleep(nanoseconds: 1_000_000_000) }
+            catch { return }
+            // Even without an identity, bound how long a terminal failure waits.
+            // Do not capture a replacement identity after the original lookup failed.
+            let result = identity.map { signalChild($0, SIGKILL) }
+            if let result { Self.reportSignalFailure(result) }
+            if result != .sent, result != .exitedOrReplaced {
+                self?.reportUnstoppedChild()
+            }
+        }
+    }
+
+    private static func reportSignalFailure(_ result: MPVChildIdentity.SignalResult) {
+        switch result {
+        case .sent, .exitedOrReplaced: break
+        case .unavailable:
+            NSLog("MPV Launcher: identity-safe forced termination is unavailable on this macOS version.")
+        case .failed(let code):
+            NSLog("MPV Launcher: child signal failed with error %d.", code)
+        }
+    }
+
+    private func reportUnstoppedChild() {
+        guard phase == .observing, process.isRunning else { return }
+        phase = .failed
+        stopObserving()
         cleanupIPCFile()
+        diagnosticLog.removeAll()
+        onFailure(MPVLaunchFailure(
+            title: "MPV Couldn’t Be Stopped",
+            message: "MPV did not respond to the stop request. Close its process before trying again.",
+            details: "macOS could not safely force this pending process to quit."
+        ))
+    }
+
+    nonisolated static func auditToken(for pid: pid_t) -> audit_token_t? {
+        var port: mach_port_name_t = 0
+        guard task_name_for_pid(mach_task_self_, pid, &port) == KERN_SUCCESS else { return nil }
+        defer { mach_port_deallocate(mach_task_self_, port) }
+        var token = audit_token_t()
+        var count = mach_msg_type_number_t(MemoryLayout<audit_token_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &token) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(port, task_flavor_t(TASK_AUDIT_TOKEN), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? token : nil
     }
 
     var processIdentifier: Int32 {
@@ -700,12 +875,17 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private func unregisterIPCDescriptor(_ descriptor: Int32) {
         if activeIPCDescriptor == descriptor {
             activeIPCDescriptor = nil
+            isIPCConnected = false
+            if phase == .observing, process.isRunning, !outcomeTracker.didLoadFile {
+                scheduleIPCStartupTimeout()
+            }
         }
     }
 
     private func recordIPCConnected() {
         guard phase == .observing else { return }
         didConnectToIPC = true
+        isIPCConnected = true
         ipcStartupTimeoutTask?.cancel()
         ipcStartupTimeoutTask = nil
     }
@@ -780,6 +960,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     }
 
     private func scheduleIPCStartupTimeout() {
+        guard ipcStartupTimeoutTask == nil else { return }
         ipcStartupTimeoutTask = Task { @MainActor [weak self] in
             do {
                 try await Task.sleep(nanoseconds: 5_000_000_000)
@@ -788,11 +969,13 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             }
             guard let self,
                   self.phase == .observing,
-                  !self.didConnectToIPC else {
+                  !self.isIPCConnected else {
                 return
             }
             self.recordTerminalFailure(
-                "MPV did not create its control socket, so the launcher could not observe the target opening."
+                self.didConnectToIPC
+                    ? "MPV’s control connection was lost and could not be restored."
+                    : "MPV did not create its control socket, so the launcher could not observe the target opening."
             )
         }
     }
@@ -863,7 +1046,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         var pending = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)
 
-        while !Task.isCancelled, await session.shouldContinueWatching {
+        while !Task.isCancelled, await session.phase == .observing {
             let byteCount = buffer.withUnsafeMutableBytes {
                 Darwin.read(descriptor, $0.baseAddress, $0.count)
             }
@@ -1007,9 +1190,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         // Configurations using idle=yes keep MPV alive after every playlist
         // entry fails. Once MPV reports that it is idle, terminate it so the
         // launcher can present the retained error instead of waiting forever.
-        if process.isRunning {
-            process.terminate()
-        }
+        terminateChild()
     }
 
     private func recordFileLoaded() {
@@ -1024,6 +1205,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         // Window enumeration inspects the system-wide on-screen window list.
         // Delay it until MPV confirms the file loaded so slow targets do not
         // trigger needless polling throughout their entire load.
+        guard !isDrainingTermination else { return }
         watchForMPVWindow()
 
         // Audio-only targets and user configurations using --force-window=no may
@@ -1054,7 +1236,23 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private func processDidTerminate(
         status: Int32,
         reason: Process.TerminationReason
-    ) {
+    ) async {
+        terminationTask?.cancel()
+        terminationTask = nil
+        guard !phase.isTerminal else { return }
+        isDrainingTermination = true
+        windowTask?.cancel()
+        readinessFallbackTask?.cancel()
+        ipcStartupTimeoutTask?.cancel()
+        // Preserve events already written before exit. A descendant retaining
+        // the socket must not keep finalization waiting indefinitely.
+        let drainDeadline = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled, let descriptor = self?.activeIPCDescriptor else { return }
+            Darwin.shutdown(descriptor, SHUT_RDWR)
+        }
+        await ipcTask?.value
+        drainDeadline.cancel()
         guard !phase.isTerminal else { return }
 
         // A very short target can finish after MPV reports file-loaded but
@@ -1215,10 +1413,15 @@ struct MPVLaunchPersistence {
 
     var recentLaunches: [RecentLaunch] {
         if let data = defaults.data(forKey: Self.recentLaunchesKey),
-           let decoded = try? PropertyListDecoder().decode(
-                [RecentLaunch].self,
-                from: data
-           ) {
+           let records = try? PropertyListSerialization.propertyList(
+                from: data, options: [], format: nil
+           ) as? [Any] {
+            let decoded = records.compactMap { record -> RecentLaunch? in
+                guard let data = try? PropertyListSerialization.data(
+                    fromPropertyList: record, format: .binary, options: 0
+                ) else { return nil }
+                return try? PropertyListDecoder().decode(RecentLaunch.self, from: data)
+            }
             return sanitized(decoded)
         }
 
@@ -1267,8 +1470,10 @@ struct MPVLaunchPersistence {
     private func sanitized(_ launches: [RecentLaunch]) -> [RecentLaunch] {
         var result: [RecentLaunch] = []
         for launch in launches {
+            guard !launch.targets.isEmpty,
+                  launch.targets.allSatisfy({ !$0.isEmpty && !$0.contains("\0") }) else { continue }
             let cleaned = RecentLaunch(
-                targets: launch.targets.filter { !$0.isEmpty },
+                targets: launch.targets,
                 title: MPVRecentTitle.sanitized(launch.title)
             )
             guard !cleaned.targets.isEmpty,
@@ -1309,7 +1514,7 @@ enum MPVProcessManager {
         }
     }
 
-    private static let maximumWeblocSize = 1_048_576
+    private nonisolated static let maximumWeblocSize = 1_048_576
     private static var persistence: MPVLaunchPersistence {
         MPVLaunchPersistence(defaults: .standard)
     }
@@ -1346,7 +1551,7 @@ enum MPVProcessManager {
         }.map(URL.init(fileURLWithPath:))
     }
 
-    static func normalizedTarget(_ target: String) -> String {
+    nonisolated static func normalizedTarget(_ target: String) -> String {
         var normalized = target.trimmingCharacters(in: .whitespacesAndNewlines)
         if normalized.hasPrefix("file://"),
            let fileURL = URL(string: normalized) {
@@ -1374,10 +1579,16 @@ enum MPVProcessManager {
         return "https://\(trimmed)"
     }
 
-    private static func targetResolution(
+    private nonisolated static func targetResolution(
         _ target: String
     ) -> Result<String, MPVLaunchFailure> {
+        let input = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fileURLContainsNUL = input.hasPrefix("file://")
+            && input.removingPercentEncoding?.contains("\0") == true
         let normalized = normalizedTarget(target)
+        guard !target.contains("\0"), !normalized.contains("\0"), !fileURLContainsNUL else {
+            return .failure(Self.invalidNULTarget)
+        }
         guard normalized.lowercased().hasSuffix(".webloc") else {
             return .success(normalized)
         }
@@ -1401,33 +1612,28 @@ enum MPVProcessManager {
             ))
         }
 
-        let fileURL = URL(fileURLWithPath: normalized)
-        let resourceValues: URLResourceValues
-        do {
-            resourceValues = try fileURL.resourceValues(forKeys: [
-                .isRegularFileKey,
-                .fileSizeKey
-            ])
-        } catch {
+        // Open without waiting for a FIFO writer, then inspect the descriptor
+        // actually read. Symlinks to ordinary shortcuts remain supported.
+        let descriptor = Darwin.open(normalized, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else {
             return .failure(MPVLaunchFailure(
-                title: "Couldn’t Inspect Internet Shortcut",
-                message: "MPV Launcher couldn’t determine whether this .webloc file is safe to read.",
-                details: error.localizedDescription
+                title: "Couldn’t Read Internet Shortcut",
+                message: "MPV Launcher couldn’t read this .webloc file.",
+                details: String(cString: strerror(errno))
             ))
         }
-
-        guard resourceValues.isRegularFile == true else {
-            return .success(normalized)
-        }
-
-        guard let fileSize = resourceValues.fileSize else {
+        let fileHandle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? fileHandle.close() }
+        var before = stat()
+        guard Darwin.fstat(descriptor, &before) == 0,
+              (before.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) else {
             return .failure(MPVLaunchFailure(
-                title: "Couldn’t Inspect Internet Shortcut",
-                message: "MPV Launcher couldn’t determine the size of this .webloc file.",
+                title: "Invalid Internet Shortcut",
+                message: "This .webloc item isn’t a regular file.",
                 details: normalized
             ))
         }
-        guard fileSize <= maximumWeblocSize else {
+        guard before.st_size <= maximumWeblocSize else {
             return .failure(MPVLaunchFailure(
                 title: "Internet Shortcut Is Too Large",
                 message: "This .webloc file is unusually large and wasn’t opened.",
@@ -1437,8 +1643,6 @@ enum MPVProcessManager {
 
         let data: Data
         do {
-            let fileHandle = try FileHandle(forReadingFrom: fileURL)
-            defer { try? fileHandle.close() }
             data = try fileHandle.read(upToCount: maximumWeblocSize + 1) ?? Data()
         } catch {
             return .failure(MPVLaunchFailure(
@@ -1447,7 +1651,14 @@ enum MPVProcessManager {
                 details: error.localizedDescription
             ))
         }
-        guard data.count <= maximumWeblocSize, data.count == fileSize else {
+        var after = stat()
+        guard Darwin.fstat(descriptor, &after) == 0,
+              data.count <= maximumWeblocSize, data.count == before.st_size,
+              after.st_size == before.st_size,
+              after.st_mtimespec.tv_sec == before.st_mtimespec.tv_sec,
+              after.st_mtimespec.tv_nsec == before.st_mtimespec.tv_nsec,
+              after.st_ctimespec.tv_sec == before.st_ctimespec.tv_sec,
+              after.st_ctimespec.tv_nsec == before.st_ctimespec.tv_nsec else {
             return .failure(MPVLaunchFailure(
                 title: "Internet Shortcut Changed While Opening",
                 message: "This .webloc file changed while MPV Launcher was reading it.",
@@ -1482,7 +1693,15 @@ enum MPVProcessManager {
         return .success(trimmedURL)
     }
 
-    static func validatedTarget(
+    private nonisolated static var invalidNULTarget: MPVLaunchFailure {
+        MPVLaunchFailure(
+            title: "Invalid Target",
+            message: "The target contains a null character and can’t be opened.",
+            details: nil
+        )
+    }
+
+    nonisolated static func validatedTarget(
         _ target: String
     ) -> Result<ValidatedTarget, MPVLaunchFailure> {
         let resolved: String
@@ -1493,6 +1712,7 @@ enum MPVProcessManager {
             return .failure(failure)
         }
 
+        guard !resolved.contains("\0") else { return .failure(Self.invalidNULTarget) }
         guard !resolved.isEmpty else {
             return .failure(MPVLaunchFailure(
                 title: "Nothing to Open",
@@ -1512,7 +1732,7 @@ enum MPVProcessManager {
             }
             return .success(ValidatedTarget(
                 original: target,
-                resolved: resolved,
+                resolved: resolved.hasPrefix("/") ? resolved : fileManager.currentDirectoryPath + "/" + resolved,
                 displayName: URL(fileURLWithPath: resolved).lastPathComponent
             ))
         }

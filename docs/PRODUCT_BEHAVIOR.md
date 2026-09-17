@@ -57,10 +57,25 @@ invalidate its callbacks so delayed results cannot override newer work.
 
 **Open URL…** works from every main-window screen. Canceling its sheet returns
 to the previous page or launch state; submitting a URL replaces pending work.
+If validation finishes while a newer URL draft is open, its success, failure,
+or mixed-batch prompt waits until that sheet is canceled. Submitting the draft
+or canceling/replacing the original operation discards the deferred result.
+An mpv process already being observed continues its normal lifecycle.
+
+An existing launch failing while the file picker is open does not discard the
+selected files. Canceling the picker leaves that failure visible. New input,
+cancellation, another input surface, or app shutdown supersedes an older picker
+selection.
 
 ## Target normalization and validation
 
-Rules run in this order:
+Validation runs off the main actor. Cancel and replacement input invalidate
+its result immediately; no child can start from stale validation. An operating
+system filesystem call already in progress can still finish later. Each batch
+is checked serially and stops before checking further items after cancellation.
+
+Raw null characters, including decoded nulls in file URLs and shortcut values,
+are rejected before filesystem/process use. Other rules run in this order:
 
 1. Trim surrounding whitespace and newlines.
 2. Convert a valid `file://` string to a path.
@@ -68,7 +83,8 @@ Rules run in this order:
 4. If the normalized value ends in `.webloc` (case-insensitive) and points to an
    existing non-directory, resolve its `URL` property.
 5. Reject an empty result.
-6. If the result exists on disk, require it to be readable and accept it.
+6. If the result exists on disk, require it to be readable and accept it. Anchor relative local paths to
+   the current working directory without resolving symlinks.
 7. If it looks like an absolute or explicitly relative path (`/`, `./`, or
    `../`) but does not exist, report **File Not Found**.
 8. Otherwise require a URL scheme.
@@ -85,8 +101,10 @@ An existing regular `.webloc` file:
 
 - must be readable;
 - must have a known size no larger than 1 MiB;
+- is opened with nonblocking flags and inspected through that same descriptor;
+- must be a regular file (a FIFO is rejected without waiting for a writer);
 - is read through a bounded file handle;
-- must not change size while being read;
+- must retain its size and modification/change timestamps while being read;
 - must contain a property-list dictionary with a nonempty string under `URL`;
   and
 - contributes the resolved URL, not the shortcut's file path, to mpv and
@@ -118,7 +136,7 @@ The UI has three primary states:
 | State | Meaning | Allowed transition |
 | --- | --- | --- |
 | Idle | Waiting for input | Validate and launch |
-| Loading | Drop providers are being read, or a new mpv process is being observed | Success, failure, or cancel |
+| Loading | Drop providers or validation are pending, or mpv is being observed | Success, failure, or cancel |
 | Failure | Nothing was accepted, startup failed, or every target failed | Retry when targets exist, or return |
 
 Starting a new launch cancels the currently observed launch first.
@@ -149,6 +167,7 @@ The launch fails when, among other cases:
 - mpv cannot be found or started;
 - the private IPC directory or socket cannot be prepared;
 - mpv does not create its IPC socket within five seconds;
+- a lost IPC connection cannot be restored within five seconds before any load;
 - IPC sends an individual or unterminated message larger than 1 MiB;
 - mpv becomes idle without ever loading a target; or
 - mpv exits before a target is accepted.
@@ -179,12 +198,31 @@ best effort: output can be dropped if a burst exceeds the socket buffer. After
 handoff, further stdout/stderr writes neither accumulate on disk nor block or signal
 mpv when the launcher exits.
 
+A connected, slow-loading target has no media-load deadline. On child exit,
+the launcher drains pending IPC events before deciding the outcome, with a
+250 ms bound if another process keeps the socket open. Failure text scrolls
+while Back and Retry stay outside the scroll area.
+
 ### Cancellation
 
 Canceling the loading screen, closing the app during a pending launch, or
 starting another launch stops observation, removes the private IPC resources,
 and terminates the mpv process created for that pending launch. Cancellation
-after success is not possible because the session is already terminal.
+after success does nothing because the session is already terminal.
+
+For a child whose process identity was obtained, cancellation and terminal failure
+send SIGTERM, then SIGKILL after a one-second grace period when macOS supports
+identity-safe signaling. The identity survives a wrapper's `exec`; each signal
+uses a fresh image token checked against the original process birth time.
+App shutdown forces pending children immediately, including previously canceled
+children still in that grace period. No delayed raw-PID signal is used.
+
+If initial process identity capture fails, on macOS versions without identity-safe
+signaling, or when macOS denies it,
+the launcher uses Foundation's immediate termination request. An uncooperative
+child cannot be safely force-stopped there. A terminal startup failure then
+reports **MPV Couldn’t Be Stopped** instead of waiting indefinitely; cancellation
+still returns to idle and signaling errors are logged without target data.
 
 ## Recent launches and privacy
 
@@ -195,13 +233,19 @@ stored twice. The former `lastMPVLaunchTargets` array and legacy
 `lastMPVLaunchTarget` string remain readable as a one-entry history for
 upgrades; the next history mutation migrates them to the current format.
 
+Malformed current-format batches are skipped independently, preserving other
+valid records. A malformed or empty target invalidates its whole batch rather
+than silently shortening its playlist. Optional malformed titles remain optional.
+
 Storage happens only after mpv accepts at least one target. Choosing any recent
 entry uses the stored resolved values with `remember: false`, so success or
 failure does not reorder or replace the history. Retry preserves this policy,
 including when validation failed or only a valid remainder was opened. The circular **Reopen Most
 Recent** control, matching File-menu command, and Command-R shortcut open the
 complete newest batch through that same path. **Recently Opened** and
-Shift-Command-R open the history page.
+Shift-Command-R open the history page. This command is disabled during validation
+or process loading; Cancel remains available. From failure it navigates
+immediately, and from drop collection it abandons the drop before navigating.
 An individual remove control forgets one batch; **Clear History**
 forgets all batches and removes every current and legacy storage key.
 
@@ -282,7 +326,7 @@ wrapped launch is stored in its `mpv://…` form for **Recently Opened**.
   targets. Terminal automation should invoke mpv directly.
 - Diagnostics include warning and error events emitted after the launcher
   connects to mpv's JSON IPC socket, plus a bounded pre-connection
-  standard-error tail; full debug output remains unavailable.
+  stdout/stderr tail; full debug output remains unavailable.
 - Bare scheme-less web text is normalized only in explicit URL entry points.
 - The app does not verify that a target's codec, site, directory contents, or
   playlist format is playable.

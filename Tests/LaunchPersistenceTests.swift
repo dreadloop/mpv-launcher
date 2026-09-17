@@ -228,6 +228,24 @@ struct LaunchPersistenceTests {
         #expect(fixture.store.recentLaunches.allSatisfy { $0.title == nil })
     }
 
+    @Test("Malformed batches do not hide or narrow valid playlists")
+    @MainActor
+    func recoversIndependentBatches() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let entries: [Any] = [
+            ["targets": ["test:one", "test:two"]],
+            ["targets": 42], "broken", ["title": "No targets"],
+            ["targets": ["test:partial", ""]],
+            ["targets": ["test:last"]]
+        ]
+        fixture.defaults.set(
+            try PropertyListSerialization.data(fromPropertyList: entries, format: .binary, options: 0),
+            forKey: MPVLaunchPersistence.recentLaunchesKey
+        )
+        #expect(fixture.store.recentLaunches.map(\.targets) == [["test:one", "test:two"], ["test:last"]])
+    }
+
     @MainActor
     private struct Fixture {
         let suiteName: String

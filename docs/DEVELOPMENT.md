@@ -102,7 +102,8 @@ A test-only `FakeMPV` executable also exercises the real Foundation `Process`
 and Unix-socket boundary. It verifies the private IPC directory, argument
 separator and target order, successful no-window handoff, all-failed
 diagnostics, pre-connection startup-output capture with its size bound,
-rejection of oversized IPC framing, cancellation, child termination, and
+rejection of oversized IPC framing, stubborn-child cancellation, immediate-exit
+IPC draining, reconnection deadlines, child termination, and
 cleanup. Regression cases cover terminal errors followed by load/fallback,
 stale drop callbacks, retry persistence policy, optional title migration and
 redaction, and stdout/stderr flooding across successful handoff without SIGPIPE,
@@ -293,3 +294,38 @@ Documentation changes are part of the definition of done:
 Prefer precise present-tense statements backed by code or a passing check.
 Record limitations honestly instead of documenting intended behavior as if it
 already exists.
+
+## Audit regression checks
+
+- Use the active test bundle's build directory for FakeMPV discovery, including
+  scratch/release builds; do not fall back to a fixed repository build path.
+- The helper checks all monitoring requests before emitting events. Integration
+  cleanup uses captured process identities even when assertions throw.
+- Test delayed validation completion after Cancel and replacement input.
+- Test a shortcut FIFO and a symlink to a regular shortcut; only the latter
+  resolves as a shortcut. Null-bearing targets must fail before launch.
+- Test a disconnected control socket, successful reconnection, slow connected
+  media, immediate load-and-exit, and a child that permanently ignores SIGTERM.
+- In the app, check history navigation from failure, disabled history navigation
+  during loading, selected accessibility state, and long scrollable failures.
+
+### Follow-up lifecycle regressions
+
+The gated native wrapper fixture waits until the launcher has captured its
+identity, then `exec`s a second executable using argv directly. Tests cover exec
+before cancellation, during the grace period, on app shutdown, and before a
+terminal load failure. Cleanup retains the original process lifetime identity.
+Tests also reject a mismatched birth time and inject unavailable/denied signaling
+to verify the bounded failure path. These tests do not prove macOS 14.0 runtime
+compatibility; inspect undefined symbols as well as testing on the current OS.
+
+Delayed validation tests open a newer URL draft before resolving valid, invalid,
+and mixed batches. Canceling the sheet resumes the original result; submitting
+new input or canceling the operation discards it.
+
+Further regression cases inject initial identity-capture failure: a stubborn
+child must yield a bounded error, while graceful exit and cancellation retain
+their normal outcomes. Picker tests inject events during selection to verify
+that existing-session failure preserves a choice while newer input or shutdown
+discards it. For native verification, hold a launch pending, open the file picker,
+let the old launch fail, then select a readable file; it must be submitted.

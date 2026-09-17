@@ -7,13 +7,14 @@ import Testing
 @MainActor
 struct LauncherViewModelTests {
     @Test("Launches a valid batch once in input order")
-    func launchesValidBatchInOrder() throws {
+    func launchesValidBatchInOrder() async throws {
         let recorder = LaunchRecorder()
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
         )
 
         viewModel.launch(["test:first", "test:second"])
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
 
         #expect(recorder.launches.count == 1)
         #expect(recorder.launches[0].targets == ["test:first", "test:second"])
@@ -26,13 +27,14 @@ struct LauncherViewModelTests {
     }
 
     @Test("Explicit URL entry normalizes a scheme-less web address")
-    func normalizesExplicitURLInput() {
+    func normalizesExplicitURLInput() async {
         let recorder = LaunchRecorder()
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
         )
 
         viewModel.launchURL("  example.com/video  ")
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
 
         #expect(recorder.launches.count == 1)
         #expect(
@@ -42,13 +44,14 @@ struct LauncherViewModelTests {
     }
 
     @Test("An empty batch reports the dedicated failure")
-    func emptyBatchDoesNotLaunch() {
+    func emptyBatchDoesNotLaunch() async {
         let recorder = LaunchRecorder()
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
         )
 
         viewModel.launch([])
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
 
         #expect(recorder.launches.isEmpty)
         guard case .failure(let targets, let description, let failure) =
@@ -62,7 +65,7 @@ struct LauncherViewModelTests {
     }
 
     @Test("An all-invalid batch never creates a session")
-    func allInvalidBatchDoesNotLaunch() {
+    func allInvalidBatchDoesNotLaunch() async {
         let recorder = LaunchRecorder()
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
@@ -72,6 +75,7 @@ struct LauncherViewModelTests {
             "/tmp/missing-\(UUID().uuidString)",
             "also-not-a-url"
         ])
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
 
         #expect(recorder.launches.isEmpty)
         guard case .failure(_, _, let failure) = viewModel.launchState else {
@@ -82,7 +86,7 @@ struct LauncherViewModelTests {
     }
 
     @Test("A mixed batch waits for approval and launches only valid items")
-    func mixedBatchRequiresApproval() {
+    func mixedBatchRequiresApproval() async {
         let recorder = LaunchRecorder()
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
@@ -90,6 +94,7 @@ struct LauncherViewModelTests {
         let missing = "/tmp/missing-\(UUID().uuidString)"
 
         viewModel.launch(["test:first", missing, "test:second"])
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
 
         #expect(recorder.launches.isEmpty)
         #expect(viewModel.isShowingPartialValidationAlert)
@@ -105,7 +110,7 @@ struct LauncherViewModelTests {
     }
 
     @Test("Canceling a mixed-batch prompt starts nothing")
-    func cancelsMixedBatch() {
+    func cancelsMixedBatch() async {
         let recorder = LaunchRecorder()
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
@@ -115,6 +120,7 @@ struct LauncherViewModelTests {
             "test:valid",
             "/tmp/missing-\(UUID().uuidString)"
         ])
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
         viewModel.cancelPartialLaunch()
         viewModel.openRemainingItems()
 
@@ -123,7 +129,7 @@ struct LauncherViewModelTests {
     }
 
     @Test("A long mixed-batch warning summarizes omitted failures")
-    func summarizesLongMixedBatch() {
+    func summarizesLongMixedBatch() async {
         let recorder = LaunchRecorder()
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
@@ -133,6 +139,7 @@ struct LauncherViewModelTests {
         }
 
         viewModel.launch(["test:valid"] + missing)
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
 
         #expect(viewModel.isShowingPartialValidationAlert)
         #expect(viewModel.partialValidationMessage.contains(
@@ -142,15 +149,17 @@ struct LauncherViewModelTests {
     }
 
     @Test("Starting another launch cancels the pending session")
-    func newLaunchCancelsPreviousSession() {
+    func newLaunchCancelsPreviousSession() async {
         let recorder = LaunchRecorder()
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
         )
 
         viewModel.launch("test:first")
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
         let firstSession = recorder.sessions[0]
         viewModel.launch("test:second")
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
 
         #expect(firstSession.cancellationCount == 1)
         #expect(recorder.launches.count == 2)
@@ -158,13 +167,14 @@ struct LauncherViewModelTests {
     }
 
     @Test("Cancel returns to idle and terminates the active session")
-    func cancelLaunch() {
+    func cancelLaunch() async {
         let recorder = LaunchRecorder()
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
         )
 
         viewModel.launch("test:pending")
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
         let session = recorder.sessions[0]
         viewModel.cancelLaunch()
 
@@ -176,13 +186,14 @@ struct LauncherViewModelTests {
     }
 
     @Test("Application termination cancels the pending session")
-    func terminationCancelsLaunch() {
+    func terminationCancelsLaunch() async {
         let recorder = LaunchRecorder()
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
         )
 
         viewModel.launch("test:pending")
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
         let session = recorder.sessions[0]
         viewModel.prepareForApplicationTermination()
 
@@ -190,12 +201,13 @@ struct LauncherViewModelTests {
     }
 
     @Test("A session failure becomes retryable and activates the app")
-    func reportsSessionFailure() {
+    func reportsSessionFailure() async {
         let recorder = LaunchRecorder()
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
         )
         viewModel.launch("test:failure")
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
         let failure = MPVLaunchFailure(
             title: "Failed",
             message: "Could not load",
@@ -215,12 +227,13 @@ struct LauncherViewModelTests {
     }
 
     @Test("Retry starts the failed batch again")
-    func retriesFailedLaunch() {
+    func retriesFailedLaunch() async {
         let recorder = LaunchRecorder()
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
         )
         viewModel.launch(["test:first", "test:second"])
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
         recorder.failLaunch(
             at: 0,
             with: MPVLaunchFailure(
@@ -231,6 +244,7 @@ struct LauncherViewModelTests {
         )
 
         viewModel.retryLaunch()
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
 
         #expect(recorder.launches.count == 2)
         #expect(
@@ -241,24 +255,26 @@ struct LauncherViewModelTests {
     }
 
     @Test("Retry outside a failure state does nothing")
-    func ignoresRetryWhileIdle() {
+    func ignoresRetryWhileIdle() async {
         let recorder = LaunchRecorder()
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
         )
 
         viewModel.retryLaunch()
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
 
         #expect(recorder.launches.isEmpty)
     }
 
     @Test("Dismissing a failure returns to idle")
-    func dismissesFailure() {
+    func dismissesFailure() async {
         let recorder = LaunchRecorder()
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
         )
         viewModel.launch("/tmp/missing-\(UUID().uuidString)")
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
 
         viewModel.dismissFailure()
 
@@ -269,12 +285,13 @@ struct LauncherViewModelTests {
     }
 
     @Test("A session success requests launcher termination")
-    func completesSuccessfulLaunch() {
+    func completesSuccessfulLaunch() async {
         let recorder = LaunchRecorder()
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
         )
         viewModel.launch("test:success")
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
 
         recorder.completeLaunch(at: 0)
 
@@ -282,7 +299,7 @@ struct LauncherViewModelTests {
     }
 
     @Test("Showing Recents exposes the stored history")
-    func showsRecentLaunches() {
+    func showsRecentLaunches() async {
         let recorder = LaunchRecorder()
         recorder.recentLaunches = [.init(targets: ["test:one"])]
         let viewModel = LauncherViewModel(
@@ -296,7 +313,7 @@ struct LauncherViewModelTests {
     }
 
     @Test("Reopen Most Recent opens the newest complete batch without promotion")
-    func reopensMostRecentBatchWithoutPromotion() {
+    func reopensMostRecentBatchWithoutPromotion() async {
         let recorder = LaunchRecorder()
         recorder.recentLaunches = [
             .init(targets: ["test:newest", "test:second"]),
@@ -308,6 +325,7 @@ struct LauncherViewModelTests {
         )
 
         viewModel.reopenMostRecentLaunch()
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
 
         #expect(recorder.launches.count == 1)
         #expect(
@@ -320,13 +338,14 @@ struct LauncherViewModelTests {
     }
 
     @Test("Reopen Most Recent does nothing when history is empty")
-    func ignoresReopenMostRecentWithoutHistory() {
+    func ignoresReopenMostRecentWithoutHistory() async {
         let recorder = LaunchRecorder()
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
         )
 
         viewModel.reopenMostRecentLaunch()
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
 
         #expect(recorder.launches.isEmpty)
         #expect(!viewModel.hasRecentLaunches)
@@ -334,7 +353,7 @@ struct LauncherViewModelTests {
     }
 
     @Test("A selected recent batch opens without changing history order")
-    func opensRecentBatchWithoutPromotion() {
+    func opensRecentBatchWithoutPromotion() async {
         let recorder = LaunchRecorder()
         recorder.recentLaunches = [
             .init(targets: ["test:newest"]),
@@ -345,6 +364,7 @@ struct LauncherViewModelTests {
         )
 
         viewModel.reopenRecentLaunch(recorder.recentLaunches[1])
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
 
         #expect(recorder.launches.count == 1)
         #expect(recorder.launches[0].targets == ["test:older", "test:second"])
@@ -354,7 +374,7 @@ struct LauncherViewModelTests {
     }
 
     @Test("Removing recent batches updates history and keeps the page open")
-    func removesRecentBatches() {
+    func removesRecentBatches() async {
         let recorder = LaunchRecorder()
         let newest = MPVLaunchPersistence.RecentLaunch(
             targets: ["test:newest"]
@@ -383,7 +403,7 @@ struct LauncherViewModelTests {
     }
 
     @Test("Clearing recent launches delegates to storage and updates availability")
-    func clearsStoredBatch() {
+    func clearsStoredBatch() async {
         let recorder = LaunchRecorder()
         recorder.recentLaunches = [.init(targets: ["test:one"])]
         let viewModel = LauncherViewModel(
@@ -398,17 +418,19 @@ struct LauncherViewModelTests {
         #expect(viewModel.isShowingRecentLaunchesPage)
     }
     @Test("Retry preserves a recent launch's no-promotion policy")
-    func recentRetryDoesNotPromote() {
+    func recentRetryDoesNotPromote() async {
         let recorder = LaunchRecorder()
         let model = LauncherViewModel(dependencies: recorder.dependencies())
         model.reopenRecentLaunch(.init(targets: ["test:older"]))
+        #expect(await TestSupport.waitUntil { !model.isValidating })
         recorder.failLaunch(at: 0, with: .init(title: "Failed", message: "fixture", details: nil))
         model.retryLaunch()
+        #expect(await TestSupport.waitUntil { !model.isValidating })
         #expect(recorder.launches.map(\.remember) == [false, false])
     }
 
     @Test("Validation failure and mixed-batch retry preserve no-promotion")
-    func recentValidationRetryDoesNotPromote() {
+    func recentValidationRetryDoesNotPromote() async {
         let recorder = LaunchRecorder()
         var valid = false
         var deps = recorder.dependencies()
@@ -418,14 +440,18 @@ struct LauncherViewModelTests {
         }
         let model = LauncherViewModel(dependencies: deps)
         model.reopenRecentLaunch(.init(targets: ["test:older"]))
+        #expect(await TestSupport.waitUntil { !model.isValidating })
         valid = true
         model.retryLaunch()
+        #expect(await TestSupport.waitUntil { !model.isValidating })
         #expect(recorder.launches.count == 1)
         #expect(!recorder.launches[0].remember)
         model.reopenRecentLaunch(.init(targets: ["test:older", "missing-without-scheme"]))
+        #expect(await TestSupport.waitUntil { !model.isValidating })
         model.openRemainingItems()
         recorder.failLaunch(at: 1, with: .init(title: "Failed", message: "fixture", details: nil))
         model.retryLaunch()
+        #expect(await TestSupport.waitUntil { !model.isValidating })
         #expect(recorder.launches.map(\.remember) == [false, false, false])
     }
 
@@ -436,8 +462,10 @@ struct LauncherViewModelTests {
             let model = LauncherViewModel(dependencies: recorder.dependencies())
             #expect(model.handleDrop(providers: [NSItemProvider()]))
             model.launch("test:new")
+        #expect(await TestSupport.waitUntil { !model.isValidating })
             recorder.dropCallbacks[0](result, "fixture failure")
             await drainMainQueue()
+        #expect(await TestSupport.waitUntil { !model.isValidating })
             #expect(recorder.launches.map(\.targets) == [["test:new"]])
             #expect(recorder.sessions[0].cancellationCount == 0)
             guard case .loading = model.launchState else {
@@ -456,6 +484,7 @@ struct LauncherViewModelTests {
         recorder.dropCallbacks[0]("test:stale", nil)
         recorder.dropCallbacks[1]("test:first", nil)
         await drainMainQueue()
+        #expect(await TestSupport.waitUntil { !model.isValidating })
         #expect(recorder.launches.map(\.targets) == [["test:first", "test:second"]])
     }
 
@@ -472,6 +501,7 @@ struct LauncherViewModelTests {
             }
             recorder.dropCallbacks[0]("test:stale", nil)
             await drainMainQueue()
+        #expect(await TestSupport.waitUntil { !model.isValidating })
             #expect(recorder.launches.isEmpty)
         }
     }
@@ -481,6 +511,7 @@ struct LauncherViewModelTests {
         let recorder = LaunchRecorder()
         let model = LauncherViewModel(dependencies: recorder.dependencies())
         model.launch("test:pending")
+        #expect(await TestSupport.waitUntil { !model.isValidating })
         model.launchURLFromClipboard()
         #expect(recorder.sessions[0].cancellationCount == 1)
         guard case .failure(let targets, _, _) = model.launchState else {
@@ -488,9 +519,11 @@ struct LauncherViewModelTests {
         }
         #expect(targets.isEmpty)
         model.launch("test:pending-again")
+        #expect(await TestSupport.waitUntil { !model.isValidating })
         _ = model.handleDrop(providers: [NSItemProvider()])
         recorder.dropCallbacks[0](nil, "unreadable")
         await drainMainQueue()
+        #expect(await TestSupport.waitUntil { !model.isValidating })
         #expect(recorder.sessions[1].cancellationCount == 1)
         guard case .failure = model.launchState else {
             Issue.record("Expected drop failure"); return
@@ -498,7 +531,7 @@ struct LauncherViewModelTests {
     }
 
     @Test("URL sheet presentation does not replace history, loading or failure")
-    func urlSheetPreservesUnderlyingState() {
+    func urlSheetPreservesUnderlyingState() async {
         let recorder = LaunchRecorder()
         recorder.recentLaunches = [.init(targets: ["test:recent"])]
         let model = LauncherViewModel(dependencies: recorder.dependencies())
@@ -507,6 +540,7 @@ struct LauncherViewModelTests {
         #expect(model.isShowingURLSheet && model.isShowingRecentLaunchesPage)
         model.isShowingURLSheet = false
         model.launch("test:pending")
+        #expect(await TestSupport.waitUntil { !model.isValidating })
         model.showURLInput()
         model.isShowingURLSheet = false
         #expect(recorder.sessions[0].cancellationCount == 0)
@@ -518,11 +552,13 @@ struct LauncherViewModelTests {
     }
 
     @Test("Callbacks from a replaced session cannot terminate or overwrite the app")
-    func ignoresStaleSessionCallbacks() {
+    func ignoresStaleSessionCallbacks() async {
         let recorder = LaunchRecorder()
         let model = LauncherViewModel(dependencies: recorder.dependencies())
         model.launch("test:old")
+        #expect(await TestSupport.waitUntil { !model.isValidating })
         model.launch("test:new")
+        #expect(await TestSupport.waitUntil { !model.isValidating })
         recorder.failLaunch(at: 0, with: .init(title: "Failed", message: "fixture", details: nil))
         recorder.completeLaunch(at: 0)
         #expect(recorder.terminationCount == 0)
@@ -530,6 +566,155 @@ struct LauncherViewModelTests {
             Issue.record("Stale callback replaced state"); return
         }
         #expect(targets == ["test:new"])
+    }
+
+    @Test("Canceled or superseded validation cannot launch or present an alert", arguments: [false, true])
+    func delayedValidation(_ replace: Bool) async {
+        let recorder = LaunchRecorder()
+        var dependencies = recorder.dependencies()
+        var continuation: CheckedContinuation<Result<MPVProcessManager.ValidatedTarget, MPVLaunchFailure>, Never>?
+        dependencies.validatedTarget = { target in
+            if target == "test:slow" {
+                return await withCheckedContinuation { continuation = $0 }
+            }
+            return MPVProcessManager.validatedTarget(target)
+        }
+        let model = LauncherViewModel(dependencies: dependencies)
+        model.launch(["test:slow", "missing"])
+        #expect(await TestSupport.waitUntil { continuation != nil })
+        if replace { model.launch("test:new") } else { model.cancelLaunch() }
+        continuation?.resume(returning: MPVProcessManager.validatedTarget("test:slow"))
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+        await drainMainQueue()
+        #expect(!model.isShowingPartialValidationAlert)
+        #expect(recorder.launches.map(\.targets) == (replace ? [["test:new"]] : []))
+    }
+
+    @Test("Recents is disabled during launch and navigates immediately from failure")
+    func recentsAcrossScreens() async {
+        let recorder = LaunchRecorder()
+        recorder.recentLaunches = [.init(targets: ["test:recent"])]
+        let model = LauncherViewModel(dependencies: recorder.dependencies())
+        model.launch("test:pending")
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+        #expect(!model.canShowRecentLaunches)
+        model.showRecentLaunches()
+        #expect(!model.isShowingRecentLaunchesPage)
+        recorder.failLaunch(at: 0, with: .init(title: "Failed", message: "fixture", details: nil))
+        #expect(model.canShowRecentLaunches)
+        model.showRecentLaunches()
+        #expect(model.isShowingRecentLaunchesPage)
+        guard case .idle = model.launchState else { Issue.record("History remained hidden"); return }
+    }
+
+    @Test("Validation outcomes wait for a newer URL draft", arguments: ["valid", "invalid", "mixed"])
+    func validationPreservesURLDraft(_ outcome: String) async {
+        let recorder = LaunchRecorder()
+        var dependencies = recorder.dependencies()
+        var continuation: CheckedContinuation<Result<MPVProcessManager.ValidatedTarget, MPVLaunchFailure>, Never>?
+        dependencies.validatedTarget = { target in
+            if target == "test:slow" { return await withCheckedContinuation { continuation = $0 } }
+            return MPVProcessManager.validatedTarget(target)
+        }
+        let model = LauncherViewModel(dependencies: dependencies)
+        model.launch(outcome == "mixed" ? ["test:slow", "missing"] : ["test:slow"], remember: false)
+        #expect(await TestSupport.waitUntil { continuation != nil })
+        model.showURLInput()
+        model.inputURL = "https://example.com/unfinished-draft"
+        continuation?.resume(returning: MPVProcessManager.validatedTarget(outcome == "invalid" ? "missing" : "test:slow"))
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+        #expect(model.isShowingURLSheet)
+        #expect(model.inputURL == "https://example.com/unfinished-draft")
+        #expect(recorder.launches.isEmpty)
+        #expect(!model.isShowingPartialValidationAlert)
+        model.isShowingURLSheet = false
+        switch outcome {
+        case "valid":
+            #expect(recorder.launches.map(\.targets) == [["test:slow"]])
+            #expect(recorder.launches.first?.remember == false)
+        case "mixed":
+            #expect(model.isShowingPartialValidationAlert)
+            model.openRemainingItems()
+            #expect(recorder.launches.first?.remember == false)
+        default:
+            guard case .failure = model.launchState else { Issue.record("Missing deferred failure"); return }
+        }
+    }
+
+    @Test("Submitting a URL or canceling invalidates deferred validation", arguments: [false, true])
+    func replacesDeferredValidation(_ submitURL: Bool) async {
+        let recorder = LaunchRecorder()
+        var dependencies = recorder.dependencies()
+        var continuation: CheckedContinuation<Result<MPVProcessManager.ValidatedTarget, MPVLaunchFailure>, Never>?
+        dependencies.validatedTarget = { target in
+            if target == "test:slow" { return await withCheckedContinuation { continuation = $0 } }
+            return MPVProcessManager.validatedTarget(target)
+        }
+        let model = LauncherViewModel(dependencies: dependencies)
+        model.launch("test:slow")
+        #expect(await TestSupport.waitUntil { continuation != nil })
+        model.showURLInput()
+        continuation?.resume(returning: MPVProcessManager.validatedTarget("test:slow"))
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+        if submitURL { model.launchURL("https://example.com/new") }
+        else { model.cancelLaunch() }
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+        #expect(recorder.launches.map(\.targets) == (submitURL ? [["https://example.com/new"]] : []))
+        #expect(!model.isShowingURLSheet)
+    }
+
+    @Test("An existing launch failure does not discard a picker selection", arguments: [false, true])
+    func pickerSurvivesFailure(_ cancelPicker: Bool) async throws {
+        let directory = try TestSupport.temporaryDirectory()
+        defer { TestSupport.removeTemporaryItem(directory) }
+        let recorder = LaunchRecorder()
+        var dependencies = recorder.dependencies()
+        dependencies.chooseFiles = {
+            recorder.failLaunch(at: 0, with: .init(title: "Failed", message: "fixture", details: nil))
+            return cancelPicker ? nil : [directory]
+        }
+        let model = LauncherViewModel(dependencies: dependencies)
+        model.launch("test:pending")
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+        model.openFilePicker()
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+        #expect(recorder.launches.map(\.targets) == (cancelPicker
+            ? [["test:pending"]] : [["test:pending"], [directory.path]]))
+        if cancelPicker {
+            guard case .failure = model.launchState else { Issue.record("Failure was lost"); return }
+        }
+    }
+
+    @Test("Newer input and shutdown supersede picker results", arguments: ["launch", "cancel", "url", "picker", "shutdown", "ready"])
+    func supersededPicker(_ action: String) async throws {
+        let directory = try TestSupport.temporaryDirectory()
+        defer { TestSupport.removeTemporaryItem(directory) }
+        let recorder = LaunchRecorder()
+        var model: LauncherViewModel!
+        var dependencies = recorder.dependencies()
+        var pickerCount = 0
+        dependencies.chooseFiles = {
+            pickerCount += 1
+            if pickerCount > 1 { return nil }
+            switch action {
+            case "launch": model.launch("test:new")
+            case "cancel": model.cancelLaunch()
+            case "url": model.showURLInput()
+            case "picker": model.openFilePicker()
+            case "shutdown": model.prepareForApplicationTermination()
+            default: recorder.completeLaunch(at: 0)
+            }
+            return [directory]
+        }
+        model = LauncherViewModel(dependencies: dependencies)
+        defer { model = nil }
+        model.launch("test:pending")
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+        model.openFilePicker()
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+        #expect(recorder.launches.map(\.targets) == (action == "launch"
+            ? [["test:pending"], ["test:new"]] : [["test:pending"]]))
+        if action == "url" { #expect(model.isShowingURLSheet) }
     }
 
     private func drainMainQueue() async {

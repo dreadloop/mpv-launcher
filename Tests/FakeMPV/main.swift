@@ -74,12 +74,62 @@ private func send(_ lines: [String], to descriptor: Int32) {
     )
 }
 
+
+private func receiveMonitoringRequests(from descriptor: Int32) -> Bool {
+    var timeout = timeval(tv_sec: 2, tv_usec: 0)
+    _ = setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+    var data = Data()
+    var buffer = [UInt8](repeating: 0, count: 4096)
+    while data.filter({ $0 == 10 }).count < 5, data.count < 16_384 {
+        let count = Darwin.read(descriptor, &buffer, buffer.count)
+        guard count > 0 else { return false }
+        data.append(buffer, count: count)
+    }
+    let commands = data.split(separator: 10).compactMap { line -> String? in
+        guard let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+              let command = object["command"] as? [Any] else { return nil }
+        return command.map { String(describing: $0) }.joined(separator: " ")
+    }
+    return Set(commands) == Set([
+        "request_log_messages warn", "observe_property 2 media-title",
+        "get_property file-format", "get_property idle-active", "observe_property 1 idle-active"
+    ])
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 if let recordPath = ProcessInfo.processInfo.environment[
     "FAKE_MPV_ARGUMENT_RECORD"
 ] {
     let data = try? JSONSerialization.data(withJSONObject: arguments)
     try? data?.write(to: URL(fileURLWithPath: recordPath))
+}
+
+// The gate guarantees that the launcher captures the wrapper identity before
+// exec. Use argv directly, just like a native wrapper; never interpolate targets.
+if let executable = ProcessInfo.processInfo.environment["FAKE_MPV_EXEC_PATH"],
+   let record = ProcessInfo.processInfo.environment["FAKE_MPV_ARGUMENT_RECORD"] {
+    signal(SIGTERM, SIG_IGN)
+    alarm(15) // Last-resort fixture cleanup, including throwing test paths.
+    try! Data().write(to: URL(fileURLWithPath: record + ".before-exec"))
+    while !FileManager.default.fileExists(atPath: record + ".exec") {
+        Thread.sleep(forTimeInterval: 0.01)
+    }
+    unsetenv("FAKE_MPV_EXEC_PATH")
+    setenv("FAKE_MPV_DID_EXEC", "1", 1)
+    let strings = ([executable] + arguments).map { strdup($0) }
+    var argv = strings + [nil]
+    _ = argv.withUnsafeMutableBufferPointer { execv(executable, $0.baseAddress!) }
+    exit(6)
+}
+
+if ProcessInfo.processInfo.environment["FAKE_MPV_DID_EXEC"] == "1",
+   targets(from: arguments).first == "integration://stubborn" {
+    signal(SIGTERM, SIG_IGN)
+    if let record = ProcessInfo.processInfo.environment["FAKE_MPV_ARGUMENT_RECORD"] {
+        try! Data().write(to: URL(fileURLWithPath: record + ".after-exec"))
+    }
+    // No IPC dependency: cancellation may have removed the directory before exec.
+    while true { pause() }
 }
 
 // These scenarios exit before creating an IPC socket, reproducing failures
@@ -117,8 +167,41 @@ let client = Darwin.accept(server, nil, nil)
 guard client >= 0 else { exit(3) }
 defer { Darwin.close(client) }
 
+guard receiveMonitoringRequests(from: client) else { exit(4) }
+
 let scenario = targets(from: arguments).first ?? ""
 switch scenario {
+case "integration://stubborn":
+    signal(SIGTERM, SIG_IGN)
+    if let record = ProcessInfo.processInfo.environment["FAKE_MPV_ARGUMENT_RECORD"] {
+        try? Data().write(to: URL(fileURLWithPath: record + ".ready"))
+    }
+    while true { pause() }
+case "integration://immediate-success":
+    send([#"{"event":"file-loaded"}"#], to: client)
+    exit(0)
+case "integration://immediate-failure":
+    send([#"{"event":"log-message","level":"error","text":"final diagnostic"}"#], to: client)
+    exit(7)
+case "integration://disconnect", "integration://reconnect", "integration://disconnect-loaded":
+    if scenario.hasSuffix("disconnect-loaded") {
+        send([#"{"event":"file-loaded"}"#], to: client)
+    }
+    Darwin.shutdown(client, SHUT_RDWR)
+    if scenario.hasSuffix("reconnect") {
+        let replacement = Darwin.accept(server, nil, nil)
+        guard replacement >= 0, receiveMonitoringRequests(from: replacement) else { exit(5) }
+        send([#"{"event":"file-loaded"}"#], to: replacement)
+        Thread.sleep(forTimeInterval: 10)
+        Darwin.close(replacement)
+        exit(0)
+    }
+    Darwin.close(server)
+    Darwin.unlink(path)
+    while true { pause() }
+case "integration://slow-load":
+    Thread.sleep(forTimeInterval: 5.5)
+    send([#"{"event":"file-loaded"}"#], to: client)
 case "integration://success":
     send([
         #"{"event":"log-message","prefix":"fixture","level":"warn","text":"harmless startup warning\n"}"#,
@@ -137,8 +220,7 @@ case "integration://terminal-late-load", "integration://terminal-after-load":
         oversized.append(0x0A)
         send(oversized, to: client)
     }
-    Thread.sleep(forTimeInterval: 1.2)
-    exit(0)
+    while true { pause() }
 case "integration://title", "integration://unsafe-title":
     let title = scenario == "integration://title"
         ? "A Distinct Movie Title"

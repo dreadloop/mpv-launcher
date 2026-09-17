@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import Testing
 @testable import MPVLauncher
 
@@ -106,6 +107,30 @@ struct WeblocValidationTests {
         let failure = try #require(validationFailure(for: file))
         #expect(failure.title == "Internet Shortcut Is Too Large")
         #expect(failure.details == "MPV Launcher accepts .webloc files up to 1 MB.")
+    }
+
+    @Test("Rejects a shortcut FIFO without waiting for a writer")
+    func rejectsFIFO() async throws {
+        let root = try TestSupport.temporaryDirectory()
+        defer { TestSupport.removeTemporaryItem(root) }
+        let fifo = root.appendingPathComponent("pipe.webloc")
+        #expect(mkfifo(fifo.path, 0o600) == 0)
+        let result = await Task.detached {
+            MPVProcessManager.validatedTarget(fifo.path)
+        }.value
+        guard case .failure(let failure) = result else { Issue.record("Accepted FIFO"); return }
+        #expect(failure.title == "Invalid Internet Shortcut")
+    }
+
+    @Test("Symlinks to regular shortcuts remain supported")
+    func shortcutSymlink() throws {
+        let root = try TestSupport.temporaryDirectory()
+        defer { TestSupport.removeTemporaryItem(root) }
+        let file = root.appendingPathComponent("original.webloc")
+        let link = root.appendingPathComponent("link.webloc")
+        try TestSupport.writeWebloc(urlString: "https://example.com/video", to: file)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        #expect(try MPVProcessManager.validatedTarget(link.path).get().resolved == "https://example.com/video")
     }
 
     @MainActor

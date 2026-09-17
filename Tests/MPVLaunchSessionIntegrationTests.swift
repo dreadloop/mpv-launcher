@@ -27,7 +27,9 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(Array(session.launchArguments.dropFirst()) == ["--"] + targets)
 
         try session.start()
-        let processID = session.processIdentifier
+        let cleanupToken = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(cleanupToken); session.cancel() }
+
         let becameReady = await TestSupport.waitUntil {
             didBecomeReady
         }
@@ -41,7 +43,7 @@ struct MPVLaunchSessionIntegrationTests {
 
         let recorded = try fixture.recordedArguments()
         #expect(Array(recorded.dropFirst()) == ["--"] + targets)
-        Darwin.kill(processID, SIGTERM)
+
     }
 
     @Test("Retains a failed entry until idle and surfaces diagnostics")
@@ -59,6 +61,8 @@ struct MPVLaunchSessionIntegrationTests {
         )
 
         try session.start()
+        let cleanupToken = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(cleanupToken); session.cancel() }
         let didFail = await TestSupport.waitUntil {
             receivedFailure != nil
         }
@@ -105,6 +109,8 @@ struct MPVLaunchSessionIntegrationTests {
         )
 
         try session.start()
+        let cleanupToken = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(cleanupToken); session.cancel() }
         let didStart = await TestSupport.waitUntil {
             session.isProcessRunning
                 && FileManager.default.fileExists(
@@ -141,6 +147,8 @@ struct MPVLaunchSessionIntegrationTests {
         )
 
         try session.start()
+        let cleanupToken = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(cleanupToken); session.cancel() }
         let didFail = await TestSupport.waitUntil {
             receivedFailure != nil
         }
@@ -172,6 +180,8 @@ struct MPVLaunchSessionIntegrationTests {
         )
 
         try session.start()
+        let cleanupToken = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(cleanupToken); session.cancel() }
         let didFail = await TestSupport.waitUntil {
             receivedFailure != nil
         }
@@ -207,6 +217,8 @@ struct MPVLaunchSessionIntegrationTests {
             onFailure: { receivedFailure = $0 }
         )
         let session = try #require(launchedSession)
+        let cleanupToken = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(cleanupToken); session.cancel() }
         #expect(fixture.persistence.recentLaunches.isEmpty)
 
         let becameReady = await TestSupport.waitUntil {
@@ -220,7 +232,7 @@ struct MPVLaunchSessionIntegrationTests {
                 == ["integration://title"]
         )
         #expect(fixture.persistence.recentLaunches.first?.title == "A Distinct Movie Title")
-        Darwin.kill(session.processIdentifier, SIGTERM)
+
     }
 
     @Test("A failed launch preserves the prior remembered batch")
@@ -238,7 +250,9 @@ struct MPVLaunchSessionIntegrationTests {
             onReady: {},
             onFailure: { receivedFailure = $0 }
         )
-        _ = try #require(launchedSession)
+        let session = try #require(launchedSession)
+        let cleanupToken = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(cleanupToken); session.cancel() }
         let didFail = await TestSupport.waitUntil {
             receivedFailure != nil
         }
@@ -265,6 +279,8 @@ struct MPVLaunchSessionIntegrationTests {
             onFailure: { failures.append($0) }
         )
         try session.start()
+        let cleanupToken = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(cleanupToken); session.cancel() }
         let finished = await TestSupport.waitUntil { !failures.isEmpty }
         #expect(finished)
         #expect(readyCount == 0)
@@ -288,7 +304,9 @@ struct MPVLaunchSessionIntegrationTests {
             onFailure: { _ in Issue.record("Unexpected failure") }
         )
         try session.start()
-        defer { if session.isProcessRunning { Darwin.kill(session.processIdentifier, SIGTERM) } }
+        let cleanupToken = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(cleanupToken); session.cancel() }
+
         let resultURL = URL(fileURLWithPath: fixture.argumentRecordURL.path + ".stderr-result")
         let finished = await TestSupport.waitUntil {
             ready && FileManager.default.fileExists(atPath: resultURL.path)
@@ -317,7 +335,9 @@ struct MPVLaunchSessionIntegrationTests {
             onFailure: { _ in Issue.record("Unexpected failure") }
         )
         try session.start()
-        defer { if session.isProcessRunning { Darwin.kill(session.processIdentifier, SIGTERM) } }
+        let cleanupToken = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(cleanupToken); session.cancel() }
+
         let finished = await TestSupport.waitUntil { ready }
         #expect(finished)
         switch scenario {
@@ -325,6 +345,206 @@ struct MPVLaunchSessionIntegrationTests {
         case "title-next-file": #expect(title == "Accepted Movie")
         default: #expect(title == nil)
         }
+    }
+
+    @Test("Immediate exit drains buffered events", arguments: ["immediate-success", "immediate-failure"])
+    func immediateExit(_ scenario: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var ready = false
+        var failure: MPVLaunchFailure?
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL, targets: ["integration://" + scenario],
+            environment: fixture.environment,
+            onReady: { _ in ready = true }, onFailure: { failure = $0 }
+        )
+        try session.start()
+        let token = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(token); session.cancel() }
+        #expect(await TestSupport.waitUntil { ready || failure != nil })
+        if scenario == "immediate-success" {
+            #expect(ready && failure == nil)
+        } else {
+            #expect(!ready)
+            #expect(failure?.details?.contains("final diagnostic") == true)
+        }
+    }
+
+    @Test("Cancellation kills a child that permanently ignores SIGTERM", arguments: [false, true])
+    func stubbornCancellation(_ appTermination: Bool) async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL, targets: ["integration://stubborn"],
+            environment: fixture.environment,
+            onReady: { _ in Issue.record("Unexpected success") },
+            onFailure: { _ in Issue.record("Unexpected failure callback") }
+        )
+        try session.start()
+        let token = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(token); session.cancel() }
+        #expect(await TestSupport.waitUntil {
+            FileManager.default.fileExists(atPath: fixture.argumentRecordURL.path + ".ready")
+        })
+        if appTermination { session.cancelForApplicationTermination() } else { session.cancel() }
+        #expect(await TestSupport.waitUntil { !session.isProcessRunning })
+    }
+
+    @Test("Monitoring recovers or fails within a deadline without timing out connected media",
+          arguments: ["disconnect", "reconnect", "disconnect-loaded", "slow-load"])
+    func monitoringRecovery(_ scenario: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var ready = false
+        var failure: MPVLaunchFailure?
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL, targets: ["integration://" + scenario],
+            environment: fixture.environment,
+            onReady: { _ in ready = true }, onFailure: { failure = $0 }
+        )
+        try session.start()
+        let token = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(token); session.cancel() }
+        #expect(await TestSupport.waitUntil(timeoutNanoseconds: 8_000_000_000) { ready || failure != nil })
+        if scenario == "disconnect" {
+            #expect(!ready)
+            #expect(failure?.details?.contains("connection was lost") == true)
+            #expect(!session.isProcessRunning)
+        } else { #expect(ready && failure == nil) }
+    }
+
+    @Test("Wrapper exec does not invalidate cancellation", arguments: ["cancel", "grace", "shutdown", "pending-shutdown"])
+    func wrapperExecCancellation(_ action: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let replacement = fixture.directoryURL.appendingPathComponent("ReplacementMPV")
+        try FileManager.default.copyItem(at: fixture.executableURL, to: replacement)
+        var environment = fixture.environment
+        environment["FAKE_MPV_EXEC_PATH"] = replacement.path
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL, targets: ["integration://stubborn"],
+            environment: environment, onReady: { _ in Issue.record("Unexpected ready") },
+            onFailure: { _ in Issue.record("Unexpected failure callback") }
+        )
+        try session.start()
+        let cleanupIdentity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(cleanupIdentity); session.cancel() }
+        #expect(await TestSupport.waitUntil {
+            FileManager.default.fileExists(atPath: fixture.argumentRecordURL.path + ".before-exec")
+        })
+        if action == "grace" || action == "pending-shutdown" { session.cancel() }
+        let initialVersion = MPVLaunchSession.auditToken(for: session.processIdentifier)?.val.7
+        try Data().write(to: URL(fileURLWithPath: fixture.argumentRecordURL.path + ".exec"))
+        // Canceled sessions no longer connect IPC, so use the changed image token.
+        let didExec = await TestSupport.waitUntil {
+            FileManager.default.fileExists(atPath: fixture.argumentRecordURL.path + ".after-exec")
+        }
+        try #require(didExec)
+        let newToken = try #require(MPVLaunchSession.auditToken(for: session.processIdentifier))
+        #expect(newToken.val.7 != initialVersion)
+        #expect(session.isProcessRunning)
+        switch action {
+        case "cancel": session.cancel()
+        case "shutdown": session.cancelForApplicationTermination()
+        case "pending-shutdown": MPVLaunchSession.terminatePendingChildren()
+        default: break
+        }
+        let stopped = await TestSupport.waitUntil { !session.isProcessRunning }
+        #expect(stopped)
+    }
+
+    @Test("Terminal failure stops the executable reached through a wrapper")
+    func wrapperExecFailure() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let replacement = fixture.directoryURL.appendingPathComponent("ReplacementMPV")
+        try FileManager.default.copyItem(at: fixture.executableURL, to: replacement)
+        var environment = fixture.environment
+        environment["FAKE_MPV_EXEC_PATH"] = replacement.path
+        var failure: MPVLaunchFailure?
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL, targets: ["integration://terminal-late-load"],
+            environment: environment, onReady: { _ in Issue.record("Unexpected ready") },
+            onFailure: { failure = $0 }
+        )
+        try session.start()
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(await TestSupport.waitUntil {
+            FileManager.default.fileExists(atPath: fixture.argumentRecordURL.path + ".before-exec")
+        })
+        try Data().write(to: URL(fileURLWithPath: fixture.argumentRecordURL.path + ".exec"))
+        #expect(await TestSupport.waitUntil { failure != nil })
+        #expect(failure?.details?.contains("returned to idle") == true)
+        #expect(!session.isProcessRunning)
+    }
+
+    @Test("A mismatched process birth time refuses signaling")
+    func rejectsMismatchedIdentity() throws {
+        let identity = try #require(MPVChildIdentity.capture(pid: getpid()))
+        let stale = MPVChildIdentity(pid: identity.pid, birthTime: identity.birthTime + 1)
+        // SIGCONT is harmless even if the guard regresses.
+        #expect(stale.send(SIGCONT) == .exitedOrReplaced)
+    }
+
+    @Test("Unavailable or denied safe signaling reports a bounded terminal failure", arguments: ["unavailable", "denied", "missing-identity"])
+    func unavailableSafeSignaling(_ mode: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var failures: [MPVLaunchFailure] = []
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL, targets: ["integration://terminal-late-load"],
+            environment: fixture.environment,
+            captureIdentity: { mode == "missing-identity" ? nil : MPVChildIdentity.capture(pid: $0) },
+            signalChild: { _, _ in
+                #expect(mode != "missing-identity")
+                return mode == "denied" ? .failed(EPERM) : .unavailable
+            },
+            onReady: { _ in Issue.record("Unexpected ready") },
+            onFailure: { failures.append($0) }
+        )
+        try session.start()
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(await TestSupport.waitUntil { !failures.isEmpty })
+        #expect(failures.count == 1)
+        #expect(failures.first?.title == "MPV Couldn’t Be Stopped")
+        #expect(session.isProcessRunning)
+        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
+    }
+
+    @Test("Missing identity still permits graceful exit and silent cancellation", arguments: [false, true])
+    func missingIdentityGracefulStop(_ cancel: Bool) async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var failures: [MPVLaunchFailure] = []
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL,
+            targets: [cancel ? "integration://wait" : "integration://failure"],
+            environment: fixture.environment,
+            captureIdentity: { _ in nil },
+            signalChild: { _, _ in Issue.record("Signaled without original identity"); return .unavailable },
+            onReady: { _ in Issue.record("Unexpected ready") },
+            onFailure: { failures.append($0) }
+        )
+        try session.start()
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        if cancel {
+            #expect(await TestSupport.waitUntil { FileManager.default.fileExists(atPath: fixture.argumentRecordURL.path) })
+            session.cancel()
+        }
+        #expect(await TestSupport.waitUntil { !session.isProcessRunning })
+        if !cancel { #expect(await TestSupport.waitUntil { !failures.isEmpty }) }
+        #expect(failures.count == (cancel ? 0 : 1))
+        #expect(failures.first?.title != "MPV Couldn’t Be Stopped")
+        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
+    }
+
+    private func cleanupChild(_ identity: MPVChildIdentity?) {
+        guard let identity else { return }
+        let result = identity.send(SIGKILL)
+        #expect(result == .sent || result == .exitedOrReplaced)
     }
 
     private func assertMonitoringFailure(
@@ -344,6 +564,8 @@ struct MPVLaunchSessionIntegrationTests {
         )
 
         try session.start()
+        let cleanupToken = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(cleanupToken); session.cancel() }
         let didFail = await TestSupport.waitUntil {
             receivedFailure != nil
         }
@@ -418,27 +640,10 @@ struct MPVLaunchSessionIntegrationTests {
         }
 
         private static func findFakeMPV() -> URL? {
-            let sourceRoot = URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent()
-                .deletingLastPathComponent()
-            let directCandidates = [
-                sourceRoot.appendingPathComponent(
-                    ".build/out/Products/Debug/FakeMPV"
-                ),
-                sourceRoot.appendingPathComponent(
-                    ".build/debug/FakeMPV"
-                )
-            ]
-            if let direct = directCandidates.first(where: {
-                FileManager.default.isExecutableFile(atPath: $0.path)
-            }) {
-                return direct
-            }
-
             let directories = [
                 URL(fileURLWithPath: CommandLine.arguments[0])
                     .deletingLastPathComponent(),
-                Bundle.main.bundleURL.deletingLastPathComponent()
+                Bundle(for: TestBundleMarker.self).bundleURL.deletingLastPathComponent()
             ]
 
             for directory in directories {
@@ -461,3 +666,5 @@ struct MPVLaunchSessionIntegrationTests {
 private enum IntegrationFixtureError: Error {
     case invalidTarget
 }
+
+private final class TestBundleMarker: NSObject {}
