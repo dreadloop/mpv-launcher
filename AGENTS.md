@@ -115,6 +115,22 @@ If a production Swift file is added, removed, or renamed, update both:
 6. Perform the relevant manual smoke checks from `docs/DEVELOPMENT.md`.
 7. Update documentation in the same change. Do not leave aspirational claims.
 
+## Commit messages
+
+- Use a concise imperative subject describing the concrete change, short enough
+  to fit one line in `git log --oneline`. Follow the repository's existing
+  plain-language style.
+- Add a body for nontrivial behavior changes, lifecycle races, persistence
+  changes, performance work, or changes spanning several concerns. Explain the
+  problem, resulting behavior, and important rationale or constraints.
+- A subject alone is sufficient when it fully explains a simple change. Scale
+  detail to the reasoning required, not the number of files.
+- Summarize meaningful secondary changes without listing every file or
+  restating the diff. Use short paragraphs or bullets as appropriate.
+- Explicitly call out changes to launch handoff or cancellation, validation and
+  `.webloc` resolution, **Recently Opened** persistence, IPC safety, managed
+  player bundles, or macOS integration and packaging.
+
 ## Validation
 
 Run from the repository root:
@@ -142,6 +158,10 @@ during loading, and **Recently Opened**. Use the targeted matrix in
 - Implementation model and invariants: `docs/ARCHITECTURE.md`
 - Commands and verification: `docs/DEVELOPMENT.md`
 - Durable instructions for future agents: this file
+
+One-off audit and cross-agent review reports are local handoff artifacts. They
+are git-ignored and must never be committed or added to the documentation
+index. Lasting rules belong in this guide, the architecture docs, and tests.
 
 When code and documentation disagree, inspect and test the code, correct the
 documentation, and mention the discrepancy in the handoff. Never use old prose

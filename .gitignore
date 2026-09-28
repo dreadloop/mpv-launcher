@@ -4,3 +4,7 @@
 .DS_Store
 *.swp
 *.tmp
+
+# Local cross-agent audit reports (not repository docs)
+*AUDIT*.md
+*audit*.md
