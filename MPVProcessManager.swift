@@ -554,7 +554,12 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             "--input-ipc-server=\(ipcURL.path)",
             "--"
         ] + targets
-        process.environment = environment
+        var childEnvironment = environment
+        // Do not pass the launcher's bundle/service hints to the player.
+        // Its executable bundle path establishes the separate macOS identity.
+        childEnvironment.removeValue(forKey: "__CFBundleIdentifier")
+        childEnvironment.removeValue(forKey: "XPC_SERVICE_NAME")
+        process.environment = childEnvironment
         // mpv reports some startup errors on stdout (including option errors),
         // and native runtime failures may use stderr. Both share one bound.
         process.standardOutput = startupOutput.writer
@@ -796,6 +801,8 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     var ipcDirectoryPath: String {
         ipcDirectoryURL.path
     }
+
+    var executableURL: URL? { process.executableURL }
 
     var launchArguments: [String] {
         process.arguments ?? []
@@ -1534,7 +1541,6 @@ enum MPVProcessManager {
     }
 
     static func findMPVURL() -> URL? {
-        let fileManager = FileManager.default
         let candidates = [
             "/opt/homebrew/bin/mpv",
             "/usr/local/bin/mpv",
@@ -1547,7 +1553,7 @@ enum MPVProcessManager {
             .map { String($0) + "/mpv" }
 
         return (candidates + pathCandidates).first { path in
-            fileManager.isExecutableFile(atPath: path)
+            (try? MPVPlayerBundle.validateExecutable(URL(fileURLWithPath: path))) != nil
         }.map(URL.init(fileURLWithPath:))
     }
 
@@ -1784,6 +1790,7 @@ enum MPVProcessManager {
         validatedTargets: [ValidatedTarget],
         remember: Bool = true,
         executableURL: URL? = nil,
+        playerBundleRoots: [URL] = MPVPlayerBundle.defaultRoots,
         persistenceOverride: MPVLaunchPersistence? = nil,
         onReady: @MainActor @escaping @Sendable () -> Void,
         onFailure: @MainActor @escaping @Sendable (MPVLaunchFailure) -> Void
@@ -1813,9 +1820,25 @@ enum MPVProcessManager {
         let currentPath = environment["PATH"] ?? ""
         environment["PATH"] = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:\(currentPath)"
 
+        let playerURL: URL
+        do {
+            try MPVPlayerBundle.validateExecutable(mpvURL)
+        } catch {
+            onFailure(MPVLaunchFailure(title: "MPV Couldn’t Start",
+                message: "The installed mpv executable cannot be used.", details: error.localizedDescription))
+            return nil
+        }
+        do {
+            playerURL = try MPVPlayerBundle.executable(for: mpvURL, roots: playerBundleRoots)
+        } catch {
+            onFailure(MPVLaunchFailure(title: "Couldn’t Prepare MPV",
+                message: "The managed mpv application bundle could not be prepared.",
+                details: error.localizedDescription))
+            return nil
+        }
         do {
             let session = try MPVLaunchSession(
-                executableURL: mpvURL,
+                executableURL: playerURL,
                 targets: resolvedTargets,
                 environment: environment,
                 onReady: { title in

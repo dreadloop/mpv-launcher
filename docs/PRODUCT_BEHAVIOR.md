@@ -160,7 +160,19 @@ On success, observers and the temporary IPC resources are removed, the target
 list is stored when appropriate, and MPV Launcher terminates. The mpv process is
 left running.
 
+The player is identified as **mpv**. Dock **Show in Finder** reveals its managed
+`mpv.app` under `~/Library/Application Support/MPV Launcher Players/`, rather
+than `MPV Launcher.app`; automatic recovery can use the sibling
+`MPV Launcher Recovery Players` folder. This small bundle links to the installed mpv executable;
+it contains no second copy of mpv and does not change mpv's configuration.
+
 ### Failure
+
+Damaged managed bundles are bypassed automatically, with a secondary persistent
+storage location tried when necessary. Only failure of all recovery attempts uses
+**Couldn’t Prepare MPV**, with details summarizing unusable locations and
+underlying errors. Invalid executables and actual process-creation failures use
+**MPV Couldn’t Start**. Neither records a successful launch.
 
 The launch fails when, among other cases:
 

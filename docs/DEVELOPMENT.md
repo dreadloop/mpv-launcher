@@ -33,6 +33,7 @@ Xcode setup before testing.
 ├── AppDelegate.swift          macOS lifecycle and external open events
 ├── ContentView.swift          UI and LauncherViewModel
 ├── MPVProcessManager.swift    validation, process launch, IPC, persistence
+├── MPVPlayerBundle.swift      separate player application identity
 ├── MPVStartupOutputCapture.swift bounded in-memory startup capture
 ├── Info.plist                 bundle metadata and LaunchServices declarations
 ├── Package.swift              package and test targets
@@ -57,7 +58,7 @@ This command:
 
 1. creates `MPV Launcher.app/Contents/MacOS` and `Contents/Resources`;
 2. copies `Info.plist` and the canonical `AppIcon.icns`;
-3. compiles the five production Swift sources with optimization, Swift 6, the
+3. compiles the six production Swift sources with optimization, Swift 6, the
    active macOS SDK, and an `arm64-apple-macosx14.0` target; and
 4. asks LaunchServices to refresh the local app registration.
 
@@ -113,6 +114,17 @@ real `/tmp`. Manager-level tests cover empty input and process-start failure
 without invoking the user's mpv installation. The suite uses synthetic events
 and temporary files; it does not read the user's mpv configuration, launch real
 media, or access the network.
+
+Player-bundle tests cover deterministic metadata fingerprints, executable
+validation, modified contents, private storage, concurrent publication, and
+stable Homebrew links. Environment tests verify that only the parent identity
+hints are removed. Manager tests must pass a temporary-only `playerBundleRoots`
+list whenever injecting an executable, including failure fixtures; never write
+test bundles to the real Application Support folder. Manager fixtures use the
+raw FakeMPV path and assert the actual session executable is the managed bundle
+path.
+A nonexistent-interpreter fixture exercises `Process.run()` failure and IPC
+cleanup independently of executable pre-validation.
 
 If the tool reports `no such module 'Testing'`, the selected Command Line Tools
 toolchain does not provide the framework used by this package. Use a current
@@ -184,10 +196,11 @@ Use the rows related to the code you changed:
 | Drop provider failure | Drop an item that cannot be read as a URL or plain text | Entire drop is rejected |
 | `.webloc` | Open a valid internet shortcut | Resolved URL is sent and stored |
 | Invalid `.webloc` | Open malformed or oversized shortcut data | A specific shortcut failure is shown; mpv does not start |
+| Protected-folder access | Open disposable media in Documents/Desktop with existing permissions; do not reset TCC | Record playback and any prompt attribution; an already-authorized account does not test fresh-install prompts |
 | Audio-only | Open a known audio file with no mpv window | Launcher exits shortly after `file-loaded` |
 | Suppressed window | Use `force-window=no` | Successful load still completes |
 | Load failure | Open an existing but unplayable file | Launcher remains, reports that mpv could not load it, and shows a bounded selectable diagnostic tail when mpv emitted warnings or errors |
-| Startup output | Launch with an isolated mpv setup whose configuration contains an unknown option | Failure details include the option error under “MPV startup output:”; nothing is stored |
+| Startup output | Use a disposable exec fixture to add an unknown command-line option to real mpv before the session arguments | Failure details include the option error under “MPV startup output:”; nothing is stored |
 | Network extractor failure | Open a URL that produces a known yt-dlp error | Failure details include mpv's relevant warning or error without saving it |
 | Diagnostic success cleanup | Open a valid item after mpv emits an unrelated startup warning | Successful handoff is unchanged; launcher exits and leaves mpv running |
 | Reopen most recent | Accept a multi-item launch, accept an older launch, then use ⌘R and **File → Reopen Most Recent** | The complete newest batch reopens in order without changing history |
@@ -199,6 +212,8 @@ Use the rows related to the code you changed:
 | Config directory | Test with `~/.config/mpv` present | Finder opens it |
 | Missing config | Test without that directory in an isolated account | App asks before creation |
 | Finder integration | Use **Open With** on a media file | Existing/new launcher window handles the file |
+| Bundle recovery | With isolated storage/history, damage a slot, then separately block the primary root | Verified recovery and secondary bundles retain mpv identity and Finder location; reuse adds no further slots; failed recovery preserves history |
+| Player identity | Open a video through the built launcher, then inspect mpv's Dock name and **Options → Show in Finder** | mpv is named **mpv**; Finder reveals the managed `mpv.app`, whose executable links to the discovered mpv; launcher exits and player remains alive |
 | `.webloc` via Finder | Right-click an internet shortcut and choose **Open With → MPV Launcher** (app must be in `/Applications` or freshly rebuilt) | The app is listed; opening it resolves the URL, sends it to mpv, and stores the resolved value |
 | `.webloc` via Dock | Drag a `.webloc` file onto the launcher's Dock icon | Same resolution and storage as the window drop |
 | `.webloc` default unchanged | Double-click a `.webloc` in Finder | It still opens in the default browser; the launcher never takes over the default handler |
@@ -207,7 +222,15 @@ Use the rows related to the code you changed:
 
 Do not alter or remove a user's real mpv configuration merely to run a test.
 Use a temporary account/configuration or an explicit mpv test setup for
-configuration-dependent cases.
+configuration-dependent cases. For native recovery and history checks, isolate
+both managed storage and preferences (for example, in a disposable app with a
+separate bundle identifier) and use a private `MPV_HOME`. Compare normal launcher
+preferences before and after testing; remove only test-owned artifacts.
+
+Unit tests cannot establish Dock/Finder identity. Check the running player's
+bundle ID and bundle path with `lsappinfo`, then exercise **Show in Finder**.
+Neither identity checks nor existing privacy permissions establish fresh-install
+permission behavior or compatibility with untested macOS versions.
 
 ## Validation commands
 
@@ -293,9 +316,10 @@ Documentation changes are part of the definition of done:
 
 Prefer precise present-tense statements backed by code or a passing check.
 Record limitations honestly instead of documenting intended behavior as if it
-already exists.
+already exists. Keep dated verification results, test counts, and review history
+in the task handoff or PR description, not this guide.
 
-## Audit regression checks
+## Targeted regression checks
 
 - Use the active test bundle's build directory for FakeMPV discovery, including
   scratch/release builds; do not fall back to a fixed repository build path.
@@ -309,7 +333,7 @@ already exists.
 - In the app, check history navigation from failure, disabled history navigation
   during loading, selected accessibility state, and long scrollable failures.
 
-### Follow-up lifecycle regressions
+### Lifecycle regressions
 
 The gated native wrapper fixture waits until the launcher has captured its
 identity, then `exec`s a second executable using argv directly. Tests cover exec

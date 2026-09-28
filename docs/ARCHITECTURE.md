@@ -15,6 +15,7 @@ observable behavior. This document explains how the implementation produces it.
 | `AppDelegate.swift` | Owns the single shared view model and window; receives Finder files, URL events, and Dock web-link drops |
 | `ContentView.swift` | UI, `LauncherViewModel`, launch-state transitions, input gathering, partial-validation prompts, config-folder actions |
 | `MPVProcessManager.swift` | Target normalization/resolution/validation, mpv discovery, persistence, child-process launch, IPC observation, cleanup |
+| `MPVPlayerBundle.swift` | Executable validation and atomic preparation, verification, and bounded recovery of player identity bundles |
 | `MPVStartupOutputCapture.swift` | Bounded in-memory startup output capture with a safe post-handoff writer |
 | `Info.plist` | Bundle identity, deployment target, icon, document types, URL scheme |
 | `Package.swift` | Swift Package Manager targets used for compilation and tests |
@@ -38,7 +39,7 @@ flowchart TD
     G -- "None valid" --> H["Show validation failure"]
     G -- "Mixed" --> I["Ask whether to skip invalid items"]
     I -- "Cancel" --> J["Return to idle"]
-    I -- "Open Remaining" --> K["Find mpv and create launch session"]
+    I -- "Open Remaining" --> K["Find mpv, prepare player bundle, create session"]
     G -- "All valid" --> K
     K --> L["Start mpv with private IPC socket and -- separator"]
     L --> M{"Observed outcome"}
@@ -166,10 +167,54 @@ on the app process's `PATH`. The child environment prepends common Homebrew
 `bin` and `sbin` locations so mpv can find tools such as `yt-dlp` in a GUI-app
 environment.
 
+`MPVPlayerBundle` provides a persistent, minimal `mpv.app` under
+`~/Library/Application Support/MPV Launcher Players/<path-and-metadata-hash>/`.
+Its executable is a symlink to the discovered mpv path, not a copy or a helper
+process. Launching through this bundle gives macOS separate player metadata;
+an unbundled child can otherwise inherit the launcher's application identity,
+even with a clean environment. Do not resolve the bundle's executable symlink
+before passing it to `Process`. The link retains Homebrew's stable `bin/mpv`
+path so package upgrades keep working. The bundle survives handoff so Dock
+**Show in Finder** has a real, persistent player location.
+
+The slot name hashes the discovered executable path, a NUL separator, and
+sorted-key JSON serialization of the metadata. Metadata changes create a new
+slot without altering older bundles; unchanged metadata reuses the same slot.
+Previous path-only slots remain usable by already running or pinned players.
+No automatic pruning occurs: obsolete slots and crash-left staging directories
+can remain. See README troubleshooting for manual removal.
+
+Bundle creation uses private owned directories and atomic publication. Reuse
+verifies directory ownership/type/permissions, metadata, and the executable
+link. Unrelated extra files are not enumerated or rejected. Invalid slots are
+bypassed without modification. After the normal hash slot,
+preparation tries `<hash>-recovery-1` through `<hash>-recovery-32` in order,
+reusing a verified candidate or publishing into the first missing one. `lstat`
+recognizes dangling links as occupied. Exclusive atomic `renamex_np` publication
+never replaces an existing candidate; a concurrent winner is verified before use.
+Only the current attempt's staging directory is cleaned up. If a bundle this
+attempt successfully published fails verification, preparation stops that root
+instead of repeatedly creating more bundles. A lost publication race still
+verifies the winner and can bypass it if invalid.
+
+An unusable root, creation failure, or exhausted candidate list moves preparation
+to `~/Library/Application Support/MPV Launcher Recovery Players`. The primary
+root is tried first on every launch. Both roots are persistent, and the secondary
+is created only when needed. Exhausting both produces a preparation error with
+structured path/cause diagnostics. Displayed details summarize exhausted roots
+with three examples and an omitted count, retaining every underlying cause in
+memory and displaying relevant recovery guidance once. There is no
+raw-executable fallback.
+
+The launch session also removes inherited `__CFBundleIdentifier` and
+`XPC_SERVICE_NAME` hints. Playback/configuration/proxy settings remain intact.
+The managed bundle contains no media, history, or mpv configuration and does
+not register file types or URL schemes.
+
 The child is created with Foundation `Process`, not a shell:
 
 ```text
-<mpv executable> --input-ipc-server=<private socket> -- <target 1> <target 2> …
+<managed mpv.app/Contents/MacOS/mpv symlink> --input-ipc-server=<private socket> -- <target 1> <target 2> …
 ```
 
 The `--` separator is a security and correctness boundary: every user-controlled
@@ -402,3 +447,6 @@ These are design constraints, not incidental implementation details:
 11. Persistence happens only after observed acceptance.
 12. IPC paths stay private, bounded, unique, verified, and cleaned up,
     while startup output uses bounded in-memory storage with a safe detached writer.
+
+Player executable paths must retain their managed bundle symlink when passed
+to `Process`; resolving it would discard the separate application identity.

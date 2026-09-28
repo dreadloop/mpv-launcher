@@ -60,6 +60,9 @@ Preserve these unless the requested change explicitly replaces them:
 14. Preserve the private IPC directory's uniqueness, `0700` mode, ownership/type
     verification, path-length check, 1 MiB message bounds, and cleanup.
 15. Preserve the 1 MiB `.webloc` bound and the changed-during-read check.
+16. Recover only through verified managed bundles, never raw mpv fallback.
+    Leave occupied slots untouched, publish exclusively, and retain old bundles
+    for running or pinned players.
 
 The bundle registers `mpv://`, and the launcher deliberately passes wrapped
 URLs through unchanged. mpv 0.40 and newer own the safe-network unwrapping.
@@ -84,10 +87,13 @@ product behavior.
   batch prompts, config-folder interaction.
 - `MPVProcessManager.swift`: normalization, `.webloc`, validation, mpv discovery,
   persistence, process/IPC lifecycle.
+- `MPVPlayerBundle.swift`: executable validation and private, persistent player
+  identity bundles. Keep the executable symlink unresolved at process launch.
 - `MPVStartupOutputCapture.swift`: bounded in-memory stdout/stderr capture and
   descriptor ownership; writes must remain nonblocking and SIGPIPE-safe after
   the launcher exits.
-- `Tests/`: deterministic behavior tests using Swift Testing.
+- `Tests/`: deterministic behavior tests using Swift Testing. Inject only
+  temporary player storage roots, including failure cases.
 
 Keep UI details out of the process layer and process/Unix-socket mechanics out
 of views.

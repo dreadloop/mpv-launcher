@@ -201,22 +201,40 @@ struct MPVLaunchSessionIntegrationTests {
         ))
     }
 
-    @Test("The process manager remembers only after observed acceptance")
-    func managerStoresAcceptedBatch() async throws {
+    @Test("The process manager remembers only after observed acceptance", arguments: ["primary", "recovery", "secondary"])
+    func managerStoresAcceptedBatch(storage: String) async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
+        let primary = fixture.directoryURL.appendingPathComponent("ManagerPlayers")
+        let secondary = fixture.directoryURL.appendingPathComponent("RecoveryPlayers")
+        if storage == "recovery" {
+            let damaged = try MPVPlayerBundle.executable(for: fixture.rawExecutableURL, root: primary)
+            try FileManager.default.removeItem(at: damaged)
+        } else if storage == "secondary" {
+            try Data("blocked".utf8).write(to: primary)
+        }
         let target = try validatedTarget("integration://title")
         var didBecomeReady = false
         var receivedFailure: MPVLaunchFailure?
 
         let launchedSession = MPVProcessManager.launch(
             validatedTargets: [target],
-            executableURL: fixture.executableURL,
+            executableURL: fixture.rawExecutableURL,
+            playerBundleRoots: [primary, secondary],
             persistenceOverride: fixture.persistence,
             onReady: { didBecomeReady = true },
             onFailure: { receivedFailure = $0 }
         )
         let session = try #require(launchedSession)
+        let expectedPlayer = try MPVPlayerBundle.executable(for: fixture.rawExecutableURL,
+            roots: [primary, secondary])
+        #expect(session.executableURL == expectedPlayer)
+        #expect(expectedPlayer != fixture.rawExecutableURL)
+        if storage == "recovery" { #expect(expectedPlayer.path.contains("-recovery-1/")) }
+        if storage == "secondary" { #expect(expectedPlayer.path.hasPrefix(secondary.path + "/")) }
+        if storage != "secondary" { #expect(!FileManager.default.fileExists(atPath: secondary.path)) }
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: expectedPlayer.path)
+            == fixture.rawExecutableURL.path)
         let cleanupToken = MPVChildIdentity.capture(pid: session.processIdentifier)
         defer { cleanupChild(cleanupToken); session.cancel() }
         #expect(fixture.persistence.recentLaunches.isEmpty)
@@ -245,12 +263,18 @@ struct MPVLaunchSessionIntegrationTests {
 
         let launchedSession = MPVProcessManager.launch(
             validatedTargets: [target],
-            executableURL: fixture.executableURL,
+            executableURL: fixture.rawExecutableURL,
+            playerBundleRoots: [fixture.directoryURL.appendingPathComponent("ManagerPlayers")],
             persistenceOverride: fixture.persistence,
             onReady: {},
             onFailure: { receivedFailure = $0 }
         )
         let session = try #require(launchedSession)
+        let expectedPlayer = try MPVPlayerBundle.executable(for: fixture.rawExecutableURL,
+            root: fixture.directoryURL.appendingPathComponent("ManagerPlayers"))
+        #expect(session.executableURL == expectedPlayer)
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: expectedPlayer.path)
+            == fixture.rawExecutableURL.path)
         let cleanupToken = MPVChildIdentity.capture(pid: session.processIdentifier)
         defer { cleanupChild(cleanupToken); session.cancel() }
         let didFail = await TestSupport.waitUntil {
@@ -603,6 +627,7 @@ struct MPVLaunchSessionIntegrationTests {
         let directoryURL: URL
         let argumentRecordURL: URL
         let executableURL: URL
+        let rawExecutableURL: URL
         let defaultsSuiteName: String
         let defaults: UserDefaults
         let persistence: MPVLaunchPersistence
@@ -612,7 +637,11 @@ struct MPVLaunchSessionIntegrationTests {
             argumentRecordURL = directoryURL.appendingPathComponent(
                 "arguments.json"
             )
-            executableURL = try #require(Self.findFakeMPV())
+            rawExecutableURL = try #require(Self.findFakeMPV())
+            executableURL = try MPVPlayerBundle.executable(
+                for: rawExecutableURL,
+                root: directoryURL.appendingPathComponent("Players")
+            )
             defaultsSuiteName = "MPVLauncherIntegration.\(UUID().uuidString)"
             defaults = try #require(
                 UserDefaults(suiteName: defaultsSuiteName)
