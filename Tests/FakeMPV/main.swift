@@ -135,6 +135,9 @@ if ProcessInfo.processInfo.environment["FAKE_MPV_DID_EXEC"] == "1",
 // These scenarios exit before creating an IPC socket, reproducing failures
 // where the launcher never connects and only standard error explains why.
 switch targets(from: arguments).first {
+case "integration://no-socket":
+    // A live child that never creates IPC must hit the initial deadline.
+    while true { pause() }
 case "integration://stdout-crash":
     FileHandle.standardOutput.write(Data("mpv: unknown stdout option\n".utf8))
     exit(9)
@@ -171,6 +174,14 @@ guard receiveMonitoringRequests(from: client) else { exit(4) }
 
 let scenario = targets(from: arguments).first ?? ""
 switch scenario {
+case "integration://partial-success", "integration://partial-success-exit":
+    send([
+        #"{"event":"end-file","reason":"error","file_error":"first entry failed"}"#,
+        #"{"event":"start-file"}"#,
+        #"{"event":"property-change","id":2,"name":"media-title","data":"Accepted Second Item"}"#,
+        #"{"event":"file-loaded"}"#
+    ], to: client)
+    if scenario == "integration://partial-success-exit" { exit(2) }
 case "integration://stubborn":
     signal(SIGTERM, SIG_IGN)
     if let record = ProcessInfo.processInfo.environment["FAKE_MPV_ARGUMENT_RECORD"] {

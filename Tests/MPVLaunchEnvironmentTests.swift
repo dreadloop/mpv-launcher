@@ -5,6 +5,17 @@ import Testing
 @Suite("MPV child environment")
 @MainActor
 struct MPVLaunchEnvironmentTests {
+    @Test("Helper lookup never includes an empty PATH component", arguments: [
+        nil, "", ":", "::", ":/usr/bin:/bin:", "/usr/bin::/bin"
+    ] as [String?])
+    func excludesImplicitWorkingDirectory(_ inherited: String?) {
+        let path = MPVProcessManager.childSearchPath(inheriting: inherited)
+        let components = path.split(separator: ":", omittingEmptySubsequences: false)
+        #expect(!components.contains(""))
+        #expect(components.prefix(3) == ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin"])
+        #expect(Array(components.dropFirst(3)) == (inherited ?? "").split(separator: ":"))
+    }
+
     @Test("Child drops parent environment hints while preserving playback settings",
           arguments: [true, false])
     func childEnvironment(parentHasApplicationIdentity: Bool) async throws {

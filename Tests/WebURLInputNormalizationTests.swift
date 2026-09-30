@@ -3,6 +3,21 @@ import Testing
 
 @Suite("Web URL input normalization")
 struct WebURLInputNormalizationTests {
+    @Test("Adds HTTPS to a qualified hostname or localhost with a port", arguments: [
+        "example.com:8443/video?token=abc#part", "localhost:8080/video",
+        "127.0.0.1:8080/video", "[::1]:8080/video"
+    ])
+    func normalizesHostWithPort(_ input: String) {
+        #expect(MPVProcessManager.normalizedWebURLInput(input) == "https://\(input)")
+    }
+
+    @Test("Preserves explicit opaque schemes", arguments: [
+        "custom:123", "magnet:?xt=urn:btih:abc", "https:video", "rtsp://localhost:554/live"
+    ])
+    func preservesOpaqueScheme(_ input: String) {
+        #expect(MPVProcessManager.normalizedWebURLInput(input) == input)
+    }
+
     @Test("Adds HTTPS to a scheme-less web address")
     func addsHTTPSForSchemeLessWebAddress() {
         #expect(

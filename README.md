@@ -92,6 +92,8 @@ URLs entered in the URL sheet or read from the clipboard are trimmed and gain
 an `https://` prefix if they do not already have a scheme. Other entry points
 must already provide a complete URL, including URL text dragged from another
 app.
+Qualified hostnames and `localhost` with a numeric port, such as
+`example.com:8443/video`, also gain `https://` in explicit URL input.
 
 For a mixed batch, the app lists the invalid items and asks whether to open the
 remaining valid ones. Once handed to mpv, the batch follows mpv's normal

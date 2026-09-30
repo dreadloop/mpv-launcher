@@ -62,8 +62,9 @@ This command:
    active macOS SDK, and an `arm64-apple-macosx14.0` target; and
 4. asks LaunchServices to refresh the local app registration.
 
-The result is ignored by Git. The build does not sign, notarize, package, or
-produce a universal binary.
+The result is ignored by Git and has only the linker's ad hoc signature. The
+build does not apply a Developer ID signature, notarize, package, or produce a
+universal binary.
 
 Run it with:
 
@@ -102,7 +103,9 @@ drop-provider behavior, IPC event parsing, and diagnostic retention.
 A test-only `FakeMPV` executable also exercises the real Foundation `Process`
 and Unix-socket boundary. It verifies the private IPC directory, argument
 separator and target order, successful no-window handoff, all-failed
-diagnostics, pre-connection startup-output capture with its size bound,
+diagnostics, later playlist acceptance and complete-batch persistence (including
+an immediate nonzero exit), an initial missing-socket deadline,
+pre-connection startup-output capture with its size bound,
 rejection of oversized IPC framing, stubborn-child cancellation, immediate-exit
 IPC draining, reconnection deadlines, child termination, and
 cleanup. Regression cases cover terminal errors followed by load/fallback,
@@ -118,7 +121,8 @@ media, or access the network.
 Player-bundle tests cover deterministic metadata fingerprints, executable
 validation, modified contents, private storage, concurrent publication, and
 stable Homebrew links. Environment tests verify that only the parent identity
-hints are removed. Manager tests must pass a temporary-only `playerBundleRoots`
+hints are removed and empty inherited `PATH` components cannot add implicit
+working-directory helper lookup. Manager tests must pass a temporary-only `playerBundleRoots`
 list whenever injecting an executable, including failure fixtures; never write
 test bundles to the real Application Support folder. Manager fixtures use the
 raw FakeMPV path and assert the actual session executable is the managed bundle
@@ -183,6 +187,7 @@ Use the rows related to the code you changed:
 | Failed playlist item | Put an invalid media target before a valid one | mpv advances; the later load makes the handoff successful |
 | Folder input | Pick a readable directory | Launcher passes the directory; mpv determines behavior |
 | URL sheet | Enter `example.com/video` | Input becomes `https://example.com/video` |
+| URL with port | Enter `example.com:8443/video` or `localhost:8080/video` | Input gains `https://`; explicit schemes such as `rtsp://localhost:554/live` remain unchanged |
 | Explicit scheme | Enter an `rtsp://` or `http://` URL | Scheme is preserved |
 | Custom URL scheme | With mpv 0.40+, run `open 'mpv://https://example.com/video'` using a known playable URL | The launcher passes the wrapper unchanged; mpv opens the nested URL |
 | Dock web-link drop | Drag a link from a browser address bar onto the launcher's Dock icon (rebuild + restart the Dock after changing scheme claims) | The icon accepts the drop; the URL is validated, played, and stored after acceptance |

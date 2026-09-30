@@ -6,6 +6,55 @@ import Testing
 @Suite("MPV launch session integration", .serialized)
 @MainActor
 struct MPVLaunchSessionIntegrationTests {
+    @Test("A later playlist load remembers the entire batch, including failed entries",
+          arguments: ["partial-success", "partial-success-exit"])
+    func managerStoresCompletePartialSuccess(_ scenario: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let targets = ["integration://\(scenario)", "test:second", "test:third"]
+        var readyCount = 0
+        var failure: MPVLaunchFailure?
+        let session = try #require(MPVProcessManager.launch(
+            validatedTargets: try targets.map(validatedTarget),
+            executableURL: fixture.rawExecutableURL,
+            playerBundleRoots: [fixture.directoryURL.appendingPathComponent("Players")],
+            persistenceOverride: fixture.persistence,
+            onReady: { readyCount += 1 }, onFailure: { failure = $0 }
+        ))
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(fixture.persistence.recentLaunches.isEmpty)
+        #expect(Array(session.launchArguments.dropFirst()) == ["--"] + targets)
+        #expect(await TestSupport.waitUntil { readyCount > 0 || failure != nil })
+        #expect(readyCount == 1)
+        #expect(failure == nil)
+        #expect(fixture.persistence.recentLaunches == [
+            .init(targets: targets, title: "Accepted Second Item")
+        ])
+        #expect(session.isProcessRunning == (scenario == "partial-success"))
+        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
+    }
+
+    @Test("A child that never creates IPC fails within the initial deadline")
+    func missingInitialSocket() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var failure: MPVLaunchFailure?
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL, targets: ["integration://no-socket"],
+            environment: fixture.environment,
+            onReady: { _ in Issue.record("Unexpected readiness") },
+            onFailure: { failure = $0 }
+        )
+        try session.start()
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(await TestSupport.waitUntil(timeoutNanoseconds: 8_000_000_000) { failure != nil })
+        #expect(failure?.details?.contains("did not create its control socket") == true)
+        #expect(!session.isProcessRunning)
+        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
+    }
+
     @Test("Uses a private socket, preserves arguments, and completes on load")
     func successfulNoWindowLaunch() async throws {
         let fixture = try Fixture()

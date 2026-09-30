@@ -40,6 +40,10 @@ whether the media itself is supported.
 Only the explicit URL sheet and clipboard URL button add a missing web scheme.
 General launch input must not silently become an HTTPS URL because it may be a
 file path.
+In explicit URL input, a qualified hostname or `localhost` followed by a numeric
+port is interpreted as a scheme-less web address, even though Foundation can
+parse the hostname as an opaque scheme. For example, `example.com:8443/video`
+becomes `https://example.com:8443/video`. Other explicit schemes are preserved.
 
 An `mpv://` open-URL event is preserved as an absolute URL string. With mpv
 0.40 or newer, mpv strips that wrapper and opens the nested safe network URL.

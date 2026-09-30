@@ -142,6 +142,8 @@ implicit web scheme.
 `normalizedWebURLInput` function exists specifically for explicit web-input
 controls. Keeping them separate prevents a missing local filename from being
 silently converted into an HTTPS URL.
+Explicit URL input also distinguishes qualified hostnames and `localhost` with
+numeric ports from Foundation's opaque-scheme interpretation.
 
 `targetResolution` handles bounded `.webloc` parsing. `validatedTarget` then
 distinguishes existing local items, missing path-shaped items, and URLs. See
@@ -166,6 +168,8 @@ wrapped launch is persisted in its original wrapped form.
 on the app process's `PATH`. The child environment prepends common Homebrew
 `bin` and `sbin` locations so mpv can find tools such as `yt-dlp` in a GUI-app
 environment.
+`childSearchPath` omits empty inherited components, including a missing or empty
+`PATH`, so helper lookup never implicitly searches the working directory.
 
 `MPVPlayerBundle` provides a persistent, minimal `mpv.app` under
 `~/Library/Application Support/MPV Launcher Players/<path-and-metadata-hash>/`.

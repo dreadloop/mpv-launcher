@@ -1578,7 +1578,16 @@ enum MPVProcessManager {
             return "https:\(trimmed)"
         }
 
-        if URLComponents(string: trimmed)?.scheme != nil {
+        if let scheme = URLComponents(string: trimmed)?.scheme {
+            // Foundation parses example.com:8443 as an opaque URL scheme.
+            // At explicit web entry points, a qualified host (or localhost)
+            // followed by a numeric port is instead a scheme-less address.
+            let port = trimmed.dropFirst(scheme.count + 1)
+                .prefix { $0 != "/" && $0 != "?" && $0 != "#" }
+            if (scheme.contains(".") || scheme.lowercased() == "localhost"),
+               !port.isEmpty, port.allSatisfy({ $0.isASCII && $0.isNumber }) {
+                return "https://\(trimmed)"
+            }
             return trimmed
         }
 
@@ -1817,8 +1826,7 @@ enum MPVProcessManager {
 
         let launchPersistence = persistenceOverride ?? persistence
         var environment = ProcessInfo.processInfo.environment
-        let currentPath = environment["PATH"] ?? ""
-        environment["PATH"] = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:\(currentPath)"
+        environment["PATH"] = childSearchPath(inheriting: environment["PATH"])
 
         let playerURL: URL
         do {
@@ -1863,5 +1871,13 @@ enum MPVProcessManager {
             ))
             return nil
         }
+    }
+
+    nonisolated static func childSearchPath(inheriting path: String?) -> String {
+        let inherited = (path ?? "").split(separator: ":").map(String.init)
+        // An empty PATH component searches the working directory. GUI apps
+        // often have no PATH; never introduce implicit local helper lookup.
+        return (["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin"] + inherited)
+            .joined(separator: ":")
     }
 }
