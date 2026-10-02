@@ -500,6 +500,13 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         case monitoringFailed(String)
     }
 
+    enum Progress: Equatable, Sendable {
+        case connected
+        case disconnected
+        case fileStarted
+        case fileLoaded
+    }
+
     typealias SignalChild = @MainActor @Sendable (MPVChildIdentity, Int32) -> MPVChildIdentity.SignalResult
 
     private let process: Process
@@ -509,6 +516,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private let ipcURL: URL
     private let startupOutput: MPVStartupOutputCapture
     private let targetDescription: String
+    private let onProgress: @MainActor @Sendable (Progress) -> Void
     private let onReady: @MainActor @Sendable (MPVRecentTitle.Sources) -> Void
     private let onFailure: @MainActor @Sendable (MPVLaunchFailure) -> Void
 
@@ -538,12 +546,14 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         environment: [String: String],
         captureIdentity: @escaping @MainActor (pid_t) -> MPVChildIdentity? = { MPVChildIdentity.capture(pid: $0) },
         signalChild: @escaping SignalChild = { $0.send($1) },
+        onProgress: @MainActor @escaping @Sendable (Progress) -> Void = { _ in },
         onReady: @MainActor @escaping @Sendable (MPVRecentTitle.Sources) -> Void,
         onFailure: @MainActor @escaping @Sendable (MPVLaunchFailure) -> Void
     ) throws {
         self.captureIdentity = captureIdentity
         self.signalChild = signalChild
         self.targetDescription = Self.describe(targets)
+        self.onProgress = onProgress
         self.onReady = onReady
         self.onFailure = onFailure
 
@@ -888,7 +898,12 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         if activeIPCDescriptor == descriptor {
             activeIPCDescriptor = nil
             isIPCConnected = false
-            if phase == .observing, process.isRunning, !outcomeTracker.didLoadFile {
+            if phase == .observing, process.isRunning,
+               !outcomeTracker.didLoadFile {
+                if didConnectToIPC,
+                   outcomeTracker.terminalFailureReason == nil {
+                    onProgress(.disconnected)
+                }
                 scheduleIPCStartupTimeout()
             }
         }
@@ -900,6 +915,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         isIPCConnected = true
         ipcStartupTimeoutTask?.cancel()
         ipcStartupTimeoutTask = nil
+        if !outcomeTracker.didLoadFile,
+           outcomeTracker.terminalFailureReason == nil {
+            onProgress(.connected)
+        }
     }
 
     private nonisolated static func sendMonitoringRequests(
@@ -1179,6 +1198,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             currentTitleSources = MPVRecentTitle.Sources()
             currentMetadataTags.removeAll(keepingCapacity: true)
             acceptedFileIsCurrent = false
+            if !outcomeTracker.didLoadFile,
+               outcomeTracker.terminalFailureReason == nil {
+                onProgress(.fileStarted)
+            }
         case .mediaTitle(let title):
             currentTitleSources.mediaTitle = MPVRecentTitle.Sources(mediaTitle: title).mediaTitle
             refreshAcceptedTitleSources()
@@ -1253,11 +1276,13 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private func recordFileLoaded() {
         guard phase == .observing,
               outcomeTracker.terminalFailureReason == nil else { return }
-        if !outcomeTracker.didLoadFile {
+        let isFirstLoad = !outcomeTracker.didLoadFile
+        if isFirstLoad {
             acceptedFileIsCurrent = true
             acceptedTitleSources = currentTitleSources.normalized
         }
         outcomeTracker.recordFileLoaded()
+        if isFirstLoad { onProgress(.fileLoaded) }
 
         // Window enumeration inspects the system-wide on-screen window list.
         // Delay it until MPV confirms the file loaded so slow targets do not
@@ -1848,6 +1873,7 @@ enum MPVProcessManager {
         executableURL: URL? = nil,
         playerBundleRoots: [URL] = MPVPlayerBundle.defaultRoots,
         persistenceOverride: MPVLaunchPersistence? = nil,
+        onProgress: @MainActor @escaping @Sendable (MPVLaunchSession.Progress) -> Void = { _ in },
         onReady: @MainActor @escaping @Sendable () -> Void,
         onFailure: @MainActor @escaping @Sendable (MPVLaunchFailure) -> Void
     ) -> MPVLaunchSession? {
@@ -1896,6 +1922,7 @@ enum MPVProcessManager {
                 executableURL: playerURL,
                 targets: resolvedTargets,
                 environment: environment,
+                onProgress: onProgress,
                 onReady: { sources in
                     if remember {
                         // Recently Opened persists the complete successful

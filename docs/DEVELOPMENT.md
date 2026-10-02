@@ -113,8 +113,14 @@ cleanup. Regression cases cover terminal errors followed by load/fallback,
 stale drop callbacks, retry persistence policy, optional title/source migration,
 conservative movie/episode parsing, source redaction and playlist ownership,
 optional observer errors, and large unrelated metadata. Output-flooding cases
-cover successful handoff without SIGPIPE, blocking, or a disk log. The suite also
-verifies conservative startup reaping of stale private
+cover successful handoff without SIGPIPE, blocking, or a disk log. The suite
+checks delayed loading status updates, stale progress callbacks, and progress
+reports across IPC connection, disconnection, reconnection, and file load. It
+also checks `start-file` progress and ignores later playlist loads after the
+first accepted item. The `monitoringRecovery` case covers reconnection status
+because an established Unix-socket connection is not practical to interrupt
+manually. The suite does not infer a percentage or time estimate from those
+events. It also verifies conservative startup reaping of stale private
 launch resources using synthetic metadata and temporary directories, never the
 real `/tmp`. Manager-level tests cover empty input and process-start failure
 without invoking the user's mpv installation. The suite uses synthetic events
@@ -188,6 +194,7 @@ Use the rows related to the code you changed:
 | Mixed batch | Submit one valid and one missing path | Prompt names the invalid item; **Open Remaining** launches only the valid item |
 | All-invalid batch | Submit only missing paths | No mpv process starts; a failure is shown |
 | Failed playlist item | Put an invalid media target before a valid one | mpv advances; the later load makes the handoff successful |
+| Loading status | Hold a drop, validation, or media load longer than 300 ms | The single status line names the current stage; the target label and Cancel remain usable |
 | Folder input | Pick a readable directory | Launcher passes the directory; mpv determines behavior |
 | URL sheet | Enter `example.com/video` | Input becomes `https://example.com/video` |
 | URL with port | Enter `example.com:8443/video` or `localhost:8080/video` | Input gains `https://`; explicit schemes such as `rtsp://localhost:554/live` remain unchanged |

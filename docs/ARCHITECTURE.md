@@ -115,6 +115,16 @@ the modal loop. An existing session failing does not invalidate that selection.
 Session callbacks are
 likewise tied to the current session ID.
 
+`LaunchState.loading` carries the displayed status alongside the target label.
+The view model delays each requested status by 300 ms and cancels that task when
+a newer status, input, or terminal outcome arrives. It maps session progress
+callbacks to UI text only for the current session ID. The session reports IPC
+connection, disconnection after a confirmed connection, `start-file`, and the
+first confirmed file load. It does not use warnings or cache properties as
+progress signals. Connection and `start-file` share one waiting message, since
+either event can arrive too quickly to warrant separate text. An IPC loss still
+starts the existing startup timeout before any file loads.
+
 Retry retains the original `remember` policy, including validation failures
 and mixed batches. The URL sheet is attached to the stable root view so File
 menu commands work from history, loading, and failure. Canceling URL entry

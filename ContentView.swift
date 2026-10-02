@@ -100,6 +100,7 @@ final class LauncherViewModel: ObservableObject {
         typealias Launch = @MainActor (
             [MPVProcessManager.ValidatedTarget],
             Bool,
+            @MainActor @escaping @Sendable (MPVLaunchSession.Progress) -> Void,
             @MainActor @escaping @Sendable () -> Void,
             @MainActor @escaping @Sendable (MPVLaunchFailure) -> Void
         ) -> (any MPVLaunchSessionControlling)?
@@ -144,10 +145,11 @@ final class LauncherViewModel: ObservableObject {
                         MPVProcessManager.validatedTarget(target)
                     }.value
                 },
-                launch: { targets, remember, onReady, onFailure in
+                launch: { targets, remember, onProgress, onReady, onFailure in
                     MPVProcessManager.launch(
                         validatedTargets: targets,
                         remember: remember,
+                        onProgress: onProgress,
                         onReady: onReady,
                         onFailure: onFailure
                     )
@@ -168,9 +170,31 @@ final class LauncherViewModel: ObservableObject {
         let remember: Bool
     }
 
+    enum LoadingStatus: Equatable {
+        case preparing
+        case readingDroppedItems
+        case checkingItems
+        case connecting
+        case waitingForMedia
+        case reconnecting
+        case mediaLoaded
+
+        var message: String {
+            switch self {
+            case .preparing: "Preparing launch…"
+            case .readingDroppedItems: "Reading dropped items…"
+            case .checkingItems: "Checking items…"
+            case .connecting: "Connecting to mpv…"
+            case .waitingForMedia: "Waiting for media to load…"
+            case .reconnecting: "Reconnecting to mpv…"
+            case .mediaLoaded: "Media loaded. Finishing launch…"
+            }
+        }
+    }
+
     enum LaunchState {
         case idle
-        case loading(targets: [String], description: String)
+        case loading(targets: [String], description: String, status: LoadingStatus)
         case failure(
             targets: [String],
             description: String,
@@ -205,6 +229,8 @@ final class LauncherViewModel: ObservableObject {
     private var pendingPartialLaunch: PendingPartialLaunch?
     private var pendingDropID: UUID?
     private var validationTask: Task<Void, Never>?
+    private var loadingStatusTask: Task<Void, Never>?
+    private var requestedLoadingStatus: LoadingStatus?
     private var deferredValidationCompletion: (() -> Void)?
     private(set) var isValidating = false
     private var sessionID = UUID()
@@ -230,12 +256,23 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func launch(_ targets: [String], remember: Bool = true) {
+        launch(targets, remember: remember, initialStatus: .preparing)
+    }
+
+    private func launch(
+        _ targets: [String], remember: Bool, initialStatus: LoadingStatus
+    ) {
         beginInput()
         retryRemember = remember
 
         let operationID = sessionID
         isValidating = true
-        launchState = .loading(targets: targets, description: "Checking items…")
+        launchState = .loading(
+            targets: targets,
+            description: targets.count == 1 ? targets[0] : "\(targets.count) items",
+            status: initialStatus
+        )
+        requestLoadingStatus(.checkingItems, for: operationID)
         validationTask = Task { [weak self] in
             await self?.validate(targets, remember: remember, operationID: operationID)
         }
@@ -281,8 +318,9 @@ final class LauncherViewModel: ObservableObject {
         operationID: UUID
     ) {
         guard sessionID == operationID else { return }
-        launchState = .idle
+        cancelLoadingStatusUpdate()
         if !validTargets.isEmpty, !skippedItems.isEmpty {
+            launchState = .idle
             pendingPartialLaunch = PendingPartialLaunch(
                 targets: validTargets,
                 remember: remember
@@ -331,17 +369,37 @@ final class LauncherViewModel: ObservableObject {
     ) {
         let retryTargets = targets.map(\.original)
         let displayTarget = displayDescription(for: targets)
+        let displayedStatus: LoadingStatus
+        if case .loading(_, _, let status) = launchState {
+            displayedStatus = status
+        } else {
+            displayedStatus = .preparing
+        }
         launchState = .loading(
             targets: retryTargets,
-            description: displayTarget
+            description: displayTarget,
+            status: displayedStatus
         )
 
         let currentSessionID = sessionID
+        requestLoadingStatus(.connecting, for: currentSessionID)
         let session = dependencies.launch(
             targets,
             remember,
+            { [weak self] progress in
+                guard let self, self.sessionID == currentSessionID else { return }
+                switch progress {
+                case .connected, .fileStarted:
+                    self.requestLoadingStatus(.waitingForMedia, for: currentSessionID)
+                case .disconnected:
+                    self.requestLoadingStatus(.reconnecting, for: currentSessionID)
+                case .fileLoaded:
+                    self.requestLoadingStatus(.mediaLoaded, for: currentSessionID)
+                }
+            },
             { [weak self] in
                 guard let self, self.sessionID == currentSessionID else { return }
+                self.cancelLoadingStatusUpdate()
                 self.launchSession = nil
                 self.sessionID = UUID()
                 self.inputID = UUID()
@@ -349,6 +407,7 @@ final class LauncherViewModel: ObservableObject {
             },
             { [weak self] failure in
                 guard let self, self.sessionID == currentSessionID else { return }
+                self.cancelLoadingStatusUpdate()
                 self.launchSession = nil
                 self.sessionID = UUID()
                 self.launchState = .failure(
@@ -372,6 +431,7 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func prepareForApplicationTermination() {
+        cancelLoadingStatusUpdate()
         inputID = UUID()
         pendingDropID = nil
         deferredValidationCompletion = nil
@@ -444,9 +504,9 @@ final class LauncherViewModel: ObservableObject {
         pendingDropID = dropID
         let providerCount = providers.count
         launchState = .loading(
-            targets: [], description: providerCount == 1
-                ? "Reading dropped item…" : "Reading \(providerCount) dropped items…"
+            targets: [], description: "", status: .preparing
         )
+        requestLoadingStatus(.readingDroppedItems, for: sessionID)
         let accumulator = DropAccumulator(count: providerCount)
 
         for (index, provider) in providers.enumerated() {
@@ -464,8 +524,18 @@ final class LauncherViewModel: ObservableObject {
 
                     self.pendingDropID = nil
                     if result.targets.count == providerCount {
-                        self.launch(result.targets)
+                        let displayedStatus: LoadingStatus
+                        if case .loading(_, _, let status) = self.launchState {
+                            displayedStatus = status
+                        } else {
+                            displayedStatus = .preparing
+                        }
+                        self.launch(
+                            result.targets, remember: true,
+                            initialStatus: displayedStatus
+                        )
                     } else {
+                        self.cancelLoadingStatusUpdate()
                         self.launchState = .failure(
                             targets: [],
                             description: "Dropped items",
@@ -574,6 +644,7 @@ final class LauncherViewModel: ObservableObject {
     }
 
     private func beginInput() {
+        cancelLoadingStatusUpdate()
         inputID = UUID()
         pendingDropID = nil
         deferredValidationCompletion = nil
@@ -591,8 +662,35 @@ final class LauncherViewModel: ObservableObject {
 
     private func cancelPendingDrop() {
         guard pendingDropID != nil else { return }
+        cancelLoadingStatusUpdate()
         pendingDropID = nil
         launchState = .idle
+    }
+
+    private func cancelLoadingStatusUpdate() {
+        loadingStatusTask?.cancel()
+        loadingStatusTask = nil
+        requestedLoadingStatus = nil
+    }
+
+    private func requestLoadingStatus(_ status: LoadingStatus, for operationID: UUID) {
+        guard sessionID == operationID,
+              case .loading(_, _, let displayedStatus) = launchState else { return }
+        guard requestedLoadingStatus != status else { return }
+        cancelLoadingStatusUpdate()
+        guard displayedStatus != status else { return }
+        requestedLoadingStatus = status
+        loadingStatusTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: 300_000_000) }
+            catch { return }
+            guard let self, self.sessionID == operationID,
+                  case .loading(let targets, let description, _) = self.launchState else { return }
+            self.loadingStatusTask = nil
+            self.requestedLoadingStatus = nil
+            self.launchState = .loading(
+                targets: targets, description: description, status: status
+            )
+        }
     }
 
     private func cancelActiveLaunch() {
@@ -743,8 +841,12 @@ struct ContentView: View {
                 } else {
                     launcherContent
                 }
-            case .loading(_, let description):
-                LoadingView(target: description, onCancel: viewModel.cancelLaunch)
+            case .loading(_, let description, let status):
+                LoadingView(
+                    target: description,
+                    status: status,
+                    onCancel: viewModel.cancelLaunch
+                )
             case .failure(let targets, _, let error):
                 LaunchFailureView(
                     error: error,
@@ -1189,6 +1291,7 @@ private struct RecentLaunchRow: View {
 
 private struct LoadingView: View {
     let target: String
+    let status: LauncherViewModel.LoadingStatus
     let onCancel: () -> Void
 
     var body: some View {
@@ -1199,19 +1302,21 @@ private struct LoadingView: View {
             Text("Opening…")
                 .font(.system(size: 18, weight: .semibold))
 
-            Text("The launcher will close once MPV accepts the target.")
+            Text(status.message)
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text(target)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .lineLimit(3)
-                .truncationMode(.middle)
-                .multilineTextAlignment(.center)
-                .textSelection(.enabled)
+            if !target.isEmpty {
+                Text(target)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                    .truncationMode(.middle)
+                    .multilineTextAlignment(.center)
+                    .textSelection(.enabled)
+            }
 
             Button("Cancel", action: onCancel)
                 .keyboardShortcut(.cancelAction)

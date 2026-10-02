@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import Testing
 @testable import MPVLauncher
@@ -19,11 +20,177 @@ struct LauncherViewModelTests {
         #expect(recorder.launches.count == 1)
         #expect(recorder.launches[0].targets == ["test:first", "test:second"])
         #expect(recorder.launches[0].remember)
-        guard case .loading(let retryTargets, _) = viewModel.launchState else {
+        guard case .loading(let retryTargets, _, _) = viewModel.launchState else {
             Issue.record("Expected the loading state")
             return
         }
         #expect(retryTargets == ["test:first", "test:second"])
+    }
+
+    @Test("Loading status follows confirmed progress after the display delay")
+    func reportsLoadingProgress() async {
+        let recorder = LaunchRecorder()
+        let model = LauncherViewModel(dependencies: recorder.dependencies())
+
+        model.launch("test:pending")
+        guard case .loading(_, let description, let initial) = model.launchState else {
+            Issue.record("Expected initial loading state"); return
+        }
+        #expect(description == "test:pending")
+        #expect(initial == .preparing)
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+        #expect(await TestSupport.waitUntil { self.status(of: model) == .connecting })
+
+        recorder.reportProgress(.connected, at: 0)
+        #expect(status(of: model) == .connecting)
+        #expect(await TestSupport.waitUntil { self.status(of: model) == .waitingForMedia })
+
+        recorder.reportProgress(.fileStarted, at: 0)
+        #expect(status(of: model) == .waitingForMedia)
+        recorder.reportProgress(.fileLoaded, at: 0)
+        #expect(await TestSupport.waitUntil { self.status(of: model) == .mediaLoaded })
+
+        recorder.completeLaunch(at: 0)
+        recorder.reportProgress(.disconnected, at: 0)
+        #expect(recorder.terminationCount == 1)
+        #expect(status(of: model) == .mediaLoaded)
+    }
+
+    @Test("A slow drop reports collection without repeating a target label")
+    func reportsDropCollection() async {
+        let recorder = LaunchRecorder()
+        let model = LauncherViewModel(dependencies: recorder.dependencies())
+
+        #expect(model.handleDrop(providers: [NSItemProvider()]))
+        #expect(await TestSupport.waitUntil {
+            self.status(of: model) == .readingDroppedItems
+        })
+        guard case .loading(_, let description, _) = model.launchState else {
+            Issue.record("Expected drop collection state"); return
+        }
+        #expect(description.isEmpty)
+
+        model.cancelLaunch()
+        recorder.dropCallbacks[0]("test:late", nil)
+        guard case .idle = model.launchState else {
+            Issue.record("Canceled drop replaced idle state"); return
+        }
+    }
+
+    @Test("Slow validation reports checking and retains the target label")
+    func reportsValidation() async {
+        let recorder = LaunchRecorder()
+        var dependencies = recorder.dependencies()
+        var continuation: CheckedContinuation<
+            Result<MPVProcessManager.ValidatedTarget, MPVLaunchFailure>, Never
+        >?
+        dependencies.validatedTarget = { target in
+            await withCheckedContinuation { continuation = $0 }
+        }
+        let model = LauncherViewModel(dependencies: dependencies)
+        var observedStatuses: [LauncherViewModel.LoadingStatus] = []
+        let subscription = model.$launchState.sink { state in
+            if case .loading(_, _, let status) = state {
+                observedStatuses.append(status)
+            }
+        }
+        defer { subscription.cancel() }
+
+        model.launch("test:waiting")
+        #expect(await TestSupport.waitUntil { continuation != nil })
+        #expect(await TestSupport.waitUntil { self.status(of: model) == .checkingItems })
+        if case .loading(_, let description, _) = model.launchState {
+            #expect(description == "test:waiting")
+        } else {
+            Issue.record("Expected validation state")
+        }
+        continuation?.resume(returning: MPVProcessManager.validatedTarget("test:waiting"))
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+        #expect(await TestSupport.waitUntil { self.status(of: model) == .connecting })
+        if let checkingIndex = observedStatuses.firstIndex(of: .checkingItems) {
+            #expect(!observedStatuses.dropFirst(checkingIndex + 1).contains(.preparing))
+        } else {
+            Issue.record("Checking status never appeared")
+        }
+    }
+
+    @Test("A slow drop keeps its status until validation reports its own stage")
+    func dropStatusContinuesIntoValidation() async {
+        let recorder = LaunchRecorder()
+        var dependencies = recorder.dependencies()
+        var continuation: CheckedContinuation<
+            Result<MPVProcessManager.ValidatedTarget, MPVLaunchFailure>, Never
+        >?
+        dependencies.validatedTarget = { _ in
+            await withCheckedContinuation { continuation = $0 }
+        }
+        let model = LauncherViewModel(dependencies: dependencies)
+        var observedStatuses: [LauncherViewModel.LoadingStatus] = []
+        let subscription = model.$launchState.sink { state in
+            if case .loading(_, _, let status) = state {
+                observedStatuses.append(status)
+            }
+        }
+        defer { subscription.cancel() }
+
+        #expect(model.handleDrop(providers: [NSItemProvider()]))
+        #expect(await TestSupport.waitUntil {
+            self.status(of: model) == .readingDroppedItems
+        })
+        recorder.dropCallbacks[0]("test:dropped", nil)
+        #expect(await TestSupport.waitUntil { continuation != nil })
+        #expect(await TestSupport.waitUntil { self.status(of: model) == .checkingItems })
+        continuation?.resume(returning: MPVProcessManager.validatedTarget("test:dropped"))
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+        #expect(await TestSupport.waitUntil { self.status(of: model) == .connecting })
+        if let readingIndex = observedStatuses.firstIndex(of: .readingDroppedItems) {
+            #expect(!observedStatuses.dropFirst(readingIndex + 1).contains(.preparing))
+        } else {
+            Issue.record("Reading status never appeared")
+        }
+    }
+
+    @Test("Disconnection reports reconnection and clears when mpv connects again")
+    func reportsReconnection() async {
+        let recorder = LaunchRecorder()
+        let model = LauncherViewModel(dependencies: recorder.dependencies())
+        model.launch("test:pending")
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+
+        recorder.reportProgress(.connected, at: 0)
+        #expect(await TestSupport.waitUntil { self.status(of: model) == .waitingForMedia })
+        recorder.reportProgress(.disconnected, at: 0)
+        #expect(await TestSupport.waitUntil { self.status(of: model) == .reconnecting })
+        recorder.reportProgress(.connected, at: 0)
+        #expect(await TestSupport.waitUntil { self.status(of: model) == .waitingForMedia })
+    }
+
+    @Test("Cancel and replacement input discard pending and late progress")
+    func ignoresSupersededProgress() async {
+        let recorder = LaunchRecorder()
+        let model = LauncherViewModel(dependencies: recorder.dependencies())
+        model.launch("test:first")
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+        recorder.reportProgress(.connected, at: 0)
+        model.launch("test:second")
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+        recorder.reportProgress(.fileLoaded, at: 0)
+        #expect(await TestSupport.waitUntil { self.status(of: model) == .connecting })
+        #expect(recorder.sessions[0].cancellationCount == 1)
+
+        recorder.reportProgress(.connected, at: 1)
+        model.cancelLaunch()
+        recorder.reportProgress(.fileLoaded, at: 1)
+        try? await Task.sleep(nanoseconds: 350_000_000)
+        guard case .idle = model.launchState else {
+            Issue.record("Late progress replaced idle state"); return
+        }
+        #expect(recorder.sessions[1].cancellationCount == 1)
+    }
+
+    private func status(of model: LauncherViewModel) -> LauncherViewModel.LoadingStatus? {
+        guard case .loading(_, _, let status) = model.launchState else { return nil }
+        return status
     }
 
     @Test("Explicit URL entry normalizes a scheme-less web address")
@@ -562,7 +729,7 @@ struct LauncherViewModelTests {
         recorder.failLaunch(at: 0, with: .init(title: "Failed", message: "fixture", details: nil))
         recorder.completeLaunch(at: 0)
         #expect(recorder.terminationCount == 0)
-        guard case .loading(let targets, _) = model.launchState else {
+        guard case .loading(let targets, _, _) = model.launchState else {
             Issue.record("Stale callback replaced state"); return
         }
         #expect(targets == ["test:new"])
@@ -752,6 +919,9 @@ private final class LaunchRecorder {
     private var readyCallbacks: [
         @MainActor @Sendable () -> Void
     ] = []
+    private var progressCallbacks: [
+        @MainActor @Sendable (MPVLaunchSession.Progress) -> Void
+    ] = []
     private var failureCallbacks: [
         @MainActor @Sendable (MPVLaunchFailure) -> Void
     ] = []
@@ -759,7 +929,7 @@ private final class LaunchRecorder {
     func dependencies() -> LauncherViewModel.Dependencies {
         LauncherViewModel.Dependencies(
             validatedTarget: MPVProcessManager.validatedTarget,
-            launch: { [weak self] targets, remember, onReady, onFailure in
+            launch: { [weak self] targets, remember, onProgress, onReady, onFailure in
                 guard let self else { return nil }
                 let session = TestLaunchSession()
                 self.launches.append(Launch(
@@ -767,6 +937,7 @@ private final class LaunchRecorder {
                     remember: remember
                 ))
                 self.sessions.append(session)
+                self.progressCallbacks.append(onProgress)
                 self.readyCallbacks.append(onReady)
                 self.failureCallbacks.append(onFailure)
                 return session
@@ -797,6 +968,10 @@ private final class LaunchRecorder {
 
     func completeLaunch(at index: Int) {
         readyCallbacks[index]()
+    }
+
+    func reportProgress(_ progress: MPVLaunchSession.Progress, at index: Int) {
+        progressCallbacks[index](progress)
     }
 
     func failLaunch(at index: Int, with failure: MPVLaunchFailure) {

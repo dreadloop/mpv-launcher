@@ -143,6 +143,15 @@ The UI has three primary states:
 | Loading | Drop providers or validation are pending, or mpv is being observed | Success, failure, or cancel |
 | Failure | Nothing was accepted, startup failed, or every target failed | Retry when targets exist, or return |
 
+The loading screen keeps its spinner, target label when a target is known, and
+Cancel button. "Preparing launch…" appears immediately. Later statuses can
+report that the app is reading dropped items, checking targets, connecting to
+mpv, waiting for media to load, reconnecting after an IPC disconnect, or
+finishing after mpv loads a file. A requested status appears only if it remains
+current for 300 ms, so fast stages may never appear. The status gives no
+percentage or time estimate. A failed playlist entry does not become a failure
+status while mpv may advance to another entry.
+
 Starting a new launch cancels the currently observed launch first.
 While a launch is pending, the launcher prevents App Nap so socket connection,
 load observation, cancellation, and the five-second startup deadline continue

@@ -76,10 +76,15 @@ You can also:
 - click **Open MPV Config Folder** to reveal `~/.config/mpv`. If the directory
   does not exist, the app asks before creating it.
 
-The loading screen remains visible until mpv reports a loaded target. For video,
-the launcher normally closes as soon as mpv's window appears. Audio-only media
-or configurations that suppress the video window use a short fallback after
-mpv confirms the load. Validation also keeps Cancel responsive.
+The loading screen remains visible until mpv reports a loaded target and the
+launcher completes handoff. For video, the launcher normally closes as soon as
+mpv's window appears. Audio-only media or configurations that suppress the video
+window use a short fallback after mpv confirms the load. The loading screen first
+says "Preparing launch…". It can then report reading dropped items, input checks,
+the mpv connection, reconnection, media loading, and the final handoff when those
+stages last long enough to show. It does not estimate playback progress or
+remaining time. Cancel stays responsive during validation and loading.
+
 **Recently Opened** is disabled during validation or pending playback; cancel
 the launch first to browse history.
 

@@ -14,11 +14,13 @@ struct MPVLaunchSessionIntegrationTests {
         let targets = ["integration://\(scenario)", "test:second", "test:third"]
         var readyCount = 0
         var failure: MPVLaunchFailure?
+        var progress: [MPVLaunchSession.Progress] = []
         let session = try #require(MPVProcessManager.launch(
             validatedTargets: try targets.map(validatedTarget),
             executableURL: fixture.rawExecutableURL,
             playerBundleRoots: [fixture.directoryURL.appendingPathComponent("Players")],
             persistenceOverride: fixture.persistence,
+            onProgress: { progress.append($0) },
             onReady: { readyCount += 1 }, onFailure: { failure = $0 }
         ))
         let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
@@ -28,6 +30,7 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(await TestSupport.waitUntil { readyCount > 0 || failure != nil })
         #expect(readyCount == 1)
         #expect(failure == nil)
+        #expect(progress == [.connected, .fileStarted, .fileLoaded])
         #expect(fixture.persistence.recentLaunches == [
             .init(targets: targets, title: "Accepted Second Item",
                   titleSources: .init(mediaTitle: "Accepted Second Item"))
@@ -428,9 +431,11 @@ struct MPVLaunchSessionIntegrationTests {
         defer { fixture.cleanup() }
         var ready = false
         var sources = MPVRecentTitle.Sources()
+        var progress: [MPVLaunchSession.Progress] = []
         let session = try MPVLaunchSession(
             executableURL: fixture.executableURL,
             targets: ["integration://" + scenario], environment: fixture.environment,
+            onProgress: { progress.append($0) },
             onReady: { sources = $0; ready = true },
             onFailure: { _ in Issue.record("Unexpected failure") }
         )
@@ -438,6 +443,9 @@ struct MPVLaunchSessionIntegrationTests {
         let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
         defer { cleanupChild(identity); session.cancel() }
         #expect(await TestSupport.waitUntil { ready })
+        if scenario == "episode-next-file" {
+            #expect(progress == [.connected, .fileStarted, .fileLoaded])
+        }
         if scenario == "episode-failed-first" {
             #expect(MPVRecentTitle.resolved(sources) == "S01E30")
             #expect(sources.filename == nil && sources.showName == nil)
@@ -545,9 +553,11 @@ struct MPVLaunchSessionIntegrationTests {
         defer { fixture.cleanup() }
         var ready = false
         var failure: MPVLaunchFailure?
+        var progress: [MPVLaunchSession.Progress] = []
         let session = try MPVLaunchSession(
             executableURL: fixture.executableURL, targets: ["integration://" + scenario],
             environment: fixture.environment,
+            onProgress: { progress.append($0) },
             onReady: { _ in ready = true }, onFailure: { failure = $0 }
         )
         try session.start()
@@ -558,7 +568,14 @@ struct MPVLaunchSessionIntegrationTests {
             #expect(!ready)
             #expect(failure?.details?.contains("connection was lost") == true)
             #expect(!session.isProcessRunning)
-        } else { #expect(ready && failure == nil) }
+            #expect(progress == [.connected, .disconnected])
+        } else {
+            #expect(ready && failure == nil)
+            let expected: [MPVLaunchSession.Progress] = scenario == "reconnect"
+                ? [.connected, .disconnected, .connected, .fileLoaded]
+                : [.connected, .fileLoaded]
+            #expect(progress == expected)
+        }
     }
 
     @Test("Wrapper exec does not invalidate cancellation", arguments: ["cancel", "grace", "shutdown", "pending-shutdown"])

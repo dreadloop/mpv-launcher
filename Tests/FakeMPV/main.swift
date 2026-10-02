@@ -211,6 +211,10 @@ case "integration://disconnect", "integration://reconnect", "integration://disco
     if scenario.hasSuffix("disconnect-loaded") {
         send([#"{"event":"file-loaded"}"#], to: client)
     }
+    if !scenario.hasSuffix("reconnect") {
+        Darwin.close(server)
+        Darwin.unlink(path)
+    }
     Darwin.shutdown(client, SHUT_RDWR)
     if scenario.hasSuffix("reconnect") {
         let replacement = Darwin.accept(server, nil, nil)
@@ -220,8 +224,6 @@ case "integration://disconnect", "integration://reconnect", "integration://disco
         Darwin.close(replacement)
         exit(0)
     }
-    Darwin.close(server)
-    Darwin.unlink(path)
     while true { pause() }
 case "integration://slow-load":
     Thread.sleep(forTimeInterval: 5.5)
