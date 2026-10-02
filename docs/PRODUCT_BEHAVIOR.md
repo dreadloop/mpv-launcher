@@ -269,13 +269,55 @@ The stored values are local but not redacted. They may include private paths,
 URL query strings, fragments, credentials, or access tokens. Labels on the
 **Recently Opened** page omit URL credentials, queries, and fragments.
 
-When mpv supplies a usable media title before normal handoff, the batch also
-stores that optional title. Single-item rows show it above the redacted target
-label; batches retain their item count. Titles that look like URLs or paths
-are discarded, and text is limited to one line and 200 characters. A title can
-still contain private media names; removing the entry or clearing history
-removes it too. Missing titles and older history use the existing labels. The
-launcher makes no extra network request and never delays handoff for a title.
+Before normal handoff, the launcher observes mpv's `media-title`, `filename`,
+and individual display metadata tags when available. It does not observe the
+complete metadata map, so unrelated large comments and descriptions do not enter
+the launch-monitoring socket. Unsupported tag observations do not fail a launch.
+History uses a local title resolver:
+
+- Recognisable `S01E30` or `1x30` episode names become `Show Name — S01E30`.
+  Filename separators are normalised and the trailing release details omitted.
+  Repeated episode numbers and episode ranges are retained.
+- A bare episode title can gain the show from a filename or metadata title with
+  the same episode code, or from an explicit show tag. Conflicting complete
+  season/episode evidence is not combined.
+- Explicit show, season-number, and episode-number tags can supply a label even
+  when the media title is only an episode name. Tag availability varies by file.
+- Otherwise, descriptive media titles (including movie years and punctuation)
+  are preserved ahead of filenames. Ambiguous names keep the existing label.
+- Movie video filenames become readable titles, with recognised resolution,
+  source, codec, audio, and release-group suffixes removed. For example,
+  `Movie.Title.2026.1080p.WEB-DL.x265-GROUP.mkv` becomes `Movie Title (2026)`;
+  yearless release names become `Movie Title`. A trailing year is formatted only
+  with release evidence or explicit brackets. Plain numeric title words such as
+  `Class.of.1984.mkv` stay part of the title. The suffix may include short numeric
+  audio channel counts and one arbitrary alphanumeric group after a final hyphen.
+  Other unknown suffix words stay intact. This also applies when mpv reports a
+  filename as its title.
+
+Single-item rows show the resolved title above the redacted target label;
+batches retain their item count. URL/path-like title sources are discarded
+before parsing. Descriptive slash titles such as `AC/DC: Live at Donington`
+remain valid. Explicit path roots, backslash paths, relative media paths, and
+compact paths with multiple slashes are rejected. Source title and filename
+fields are single-line text bounded at 1024 characters, show names at 200, and
+numeric fields at up to three digits. Structured labels accept seasons 0 through
+99 and episodes 0 through 999.
+Only recognised metadata fields are retained, never arbitrary comments or tags.
+Final titles remain limited to 200 characters.
+
+The stored optional source fields allow labels to be recomputed as formatting
+rules evolve. Old records remain readable: existing filename titles are cleaned
+at display time, and a single target with a recognisable media basename can
+supply missing episode context. Partial stored tags cannot replace a descriptive
+legacy title with a target-derived filename. A batch's first target is never
+combined with a title potentially obtained from a later accepted item. Old episode-only titles
+with opaque URLs cannot acquire a show name that was never captured.
+
+These fields can contain private media names; removing the entry or clearing
+history removes them too. The launcher makes no extra network request, does not
+infer a show from neighbouring history, and never delays handoff for title data.
+History reopening still does not rewrite or enrich the stored record.
 
 ## Configuration folder behavior
 

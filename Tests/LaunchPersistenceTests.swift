@@ -246,6 +246,77 @@ struct LaunchPersistenceTests {
         #expect(fixture.store.recentLaunches.map(\.targets) == [["test:one", "test:two"], ["test:last"]])
     }
 
+    @Test("Source evidence survives storage, duplicate launches, and removal")
+    @MainActor
+    func sourcePersistence() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let targets = ["https://example.com/opaque?secret=1"]
+        let sources = MPVRecentTitle.Sources(mediaTitle: "S01E30", filename: "Example.Show.S01E30.1080p.mkv")
+        fixture.store.store(targets, titleSources: sources)
+        let launch = try #require(fixture.store.recentLaunches.first)
+        #expect(launch.titleSources == sources)
+        #expect(launch.title == "Example Show — S01E30")
+        #expect(launch.displayTitle == "Example Show — S01E30")
+        fixture.store.store(targets, titleSources: .init())
+        #expect(fixture.store.recentLaunches.first == launch)
+        fixture.store.store(targets, title: "Updated Movie")
+        #expect(fixture.store.recentLaunches.first?.displayTitle == "Updated Movie")
+        #expect(fixture.store.recentLaunches.first?.titleSources == nil)
+        fixture.store.remove(launch)
+        #expect(fixture.store.recentLaunches.isEmpty)
+    }
+
+    @Test("Malformed and unsafe optional source fields preserve history")
+    @MainActor
+    func malformedSources() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let entries: [[String: Any]] = [
+            ["targets": ["test:one"], "title": "Movie", "titleSources": 42],
+            ["targets": ["test:two"], "titleSources": ["mediaTitle": 42,
+                "filename": "Example.Show.S01E30.mkv", "showName": "https://secret.example/", "season": "9999"]]
+        ]
+        fixture.defaults.set(try PropertyListSerialization.data(fromPropertyList: entries, format: .binary, options: 0),
+            forKey: MPVLaunchPersistence.recentLaunchesKey)
+        let launches = fixture.store.recentLaunches
+        #expect(launches.count == 2)
+        #expect(launches[0].displayTitle == "Movie")
+        #expect(launches[1].displayTitle == "Example Show — S01E30")
+        #expect(launches[1].titleSources?.showName == nil)
+        #expect(launches[1].titleSources?.season == nil)
+    }
+
+    @Test("Unresolvable updates do not retain partial evidence or displace a title")
+    @MainActor
+    func ignoresWeakSourceUpdates() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let target = ["/tmp/Different.Movie.2026.1080p.mkv"]
+        fixture.store.store(target, title: "Descriptive Film")
+        fixture.store.store(target, titleSources: .init(season: "1"))
+        let launch = try #require(fixture.store.recentLaunches.first)
+        #expect(launch.title == "Descriptive Film")
+        #expect(launch.titleSources == nil)
+        #expect(launch.displayTitle == "Descriptive Film")
+        fixture.store.store(["test:new"], titleSources: .init(season: "1"))
+        #expect(fixture.store.recentLaunches.first?.titleSources == nil)
+        let sources = MPVRecentTitle.Sources(mediaTitle: "Captured Title", filename: "Captured.File.mkv")
+        fixture.store.store(target, titleSources: sources)
+        fixture.store.store(target, titleSources: .init(episode: "2"))
+        #expect(fixture.store.recentLaunches.first?.titleSources == sources)
+    }
+
+    @Test("Construction and decoding preserve slash titles and reject path titles")
+    @MainActor
+    func titleSanitizationAtConstruction() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        #expect(MPVLaunchPersistence.RecentLaunch(targets: ["test:one"], title: "/private/movie").title == nil)
+        fixture.store.store(["test:one"], title: "AC/DC: Live at Donington")
+        #expect(fixture.store.recentLaunches.first?.title == "AC/DC: Live at Donington")
+    }
+
     @MainActor
     private struct Fixture {
         let suiteName: String

@@ -80,7 +80,7 @@ private func receiveMonitoringRequests(from descriptor: Int32) -> Bool {
     _ = setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
     var data = Data()
     var buffer = [UInt8](repeating: 0, count: 4096)
-    while data.filter({ $0 == 10 }).count < 5, data.count < 16_384 {
+    while data.filter({ $0 == 10 }).count < 18, data.count < 16_384 {
         let count = Darwin.read(descriptor, &buffer, buffer.count)
         guard count > 0 else { return false }
         data.append(buffer, count: count)
@@ -92,6 +92,19 @@ private func receiveMonitoringRequests(from descriptor: Int32) -> Bool {
     }
     return Set(commands) == Set([
         "request_log_messages warn", "observe_property 2 media-title",
+        "observe_property 3 filename",
+        "observe_property 4 metadata/by-key/title",
+        "observe_property 5 metadata/by-key/show",
+        "observe_property 6 metadata/by-key/show_name",
+        "observe_property 7 metadata/by-key/tvshow",
+        "observe_property 8 metadata/by-key/series",
+        "observe_property 9 metadata/by-key/series_name",
+        "observe_property 10 metadata/by-key/season_number",
+        "observe_property 11 metadata/by-key/seasonnumber",
+        "observe_property 12 metadata/by-key/season",
+        "observe_property 13 metadata/by-key/episode_number",
+        "observe_property 14 metadata/by-key/episodenumber",
+        "observe_property 15 metadata/by-key/episode",
         "get_property file-format", "get_property idle-active", "observe_property 1 idle-active"
     ])
 }
@@ -248,6 +261,97 @@ case "integration://title-next-file":
         #"{"event":"start-file"}"#,
         #"{"event":"property-change","id":2,"name":"media-title","data":"Not Yet Loaded"}"#
     ], to: client)
+case "integration://episode-filename", "integration://episode-late", "integration://episode-next-file", "integration://episode-immediate-exit", "integration://episode-unload":
+    send([
+        #"{"event":"start-file"}"#,
+        #"{"event":"property-change","id":2,"name":"media-title","data":"S01E30"}"#
+    ], to: client)
+    if scenario == "integration://episode-late" {
+        send([#"{"event":"file-loaded"}"#], to: client)
+        Thread.sleep(forTimeInterval: 0.1)
+    }
+    send([
+        #"{"event":"property-change","id":3,"name":"filename","data":"Example.Show.S01E30.1080p.mkv"}"#,
+        #"{"event":"property-change","id":4,"name":"metadata/by-key/title","data":"S01E30"}"#
+    ], to: client)
+    if scenario != "integration://episode-late" {
+        send([#"{"event":"file-loaded"}"#], to: client)
+    }
+    if scenario == "integration://episode-next-file" {
+        send([
+            #"{"event":"start-file"}"#,
+            #"{"event":"property-change","id":2,"name":"media-title","data":"S02E01"}"#,
+            #"{"event":"property-change","id":3,"name":"filename","data":"Wrong.Show.S02E01.mkv"}"#,
+            #"{"event":"property-change","id":5,"name":"metadata/by-key/show","data":"Wrong Show"}"#,
+            #"{"event":"property-change","id":10,"name":"metadata/by-key/season_number","data":"2"}"#,
+            #"{"event":"property-change","id":13,"name":"metadata/by-key/episode_number","data":"1"}"#,
+            #"{"event":"file-loaded"}"#
+        ], to: client)
+    }
+    if scenario == "integration://episode-unload" {
+        send([
+            #"{"event":"property-change","id":2,"name":"media-title","data":null}"#,
+            #"{"event":"property-change","id":3,"name":"filename","data":null}"#,
+            #"{"event":"property-change","id":4,"name":"metadata/by-key/title","data":null}"#,
+            #"{"event":"property-change","id":5,"name":"metadata/by-key/show","data":null}"#,
+            #"{"event":"property-change","id":6,"name":"metadata/by-key/show_name","data":null}"#,
+            #"{"event":"property-change","id":7,"name":"metadata/by-key/tvshow","data":null}"#,
+            #"{"event":"property-change","id":8,"name":"metadata/by-key/series","data":null}"#,
+            #"{"event":"property-change","id":9,"name":"metadata/by-key/series_name","data":null}"#,
+            #"{"event":"property-change","id":10,"name":"metadata/by-key/season_number","data":null}"#,
+            #"{"event":"property-change","id":11,"name":"metadata/by-key/seasonnumber","data":null}"#,
+            #"{"event":"property-change","id":12,"name":"metadata/by-key/season","data":null}"#,
+            #"{"event":"property-change","id":13,"name":"metadata/by-key/episode_number","data":null}"#,
+            #"{"event":"property-change","id":14,"name":"metadata/by-key/episodenumber","data":null}"#,
+            #"{"event":"property-change","id":15,"name":"metadata/by-key/episode","data":null}"#
+        ], to: client)
+        exit(0)
+    }
+    if scenario == "integration://episode-immediate-exit" { exit(0) }
+case "integration://episode-failed-first":
+    send([
+        #"{"event":"start-file"}"#,
+        #"{"event":"property-change","id":2,"name":"media-title","data":"S02E01"}"#,
+        #"{"event":"property-change","id":3,"name":"filename","data":"Wrong.Show.S02E01.mkv"}"#,
+        #"{"event":"property-change","id":5,"name":"metadata/by-key/show","data":"Wrong Show"}"#,
+        #"{"event":"property-change","id":10,"name":"metadata/by-key/season_number","data":"2"}"#,
+        #"{"event":"property-change","id":13,"name":"metadata/by-key/episode_number","data":"1"}"#,
+        #"{"event":"end-file","reason":"error","file_error":"first entry failed"}"#,
+        #"{"event":"start-file"}"#,
+        #"{"event":"property-change","id":2,"name":"media-title","data":"S01E30"}"#,
+        #"{"event":"file-loaded"}"#
+    ], to: client)
+case "integration://episode-metadata":
+    send([
+        #"{"event":"start-file"}"#,
+        #"{"event":"property-change","id":2,"name":"media-title","data":"Episode Name"}"#,
+        #"{"event":"property-change","id":3,"name":"filename","data":"opaque"}"#,
+        #"{"event":"property-change","id":5,"name":"metadata/by-key/show","data":"Example Show"}"#,
+        #"{"event":"property-change","id":10,"name":"metadata/by-key/season_number","data":"1"}"#,
+        #"{"event":"property-change","id":13,"name":"metadata/by-key/episode_number","data":"30"}"#,
+        #"{"event":"file-loaded"}"#
+    ], to: client)
+case "integration://optional-observer-errors":
+    send([
+        #"{"request_id":0,"error":"property not found"}"#,
+        #"{"event":"property-change","id":5,"name":"metadata/by-key/show"}"#,
+        #"{"event":"file-loaded"}"#,
+        #"{"request_id":0,"error":"property unavailable"}"#,
+        #"{"request_id":4,"error":"invalid parameter"}"#
+    ], to: client)
+case "integration://large-unrelated-metadata":
+    send([#"{"event":"file-loaded"}"#], to: client)
+    // Serve scalar observations from a legitimate map that exceeds the IPC
+    // bound. The request contract forbids observing the complete map.
+    var tags = ["show": "Example Show", "season_number": "1", "episode_number": "30"]
+    for index in 0..<300 { tags["comment\(index)"] = String(repeating: "x", count: 4096) }
+    let keys = ["title", "show", "show_name", "tvshow", "series", "series_name",
+                "season_number", "seasonnumber", "season", "episode_number", "episodenumber", "episode"]
+    for (index, key) in keys.enumerated() {
+        let event: [String: Any] = ["event": "property-change", "id": 4 + index,
+                                  "name": "metadata/by-key/\(key)", "data": tags[key] as Any? ?? NSNull()]
+        send(try! JSONSerialization.data(withJSONObject: event) + Data([0x0A]), to: client)
+    }
 case "integration://stderr-after-handoff":
     // An inherited, ordinary SIGPIPE disposition must remain safe even after
     // the launcher has closed its read end and is no longer draining output.

@@ -17,7 +17,8 @@ app.
 - Resolve macOS `.webloc` internet shortcuts before passing them to mpv.
 - Send a valid multi-item batch to one mpv process as a playlist.
 - Offer to skip invalid items when the rest of a batch is usable.
-- Choose from ten recently opened launch batches, with media titles when available.
+- Choose from ten recently opened launch batches, with descriptive media titles
+  and readable movie filename or show/episode labels when available.
 - Reopen the most recent launch directly.
 - Open, or offer to create, `~/.config/mpv`.
 - Report startup and load failures with recent mpv diagnostics — including
@@ -116,7 +117,8 @@ MPV Launcher contains no telemetry and makes no network requests itself.
 Network access and playback are performed by the separate mpv process.
 
 After mpv accepts a launch, the app stores up to ten complete resolved target
-lists and available display titles in local macOS preferences for **Recently Opened**.
+lists, available display titles, and bounded title-source fields in local macOS
+preferences for **Recently Opened**.
 That data can contain local file paths or full URLs, including private query
 parameters or tokens. Visible recent-launch labels omit URL credentials,
 queries, and fragments. Remove one entry from the **Recently Opened** page, or

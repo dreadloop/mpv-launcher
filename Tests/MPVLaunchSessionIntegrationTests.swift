@@ -29,7 +29,8 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(readyCount == 1)
         #expect(failure == nil)
         #expect(fixture.persistence.recentLaunches == [
-            .init(targets: targets, title: "Accepted Second Item")
+            .init(targets: targets, title: "Accepted Second Item",
+                  titleSources: .init(mediaTitle: "Accepted Second Item"))
         ])
         #expect(session.isProcessRunning == (scenario == "partial-success"))
         #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
@@ -404,7 +405,7 @@ struct MPVLaunchSessionIntegrationTests {
             executableURL: fixture.executableURL,
             targets: ["integration://" + scenario],
             environment: fixture.environment,
-            onReady: { title = $0; ready = true },
+            onReady: { title = MPVRecentTitle.resolved($0); ready = true },
             onFailure: { _ in Issue.record("Unexpected failure") }
         )
         try session.start()
@@ -417,6 +418,80 @@ struct MPVLaunchSessionIntegrationTests {
         case "title": #expect(title == "A Distinct Movie Title")
         case "title-next-file": #expect(title == "Accepted Movie")
         default: #expect(title == nil)
+        }
+    }
+
+    @Test("Title sources follow the first accepted item without delaying handoff",
+          arguments: ["episode-filename", "episode-late", "episode-next-file", "episode-immediate-exit", "episode-failed-first", "episode-metadata", "episode-unload"])
+    func acceptedTitleSources(_ scenario: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var ready = false
+        var sources = MPVRecentTitle.Sources()
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL,
+            targets: ["integration://" + scenario], environment: fixture.environment,
+            onReady: { sources = $0; ready = true },
+            onFailure: { _ in Issue.record("Unexpected failure") }
+        )
+        try session.start()
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(await TestSupport.waitUntil { ready })
+        if scenario == "episode-failed-first" {
+            #expect(MPVRecentTitle.resolved(sources) == "S01E30")
+            #expect(sources.filename == nil && sources.showName == nil)
+        } else {
+            #expect(MPVRecentTitle.resolved(sources) == "Example Show — S01E30")
+        }
+        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
+    }
+
+    @Test("Successful history reopening preserves titles, evidence, and order")
+    func managerReopenPreservesSources() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let targets = ["integration://episode-filename"]
+        fixture.persistence.store(targets, title: "Stored Movie",
+            titleSources: .init(mediaTitle: "Stored Movie"))
+        fixture.persistence.store(["test:newest"], title: "Newest")
+        let previous = fixture.persistence.recentLaunches
+        var ready = false
+        let session = try #require(MPVProcessManager.launch(
+            validatedTargets: try targets.map(validatedTarget), remember: false,
+            executableURL: fixture.rawExecutableURL,
+            playerBundleRoots: [fixture.directoryURL.appendingPathComponent("Players")],
+            persistenceOverride: fixture.persistence, onReady: { ready = true },
+            onFailure: { _ in Issue.record("Unexpected failure") }
+        ))
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(await TestSupport.waitUntil { ready })
+        #expect(fixture.persistence.recentLaunches == previous)
+    }
+
+    @Test("Optional observer errors and large unrelated metadata cannot fail a loaded target",
+          arguments: ["optional-observer-errors", "large-unrelated-metadata"])
+    func optionalDisplayEvidence(_ scenario: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var ready = false
+        var failure: MPVLaunchFailure?
+        var sources = MPVRecentTitle.Sources()
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL, targets: ["integration://" + scenario],
+            environment: fixture.environment,
+            onReady: { sources = $0; ready = true }, onFailure: { failure = $0 }
+        )
+        try session.start()
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(await TestSupport.waitUntil { ready || failure != nil })
+        #expect(ready && failure == nil)
+        #expect(session.isProcessRunning)
+        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
+        if scenario == "large-unrelated-metadata" {
+            #expect(MPVRecentTitle.resolved(sources) == "Example Show — S01E30")
         }
     }
 

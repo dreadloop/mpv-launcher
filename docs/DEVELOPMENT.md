@@ -33,6 +33,7 @@ Xcode setup before testing.
 ├── AppDelegate.swift          macOS lifecycle and external open events
 ├── ContentView.swift          UI and LauncherViewModel
 ├── MPVProcessManager.swift    validation, process launch, IPC, persistence
+├── MPVRecentTitle.swift       bounded title evidence and local movie/episode labels
 ├── MPVPlayerBundle.swift      separate player application identity
 ├── MPVStartupOutputCapture.swift bounded in-memory startup capture
 ├── Info.plist                 bundle metadata and LaunchServices declarations
@@ -58,7 +59,7 @@ This command:
 
 1. creates `MPV Launcher.app/Contents/MacOS` and `Contents/Resources`;
 2. copies `Info.plist` and the canonical `AppIcon.icns`;
-3. compiles the six production Swift sources with optimization, Swift 6, the
+3. compiles the seven production Swift sources with optimization, Swift 6, the
    active macOS SDK, and an `arm64-apple-macosx14.0` target; and
 4. asks LaunchServices to refresh the local app registration.
 
@@ -109,9 +110,11 @@ pre-connection startup-output capture with its size bound,
 rejection of oversized IPC framing, stubborn-child cancellation, immediate-exit
 IPC draining, reconnection deadlines, child termination, and
 cleanup. Regression cases cover terminal errors followed by load/fallback,
-stale drop callbacks, retry persistence policy, optional title migration and
-redaction, and stdout/stderr flooding across successful handoff without SIGPIPE,
-blocking, or a disk log. The suite also verifies conservative startup reaping of stale private
+stale drop callbacks, retry persistence policy, optional title/source migration,
+conservative movie/episode parsing, source redaction and playlist ownership,
+optional observer errors, and large unrelated metadata. Output-flooding cases
+cover successful handoff without SIGPIPE, blocking, or a disk log. The suite also
+verifies conservative startup reaping of stale private
 launch resources using synthetic metadata and temporary directories, never the
 real `/tmp`. Manager-level tests cover empty input and process-start failure
 without invoking the user's mpv installation. The suite uses synthetic events
@@ -212,7 +215,11 @@ Use the rows related to the code you changed:
 | Recent history | Accept more than one launch, then use ⇧⌘R from the window and File menu | The in-window page opens newest-first; arrow keys move selection, Return opens, and Backspace removes the highlighted batch |
 | Recent removal | Hover or keyboard-focus a recent row, remove it, then clear all | The × removes only that batch; **Clear History** leaves the page in its empty state |
 | History retry | Reopen an older entry, fail, then retry successfully | The history order and stored batch remain unchanged |
-| Recent titles | Open media with distinct titles, then inspect history | Available titles distinguish entries; URL/path fallbacks stay redacted and handoff does not wait |
+| Recent titles | Open an episode release filename, a bare episode tag with a descriptive filename, explicit show/season/episode tags, and movie release filenames with and without a year; then inspect history | Episode entries include the show when supported by evidence; movie filenames show readable title/year labels; URL/path fallbacks stay redacted and handoff does not wait |
+| Movie ambiguity | Open movies with descriptive metadata, numeric titles such as `1917` or `Class of 1984`, and unknown suffix words | Good metadata and numeric title words survive; unknown suffixes are preserved |
+| Display metadata | Open a file with explicit show/season/episode tags and unrelated tags whose combined metadata map exceeds 1 MiB | Scalar display tags supply the label; the unrelated map cannot trigger the IPC frame limit |
+| Title lifecycle | Launch a failed entry followed by an episode, then a playlist that advances immediately after its first accepted item | Failed/next entries cannot supply the accepted item's title evidence; complete targets still persist |
+| Legacy titles | Inspect older release-filename and episode-only entries | Recognisable titles improve at display time; missing show information stays missing; stored targets and history order stay intact |
 | Recent privacy | Launch a URL containing sensitive components and inspect **Recently Opened** | The stored URL reopens exactly; its label omits credentials, query, and fragment |
 | Config directory | Test with `~/.config/mpv` present | Finder opens it |
 | Missing config | Test without that directory in an isolated account | App asks before creation |

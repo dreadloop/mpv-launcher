@@ -49,12 +49,28 @@ struct MPVIPCEventParsingTests {
             #"{"event":"end-file","reason":"eof"}"#,
             #"{"event":"property-change","id":1,"name":"idle-active","data":false}"#,
             #"{"request_id":1,"error":"property unavailable"}"#,
+            #"{"request_id":0,"error":"property not found"}"#,
+            #"{"error":"invalid parameter","request_id":4}"#,
+            #"{"event":"property-change","id":-9223372036854775808,"name":"metadata/by-key/title"}"#,
             #"{"event":"unknown"}"#,
             #"not json"#
         ]
     )
     func ignoresUnrecognizedMessage(_ json: String) {
         #expect(parse(json) == nil)
+    }
+
+    @Test("Filename and metadata observations retain only safe display evidence")
+    func titleEvidence() {
+        #expect(parse(#"{"event":"property-change","id":3,"name":"filename","data":"Example.Show.S01E30.mkv"}"#)
+            == .filename("Example.Show.S01E30.mkv"))
+        #expect(parse(#"{"event":"property-change","id":5,"name":"metadata/by-key/show","data":"Example Show"}"#)
+            == .metadataTag(key: "show", value: "Example Show"))
+        #expect(parse(#"{"event":"property-change","id":4,"name":"metadata/by-key/title","data":null}"#)
+            == .metadataTag(key: "title", value: nil))
+        #expect(parse(#"{"event":"property-change","id":5,"name":"metadata/by-key/comment","data":"private"}"#) == nil)
+        #expect(parse(#"{"event":"property-change","id":4,"name":"metadata","data":{}}"#) == nil)
+        #expect(parse(#"{"event":"property-change","id":2,"name":"filename","data":"Wrong observer"}"#) == nil)
     }
 
     private func parse(_ json: String) -> MPVLaunchSession.IPCEvent? {

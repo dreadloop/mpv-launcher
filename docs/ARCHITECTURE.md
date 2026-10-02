@@ -16,6 +16,7 @@ observable behavior. This document explains how the implementation produces it.
 | `ContentView.swift` | UI, `LauncherViewModel`, launch-state transitions, input gathering, partial-validation prompts, config-folder actions |
 | `MPVProcessManager.swift` | Target normalization/resolution/validation, mpv discovery, persistence, child-process launch, IPC observation, cleanup |
 | `MPVPlayerBundle.swift` | Executable validation and atomic preparation, verification, and bounded recovery of player identity bundles |
+| `MPVRecentTitle.swift` | Bounded title-source fields and pure, conservative movie and show/episode resolution |
 | `MPVStartupOutputCapture.swift` | Bounded in-memory startup output capture with a safe post-handoff writer |
 | `Info.plist` | Bundle identity, deployment target, icon, document types, URL scheme |
 | `Package.swift` | Swift Package Manager targets used for compilation and tests |
@@ -277,11 +278,13 @@ The actual socket is created by mpv. A detached task retries connecting every
 10 ms while the session is active. Once connected, it:
 
 1. requests warning and error `log-message` events;
-2. observes `media-title` opportunistically for recent-launch labels;
+2. observes `media-title` and `filename` for recent-launch labels;
 3. probes `file-format` to recover a load that completed before connection;
 4. probes `idle-active` to recover an early all-failed state;
-5. observes future `idle-active` changes; and
-6. reads newline-delimited JSON events.
+5. observes future `idle-active` changes;
+6. observes whitelisted `metadata/by-key/<key>` display tags, without requesting
+   the complete metadata map; and
+7. reads newline-delimited JSON events.
 
 Socket messages and unterminated buffers are limited to 1 MiB. Socket work is
 performed off the main thread; parsed events are delivered back to the
@@ -385,13 +388,38 @@ required targets discard that entire batch, while other batches survive. The old
 `lastMPVLaunchTarget` string remain readable as a one-entry fallback until the
 next write or removal migrates them.
 
-Each batch can include an optional sanitized title from the first accepted
-item. The session observes it before normal handoff, never waits for it, and
-freezes it when another playlist item starts. URL/path-like titles are rejected;
-titles are collapsed to one line and limited to 200 characters. Old entries
-and malformed optional titles remain readable. Deduplication and removal use
-the ordered targets, not display metadata; an ordinary duplicate launch without
-a new title retains its existing title.
+Each batch can include an optional sanitized title and `titleSources` from the
+first accepted item. The session snapshots all current source fields on the
+first load, accepts updates while that item is current, and freezes the snapshot
+when another playlist item starts. Starting a new item clears the current fields,
+so a failed entry's filename or metadata cannot enrich a later entry's title.
+Readiness never waits for these observers.
+Each scalar tag update replaces only that key. The resolver selects recognised
+aliases from the current item's tags. Unknown-property command responses are
+ignored; they cannot establish acceptance or a terminal failure. The 1 MiB
+protocol limit still applies to every received frame, including a pathological
+individual title or display-tag value.
+
+`MPVRecentTitle.Sources` retains only media title, filename, metadata title, show
+name, season number, and episode number. Construction and decoding sanitise and
+bound each optional field independently; malformed metadata cannot invalidate a
+required target batch. The pure resolver parses episode markers, normalises show
+separators, preserves multi-episode codes, and combines only compatible evidence.
+Movie filenames use recognised technical suffixes and conservative year handling;
+descriptive metadata retains precedence over filename evidence.
+See [title rules](PRODUCT_BEHAVIOR.md#recent-launches-and-privacy) for precedence
+and bounds.
+
+`RecentLaunch.displayTitle` resolves stored sources at presentation time, falling
+back to legacy titles and, for single-target records only, a recognisable media
+basename from the stored target. Display does not mutate persistence. Old entries
+and malformed optional source fields remain readable. Entries with unresolvable
+partial tags retain their legacy title before target enrichment.
+New unresolvable source updates retain previous usable evidence without saving
+the partial fields. The optional `store(title:)` path remains for legacy callers
+and explicit title replacement; a replacement invalidates old source evidence.
+Deduplication and removal use ordered targets, not display metadata. A duplicate launch without
+a new usable title retains its existing title and source fields.
 
 Reopening a stored batch passes `remember: false`, including every retry, so
 selection and failure do not reorder history. The main-window shortcut reloads the collection and opens

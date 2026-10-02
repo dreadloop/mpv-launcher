@@ -35,6 +35,7 @@ swiftc -O -parse-as-library \
   -target arm64-apple-macosx14.0 \
   -module-cache-path "${MODULE_CACHE_DIR}" \
   MPVProcessManager.swift \
+  MPVRecentTitle.swift \
   MPVPlayerBundle.swift \
   MPVStartupOutputCapture.swift \
   AppDelegate.swift \

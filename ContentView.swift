@@ -677,7 +677,7 @@ enum RecentLaunchPresentation {
         }
 
         let firstLabel = targetLabel(firstTarget)
-        let mediaTitle = MPVRecentTitle.sanitized(launch.title)
+        let mediaTitle = launch.displayTitle
         guard launch.targets.count > 1 else {
             return Description(
                 title: mediaTitle ?? firstLabel,
@@ -1134,11 +1134,8 @@ private struct RecentLaunchRow: View {
     @State private var isHovered = false
     @FocusState private var focusedControl: FocusedControl?
 
-    private var description: RecentLaunchPresentation.Description {
-        RecentLaunchPresentation.description(for: launch)
-    }
-
     var body: some View {
+        let description = RecentLaunchPresentation.description(for: launch)
         HStack(spacing: 4) {
             Button(action: onOpen) {
                 VStack(alignment: .leading, spacing: 2) {

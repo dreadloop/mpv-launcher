@@ -477,6 +477,8 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private enum IPCObserverID {
         static let idleState = 1
         static let mediaTitle = 2
+        static let filename = 3
+        static let firstMetadataTag = 4
     }
 
     private enum IPCProtocol {
@@ -490,6 +492,8 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         case fileLoaded
         case fileStarted
         case mediaTitle(String?)
+        case filename(String?)
+        case metadataTag(key: String, value: String?)
         case idleWithoutLoadedFile
         case loadFailed(String?)
         case logMessage(prefix: String?, level: String?, text: String)
@@ -505,7 +509,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private let ipcURL: URL
     private let startupOutput: MPVStartupOutputCapture
     private let targetDescription: String
-    private let onReady: @MainActor @Sendable (String?) -> Void
+    private let onReady: @MainActor @Sendable (MPVRecentTitle.Sources) -> Void
     private let onFailure: @MainActor @Sendable (MPVLaunchFailure) -> Void
 
     private var phase = Phase.initialized
@@ -516,8 +520,9 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private var terminationTask: Task<Void, Never>?
     private static var terminatingChildren: [UUID: @MainActor @Sendable () -> MPVChildIdentity.SignalResult] = [:]
     private var outcomeTracker = MPVLaunchOutcomeTracker()
-    private var currentMediaTitle: String?
-    private var acceptedMediaTitle: String?
+    private var currentTitleSources = MPVRecentTitle.Sources()
+    private var currentMetadataTags: [String: String] = [:]
+    private var acceptedTitleSources = MPVRecentTitle.Sources()
     private var acceptedFileIsCurrent = false
     private var diagnosticLog = MPVDiagnosticLogBuffer()
     private var activeIPCDescriptor: Int32?
@@ -533,7 +538,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         environment: [String: String],
         captureIdentity: @escaping @MainActor (pid_t) -> MPVChildIdentity? = { MPVChildIdentity.capture(pid: $0) },
         signalChild: @escaping SignalChild = { $0.send($1) },
-        onReady: @MainActor @escaping @Sendable (String?) -> Void,
+        onReady: @MainActor @escaping @Sendable (MPVRecentTitle.Sources) -> Void,
         onFailure: @MainActor @escaping @Sendable (MPVLaunchFailure) -> Void
     ) throws {
         self.captureIdentity = captureIdentity
@@ -912,6 +917,9 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
                 ]
             ],
             [
+                "command": ["observe_property", IPCObserverID.filename, "filename"]
+            ],
+            [
                 "command": ["get_property", "file-format"],
                 "request_id": IPCRequestID.fileFormatProbe
             ],
@@ -926,7 +934,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
                     "idle-active"
                 ]
             ]
-        ]
+        ] + MPVRecentTitle.metadataKeys.enumerated().map { index, key in
+            ["command": ["observe_property", IPCObserverID.firstMetadataTag + index,
+                         "metadata/by-key/\(key)"]]
+        }
 
         for request in requests {
             guard sendIPCMessage(request, to: descriptor) else {
@@ -1125,6 +1136,19 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
            event["name"] as? String == "media-title" {
             return .mediaTitle(event["data"] as? String)
         }
+        if event["event"] as? String == "property-change",
+           event["id"] as? Int == IPCObserverID.filename,
+           event["name"] as? String == "filename" {
+            return .filename(event["data"] as? String)
+        }
+        if event["event"] as? String == "property-change",
+           let id = event["id"] as? Int,
+           id >= IPCObserverID.firstMetadataTag,
+           id < IPCObserverID.firstMetadataTag + MPVRecentTitle.metadataKeys.count {
+            let key = MPVRecentTitle.metadataKeys[id - IPCObserverID.firstMetadataTag]
+            guard event["name"] as? String == "metadata/by-key/\(key)" else { return nil }
+            return .metadataTag(key: key, value: event["data"] as? String)
+        }
         if event["event"] as? String == "start-file" {
             return .fileStarted
         }
@@ -1152,13 +1176,24 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         case .fileLoaded:
             recordFileLoaded()
         case .fileStarted:
-            currentMediaTitle = nil
+            currentTitleSources = MPVRecentTitle.Sources()
+            currentMetadataTags.removeAll(keepingCapacity: true)
             acceptedFileIsCurrent = false
         case .mediaTitle(let title):
-            currentMediaTitle = MPVRecentTitle.sanitized(title)
-            if acceptedFileIsCurrent, let currentMediaTitle {
-                acceptedMediaTitle = currentMediaTitle
-            }
+            currentTitleSources.mediaTitle = MPVRecentTitle.Sources(mediaTitle: title).mediaTitle
+            refreshAcceptedTitleSources()
+        case .filename(let filename):
+            currentTitleSources.filename = MPVRecentTitle.Sources(filename: filename).filename
+            refreshAcceptedTitleSources()
+        case .metadataTag(let key, let value):
+            // Sanitize each update before retaining it, including aliases.
+            currentMetadataTags[key] = MPVRecentTitle.Sources(metadataTitle: value).metadataTitle
+            let sources = MPVRecentTitle.Sources.metadata(currentMetadataTags)
+            currentTitleSources.metadataTitle = sources.metadataTitle
+            currentTitleSources.showName = sources.showName
+            currentTitleSources.season = sources.season
+            currentTitleSources.episode = sources.episode
+            refreshAcceptedTitleSources()
         case .idleWithoutLoadedFile:
             recordIdleWithoutLoadedFile()
         case .loadFailed(let reason):
@@ -1168,6 +1203,21 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         case .monitoringFailed(let reason):
             recordTerminalFailure(reason)
         }
+    }
+
+    private func refreshAcceptedTitleSources() {
+        guard acceptedFileIsCurrent else { return }
+        // Unloading can clear properties before the next start-file or exit.
+        // Keep the last usable evidence, just as the previous title-only
+        // observer did; start-file still freezes this accepted snapshot.
+        acceptedTitleSources = MPVRecentTitle.Sources(
+            mediaTitle: currentTitleSources.mediaTitle ?? acceptedTitleSources.mediaTitle,
+            filename: currentTitleSources.filename ?? acceptedTitleSources.filename,
+            metadataTitle: currentTitleSources.metadataTitle ?? acceptedTitleSources.metadataTitle,
+            showName: currentTitleSources.showName ?? acceptedTitleSources.showName,
+            season: currentTitleSources.season ?? acceptedTitleSources.season,
+            episode: currentTitleSources.episode ?? acceptedTitleSources.episode
+        )
     }
 
     private func recordIdleWithoutLoadedFile() {
@@ -1205,7 +1255,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
               outcomeTracker.terminalFailureReason == nil else { return }
         if !outcomeTracker.didLoadFile {
             acceptedFileIsCurrent = true
-            acceptedMediaTitle = currentMediaTitle
+            acceptedTitleSources = currentTitleSources.normalized
         }
         outcomeTracker.recordFileLoaded()
 
@@ -1237,7 +1287,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         stopObserving()
         diagnosticLog.removeAll()
         cleanupIPCFile()
-        onReady(acceptedMediaTitle)
+        onReady(acceptedTitleSources)
     }
 
     private func processDidTerminate(
@@ -1366,30 +1416,6 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
 }
 
-enum MPVRecentTitle {
-    static func sanitized(_ title: String?) -> String? {
-        guard let title else { return nil }
-        let cleaned = title.components(separatedBy: .controlCharacters)
-            .joined(separator: " ")
-            .split(whereSeparator: \.isWhitespace)
-            .joined(separator: " ")
-        guard !cleaned.isEmpty else { return nil }
-        // media-title can fall back to a URL or a full path. Never use that
-        // fallback to bypass the recent-label redaction policy.
-        let lower = cleaned.lowercased()
-        let isOpaqueURL = URLComponents(string: cleaned)?.scheme != nil
-            && !cleaned.contains(": ")
-        guard !cleaned.contains("://"),
-              !cleaned.contains("?"), !cleaned.contains("#"),
-              !cleaned.contains("@"), !lower.contains("%3a"),
-              !lower.contains("www."),
-              !cleaned.hasPrefix("/"), !cleaned.hasPrefix("~/"),
-              !cleaned.hasPrefix("./"), !cleaned.hasPrefix("../"),
-              !isOpaqueURL else { return nil }
-        return String(cleaned.prefix(200))
-    }
-}
-
 @MainActor
 struct MPVLaunchPersistence {
     static let lastTargetKey = "lastMPVLaunchTarget"
@@ -1400,19 +1426,35 @@ struct MPVLaunchPersistence {
     struct RecentLaunch: Codable, Equatable, Hashable, Sendable {
         let targets: [String]
         let title: String?
+        let titleSources: MPVRecentTitle.Sources?
 
-        init(targets: [String], title: String? = nil) {
+        init(targets: [String], title: String? = nil, titleSources: MPVRecentTitle.Sources? = nil) {
             self.targets = targets
-            self.title = title
+            self.title = MPVRecentTitle.sanitized(title)
+            self.titleSources = titleSources?.normalized
         }
 
-        private enum CodingKeys: String, CodingKey { case targets, title }
+        private enum CodingKeys: String, CodingKey { case targets, title, titleSources }
+
+        var displayTitle: String? {
+            let legacy = MPVRecentTitle.Sources(mediaTitle: title)
+            var sources = titleSources?.normalized ?? MPVRecentTitle.Sources()
+            // Partial tags cannot displace an existing title merely because
+            // the target happens to have a recognisable filename.
+            if MPVRecentTitle.resolved(sources) == nil { sources.mediaTitle = legacy.mediaTitle }
+            if targets.count == 1, sources.filename == nil, let target = targets.first {
+                sources.filename = MPVRecentTitle.filename(fromTarget: target)
+            }
+            return MPVRecentTitle.resolved(sources)
+                ?? MPVRecentTitle.resolved(legacy)
+        }
 
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
             targets = try values.decode([String].self, forKey: .targets)
             // Metadata is optional: malformed titles must not discard a batch.
             title = MPVRecentTitle.sanitized(try? values.decode(String.self, forKey: .title))
+            titleSources = try? values.decode(MPVRecentTitle.Sources.self, forKey: .titleSources)
         }
     }
 
@@ -1438,15 +1480,19 @@ struct MPVLaunchPersistence {
             : [RecentLaunch(targets: legacyTargets)]
     }
 
-    func store(_ targets: [String], title: String? = nil) {
+    func store(_ targets: [String], title: String? = nil, titleSources: MPVRecentTitle.Sources? = nil) {
         let cleanedTargets = targets.filter { !$0.isEmpty }
         guard !cleanedTargets.isEmpty else { return }
 
         let history = recentLaunches
-        let previousTitle = history.first { $0.targets == cleanedTargets }?.title
+        let previous = history.first { $0.targets == cleanedTargets }
+        let sources = titleSources?.normalized
+        let usableSources = sources.flatMap { MPVRecentTitle.resolved($0) == nil ? nil : $0 }
+        let newTitle = usableSources.flatMap(MPVRecentTitle.resolved) ?? MPVRecentTitle.sanitized(title)
         let launch = RecentLaunch(
             targets: cleanedTargets,
-            title: MPVRecentTitle.sanitized(title) ?? previousTitle
+            title: newTitle ?? previous?.title,
+            titleSources: newTitle == nil ? previous?.titleSources : usableSources
         )
         let updated = [launch] + history.filter { $0.targets != cleanedTargets }
         write(Array(updated.prefix(Self.maximumRecentLaunchCount)))
@@ -1481,7 +1527,8 @@ struct MPVLaunchPersistence {
                   launch.targets.allSatisfy({ !$0.isEmpty && !$0.contains("\0") }) else { continue }
             let cleaned = RecentLaunch(
                 targets: launch.targets,
-                title: MPVRecentTitle.sanitized(launch.title)
+                title: MPVRecentTitle.sanitized(launch.title),
+                titleSources: launch.titleSources
             )
             guard !cleaned.targets.isEmpty,
                   !result.contains(where: { $0.targets == cleaned.targets }) else {
@@ -1849,13 +1896,13 @@ enum MPVProcessManager {
                 executableURL: playerURL,
                 targets: resolvedTargets,
                 environment: environment,
-                onReady: { title in
+                onReady: { sources in
                     if remember {
                         // Recently Opened persists the complete successful
                         // playlist for maximum convenience. This is
                         // local UserDefaults data and can include file paths or
                         // sensitive URL components such as query tokens.
-                        launchPersistence.store(resolvedTargets, title: title)
+                        launchPersistence.store(resolvedTargets, titleSources: sources)
                     }
                     onReady()
                 },
