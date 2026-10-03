@@ -66,6 +66,7 @@ It is therefore a local development build, not a distribution-ready release.
 | Open a URL from the clipboard | **File → Open URL from Clipboard** | <kbd>⌘U</kbd> |
 | Reopen the most recent launch | Circular reopen button or **File → Reopen Most Recent** | <kbd>⌘R</kbd> |
 | Manage recent launches | **Recently Opened** or **File → Recently Opened** | <kbd>⇧⌘R</kbd> |
+| Copy a recent URL or reveal a local item | Right-click or Control-click a Recently Opened row | — |
 | Forget recent launches | Remove one on the Recently Opened page, or clear all | — |
 
 You can also:
@@ -75,6 +76,14 @@ You can also:
 - drag a link from a browser address bar onto the launcher's Dock icon; or
 - click **Open MPV Config Folder** to reveal `~/.config/mpv`. If the directory
   does not exist, the app asks before creating it.
+
+Right-click or Control-click a **Recently Opened** row to open its batch, copy
+a URL, reveal a file or folder in Finder, or remove the batch from history.
+For a batch, each target has a numbered submenu in its original order.
+**Copy URL** copies the complete stored URL, including any credentials, query
+parameters, fragments, or `mpv://` wrapper. **Reveal in Finder** selects the
+item in its containing folder, including a broken symlink. If the item is missing
+or unavailable, the app reports the problem and keeps the history entry.
 
 The loading screen remains visible until mpv reports a loaded target and the
 launcher completes handoff. For video, the launcher normally closes as soon as

@@ -436,6 +436,32 @@ selection and failure do not reorder history. The main-window shortcut reloads t
 its newest batch through the same path. Individual removal rewrites the bounded
 collection; clearing removes current and legacy keys.
 
+Recent row context menus live in `ContentView.swift`. The pure
+`RecentTargetAction` classifier distinguishes local paths and file URLs from non-file
+URLs without filesystem reads or shortcut resolution. It supports legacy tilde
+and relative paths, retains URL text for copying, and supplies ordered menu items
+with position numbers. Presentation keeps ambiguous bare legacy values generic
+instead of inferring that their basename is safe to display. No persistence
+fields are added. Action classification intentionally permits missing local
+items and never runs the launch validator's `.webloc` resolution.
+
+`LauncherViewModel.performRecentTargetAction` uses injectable clipboard-write,
+asynchronous local-existence, and Finder-reveal dependencies. Live filesystem
+checks use `lstat` in a detached task so a broken symlink still exists as a
+directory entry. `RecentLocalItemProbe` resumes its caller after five seconds or
+caller cancellation. A syscall cannot be interrupted this way; the probe retains
+its single outstanding slot until the worker returns and rejects further checks
+while that slot is occupied. Late completions cannot resume the caller twice.
+Clipboard and Finder operations run on the main
+actor. Reveal completions check the action ID, input ID, page state, and continued
+presence of the batch. Navigation, replacement input, another target action,
+history removal or clearing, config-folder interaction, or shutdown discards
+obsolete results. Input entry points clear recent-action errors, and other
+alerts prevent recent actions. Ordered targets identify a batch independently
+of optional title metadata. Errors use a separate
+dismissible alert rather than the launch-failure state. Finder selection requests
+do not supply an acknowledgement that Finder displayed the item.
+
 ## Concurrency model
 
 - App delegate, view model, process manager, and launch-session mutation live on

@@ -274,6 +274,44 @@ immediately, and from drop collection it abandons the drop before navigating.
 An individual remove control forgets one batch; **Clear History**
 forgets all batches and removes every current and legacy storage key.
 
+Right-click or Control-click a row to open its context menu. **Open in MPV**
+reopens the complete batch through the same `remember: false` path.
+**Remove from Recently Opened** removes the complete batch through the existing
+selection and keyboard-focus handling. Menu actions use the clicked row,
+regardless of the keyboard selection. Opening or dismissing a menu does not
+launch anything.
+
+A single-target row offers **Copy URL** for a non-file URL or **Reveal in Finder**
+for a local file or folder. A batch offers numbered target submenus in submitted
+order, with the corresponding action inside each submenu. Menu labels retain
+the existing privacy redaction. Ambiguous legacy values without a scheme or an
+explicit path prefix retain the generic "Recently opened item" label, even when
+they offer Reveal in Finder. Empty targets and malformed URLs have no
+target-specific action.
+Copy writes the exact stored URL as plain text, including credentials, query
+parameters, fragments, percent encoding, any surrounding whitespace in legacy
+storage, and any `mpv://` wrapper. Reveal selects
+the item in its containing Finder folder without resolving symlinks, including
+broken symlinks. Both actions
+leave the history page open and preserve history order and contents.
+
+Local directory-entry checks run off the main actor only after a reveal request.
+The caller waits at most five seconds. A filesystem call may remain blocked
+after that timeout; further reveal requests report unavailability until that
+check finishes or the app restarts. Only one check can remain outstanding.
+Legacy relative paths use the app's current working directory, as launch
+validation does. Their original folder was not stored. An unavailable relative
+item's error explains that limitation rather than assuming the file was deleted.
+A missing or unavailable item produces a dismissible error and stays in history;
+a failed clipboard write also produces a dismissible error. A delayed reveal
+result cannot open Finder or report an error after navigation, replacement input,
+another target action, history removal/clearing, or shutdown. Current `.webloc`
+entries contain their resolved URL and therefore offer Copy URL. Opening the
+picker, URL sheet, or config-folder interaction clears recent-action errors and
+invalidates pending reveals. Other alerts prevent recent target actions.
+A legacy stored
+shortcut path offers Reveal in Finder; menus never read or resolve shortcuts.
+
 The stored values are local but not redacted. They may include private paths,
 URL query strings, fragments, credentials, or access tokens. Labels on the
 **Recently Opened** page omit URL credentials, queries, and fragments.

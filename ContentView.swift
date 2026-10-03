@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import Combine
 import UniformTypeIdentifiers
+import Darwin
 
 private extension Color {
     static let mpvPurple = Color(
@@ -127,6 +128,18 @@ final class LauncherViewModel: ObservableObject {
         var clipboardText: @MainActor () -> String? = {
             NSPasteboard.general.string(forType: .string)
         }
+        var writeClipboard: @MainActor (String) -> Bool = { text in
+            NSPasteboard.general.clearContents()
+            return NSPasteboard.general.setString(text, forType: .string)
+        }
+        var localItemExists: @MainActor (URL) async -> Bool = { url in
+            await RecentLocalItemProbe.shared.itemExists(url)
+        }
+        var revealInFinder: @MainActor (URL) -> Void = { url in
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+        var configDirectory = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".config/mpv", isDirectory: true)
 
         var chooseFiles: @MainActor () -> [URL]? = {
             let panel = NSOpenPanel()
@@ -213,7 +226,18 @@ final class LauncherViewModel: ObservableObject {
     @Published var inputURL = ""
     @Published var isTargeted = false
     @Published var hasRecentLaunches: Bool
-    @Published var isShowingRecentLaunchesPage = false
+    @Published var isShowingRecentLaunchesPage = false {
+        didSet {
+            if !isShowingRecentLaunchesPage {
+                invalidateRecentAction()
+            }
+        }
+    }
+    struct RecentActionError {
+        let title: String
+        let message: String
+    }
+    @Published var recentActionError: RecentActionError?
     @Published private(set) var recentLaunches: [
         MPVLaunchPersistence.RecentLaunch
     ]
@@ -235,6 +259,7 @@ final class LauncherViewModel: ObservableObject {
     private(set) var isValidating = false
     private var sessionID = UUID()
     private var inputID = UUID()
+    private var recentActionID = UUID()
     private var retryRemember = true
 
     init(dependencies: Dependencies = .live) {
@@ -431,6 +456,7 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func prepareForApplicationTermination() {
+        invalidateRecentAction()
         cancelLoadingStatusUpdate()
         inputID = UUID()
         pendingDropID = nil
@@ -457,6 +483,7 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func openFilePicker() {
+        invalidateRecentAction()
         cancelPendingDrop()
         inputID = UUID()
         let operationID = inputID
@@ -466,6 +493,7 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func showURLInput() {
+        invalidateRecentAction()
         inputID = UUID()
         cancelPendingDrop()
         inputURL = ""
@@ -560,6 +588,7 @@ final class LauncherViewModel: ObservableObject {
 
     func showRecentLaunches() {
         guard canShowRecentLaunches else { return }
+        invalidateRecentAction()
         inputID = UUID()
         cancelPendingDrop()
         reloadRecentLaunches()
@@ -584,16 +613,71 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func removeRecentLaunch(_ recentLaunch: MPVLaunchPersistence.RecentLaunch) {
+        invalidateRecentAction()
         dependencies.removeRecentLaunch(recentLaunch)
         reloadRecentLaunches()
     }
 
     func clearLastLaunch() {
+        invalidateRecentAction()
         dependencies.clearLastLaunch()
         reloadRecentLaunches()
     }
 
+    func performRecentTargetAction(
+        for launch: MPVLaunchPersistence.RecentLaunch, at index: Int
+    ) async {
+        guard !Task.isCancelled, canPerformRecentAction(for: launch),
+              launch.targets.indices.contains(index),
+              let action = RecentTargetAction.classify(launch.targets[index]) else { return }
+        recentActionError = nil
+        let actionID = UUID()
+        recentActionID = actionID
+        let currentInputID = inputID
+
+        switch action {
+        case .copyURL(let text):
+            if !dependencies.writeClipboard(text) {
+                recentActionError = RecentActionError(
+                    title: "Couldn't Copy URL",
+                    message: "The clipboard couldn't accept the URL. Try copying it again."
+                )
+            }
+        case .reveal(let url):
+            let exists = await dependencies.localItemExists(url)
+            guard !Task.isCancelled, recentActionID == actionID,
+                  inputID == currentInputID, canPerformRecentAction(for: launch) else { return }
+            if exists {
+                dependencies.revealInFinder(url)
+            } else {
+                let target = launch.targets[index].trimmingCharacters(in: .whitespacesAndNewlines)
+                let components = URLComponents(string: target)
+                let isRelative = !target.hasPrefix("/") && !target.hasPrefix("~/")
+                    && (components?.scheme == nil
+                        || (components?.scheme?.lowercased() == "file"
+                            && components?.path.hasPrefix("/") == false))
+                recentActionError = RecentActionError(
+                    title: "Couldn't Reveal Item",
+                    message: isRelative
+                        ? "The item could not be located or is unavailable. This legacy entry stores a relative path without its original folder. The app checks its current working directory. Reopen the item from Finder to update its history."
+                        : "The item no longer exists or is unavailable. Reconnect its disk or check its location, then try again."
+                )
+            }
+        }
+    }
+
+    private func canPerformRecentAction(for launch: MPVLaunchPersistence.RecentLaunch) -> Bool {
+        guard case .idle = launchState else { return false }
+        // History deduplicates ordered target arrays. Optional display titles
+        // can change without changing the batch's identity.
+        return isShowingRecentLaunchesPage && !isShowingURLSheet
+            && !isShowingConfigCreationAlert && !isShowingConfigDirectoryError
+            && !isShowingPartialValidationAlert && recentActionError == nil
+            && recentLaunches.contains(where: { $0.targets == launch.targets })
+    }
+
     func openMPVConfigDirectory() {
+        invalidateRecentAction()
         var isDirectory: ObjCBool = false
         let exists = FileManager.default.fileExists(
             atPath: mpvConfigDirectory.path,
@@ -609,6 +693,7 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func createMPVConfigDirectory() {
+        invalidateRecentAction()
         do {
             try FileManager.default.createDirectory(
                 at: mpvConfigDirectory,
@@ -625,8 +710,7 @@ final class LauncherViewModel: ObservableObject {
     }
 
     private var mpvConfigDirectory: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/mpv", isDirectory: true)
+        dependencies.configDirectory
     }
 
     private func openConfigDirectoryInFinder() {
@@ -644,6 +728,7 @@ final class LauncherViewModel: ObservableObject {
     }
 
     private func beginInput() {
+        invalidateRecentAction()
         cancelLoadingStatusUpdate()
         inputID = UUID()
         pendingDropID = nil
@@ -658,6 +743,11 @@ final class LauncherViewModel: ObservableObject {
         isShowingConfigDirectoryError = false
         retryRemember = true
         launchState = .idle
+    }
+
+    private func invalidateRecentAction() {
+        recentActionID = UUID()
+        recentActionError = nil
     }
 
     private func cancelPendingDrop() {
@@ -761,6 +851,130 @@ final class LauncherViewModel: ObservableObject {
     }
 }
 
+@MainActor
+final class RecentLocalItemProbe {
+    static let shared = RecentLocalItemProbe()
+
+    private let timeoutNanoseconds: UInt64
+    private let check: @Sendable (URL) async -> Bool
+    private var inFlightID: UUID?
+    private var waiter: CheckedContinuation<Bool, Never>?
+    private var timeoutTask: Task<Void, Never>?
+
+    init(
+        timeoutNanoseconds: UInt64 = 5_000_000_000,
+        check: @escaping @Sendable (URL) async -> Bool = { existsOnDisk($0) }
+    ) {
+        self.timeoutNanoseconds = timeoutNanoseconds
+        self.check = check
+    }
+
+    func itemExists(_ url: URL) async -> Bool {
+        // A timeout cannot interrupt a filesystem syscall. Keep its slot until
+        // it returns so repeated requests cannot accumulate blocked workers.
+        guard inFlightID == nil, !Task.isCancelled else { return false }
+        let id = UUID()
+        inFlightID = id
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else {
+                    inFlightID = nil
+                    continuation.resume(returning: false)
+                    return
+                }
+                waiter = continuation
+                let check = self.check
+                Task.detached(priority: .userInitiated) {
+                    let result = await check(url)
+                    await self.finishCheck(result, id: id)
+                }
+                timeoutTask = Task {
+                    do { try await Task.sleep(nanoseconds: timeoutNanoseconds) }
+                    catch { return }
+                    finishWaiter(false, id: id)
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in self.finishWaiter(false, id: id) }
+        }
+    }
+
+    private func finishCheck(_ result: Bool, id: UUID) {
+        guard inFlightID == id else { return }
+        finishWaiter(result, id: id)
+        inFlightID = nil
+    }
+
+    private func finishWaiter(_ result: Bool, id: UUID) {
+        guard inFlightID == id else { return }
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        let continuation = waiter
+        waiter = nil
+        continuation?.resume(returning: result)
+    }
+
+    private nonisolated static func existsOnDisk(_ url: URL) -> Bool {
+        guard !url.path.contains("\0") else { return false }
+        var metadata = stat()
+        // Reveal the directory entry itself, including a dangling symlink.
+        return url.path.withCString { Darwin.lstat($0, &metadata) == 0 }
+    }
+}
+
+enum RecentTargetAction: Equatable, Sendable {
+    case copyURL(String)
+    case reveal(URL)
+
+    struct MenuItem: Identifiable, Equatable {
+        let id: Int
+        let label: String
+        let action: RecentTargetAction
+    }
+
+    // History already contains resolved targets. Classification must not read
+    // the filesystem or resolve shortcuts while displaying a row or menu.
+    static func classify(
+        _ target: String,
+        relativeTo directory: URL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true),
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> Self? {
+        let value = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !value.contains("\0") else { return nil }
+        if value.hasPrefix("/") || value.hasPrefix("./") || value.hasPrefix("../") {
+            return .reveal(URL(fileURLWithPath: value, isDirectory: false, relativeTo: directory).absoluteURL)
+        }
+        if value.hasPrefix("~/") {
+            return .reveal(homeDirectory.appendingPathComponent(String(value.dropFirst(2)), isDirectory: false))
+        }
+        let components = URLComponents(string: value)
+        guard let scheme = components?.scheme else {
+            guard !value.contains("://") else { return nil }
+            return .reveal(URL(fileURLWithPath: value, isDirectory: false, relativeTo: directory).absoluteURL)
+        }
+        guard let url = URL(string: value) else { return nil }
+        if url.isFileURL {
+            guard value.removingPercentEncoding?.contains("\0") != true,
+                  !url.path.isEmpty, !url.path.contains("\0") else { return nil }
+            return .reveal(URL(fileURLWithPath: url.path, isDirectory: false, relativeTo: directory).absoluteURL)
+        }
+        if ["http", "https", "ftp", "ftps", "rtmp", "rtsp"].contains(scheme.lowercased()),
+           components?.host?.isEmpty != false { return nil }
+        return .copyURL(target)
+    }
+
+    static func menuItems(for launch: MPVLaunchPersistence.RecentLaunch) -> [MenuItem] {
+        launch.targets.enumerated().compactMap { index, target in
+            guard let action = classify(target) else { return nil }
+            return MenuItem(
+                id: index,
+                label: "\(index + 1). \(RecentLaunchPresentation.targetLabel(target))",
+                action: action
+            )
+        }
+    }
+}
+
 enum RecentLaunchPresentation {
     struct Description: Equatable {
         let title: String
@@ -792,10 +1006,12 @@ enum RecentLaunchPresentation {
     }
 
     static func targetLabel(_ target: String) -> String {
-        if target.hasPrefix("/")
-            || target.hasPrefix("./")
-            || target.hasPrefix("../") {
-            let name = URL(fileURLWithPath: target).lastPathComponent
+        // Bare legacy values may be incomplete URLs or private payloads.
+        // Offering Reveal does not make their basename safe to display.
+        let isExplicitLocalPath = ["/", "./", "../", "~/"].contains(where: target.hasPrefix)
+            || URLComponents(string: target)?.scheme?.lowercased() == "file"
+        if isExplicitLocalPath, case .reveal(let url) = RecentTargetAction.classify(target) {
+            let name = url.lastPathComponent
             return name.isEmpty ? "Local item" : name
         }
 
@@ -894,6 +1110,17 @@ struct ContentView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(viewModel.configDirectoryErrorMessage)
+        }
+        .alert(
+            viewModel.recentActionError?.title ?? "Recently Opened",
+            isPresented: Binding(
+                get: { viewModel.recentActionError != nil },
+                set: { if !$0 { viewModel.recentActionError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { viewModel.recentActionError = nil }
+        } message: {
+            Text(viewModel.recentActionError?.message ?? "")
         }
     }
 
@@ -1071,6 +1298,11 @@ private struct RecentlyOpenedPage: View {
                                     },
                                     onRemove: {
                                         remove(launch)
+                                    },
+                                    onTargetAction: { index in
+                                        Task {
+                                            await viewModel.performRecentTargetAction(for: launch, at: index)
+                                        }
                                     }
                                 )
                                 .id(launch)
@@ -1232,6 +1464,7 @@ private struct RecentLaunchRow: View {
     let isSelected: Bool
     let onOpen: () -> Void
     let onRemove: () -> Void
+    let onTargetAction: (Int) -> Void
 
     @State private var isHovered = false
     @FocusState private var focusedControl: FocusedControl?
@@ -1286,6 +1519,27 @@ private struct RecentLaunchRow: View {
         )
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
+        .contextMenu {
+            Button("Open in MPV", action: onOpen)
+            ForEach(RecentTargetAction.menuItems(for: launch)) { item in
+                if launch.targets.count == 1 {
+                    targetActionButton(item)
+                } else {
+                    Menu(item.label) { targetActionButton(item) }
+                }
+            }
+            Divider()
+            Button("Remove from Recently Opened", role: .destructive, action: onRemove)
+        }
+    }
+
+    private func targetActionButton(_ item: RecentTargetAction.MenuItem) -> some View {
+        let title: String
+        switch item.action {
+        case .copyURL: title = "Copy URL"
+        case .reveal: title = "Reveal in Finder"
+        }
+        return Button(title) { onTargetAction(item.id) }
     }
 }
 
