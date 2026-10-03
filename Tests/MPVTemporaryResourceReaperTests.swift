@@ -112,6 +112,8 @@ struct MPVTemporaryResourceReaperTests {
 
     @Test("Removes verified stale resources and preserves unsafe candidates")
     func filesystemReaping() throws {
+        // A normal test temp path plus the IPC directory exceeds macOS's
+        // 104-byte Unix socket path limit. The UUID root still isolates this test.
         let root = URL(fileURLWithPath: "/tmp/\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { TestSupport.removeTemporaryItem(root) }

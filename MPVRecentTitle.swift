@@ -147,7 +147,12 @@ enum MPVRecentTitle {
             // as media-title. Matching filename evidence lets embedded metadata
             // outrank that name without displacing an independent display title.
             if let metadataTitle = sources.metadataTitle, parseEpisode(metadataTitle) == nil {
-                return movieFilenameTitle(metadataTitle) ?? sanitized(metadataTitle)
+                // Spaced tags can also be release names. Require agreement with
+                // the filename before stripping words such as 4K from prose.
+                if movieFilenameTitle(metadataTitle, allowSpacedReleaseName: true) == movieTitle {
+                    return movieTitle
+                }
+                return movieFilenameTitle(metadataTitle) ?? sanitized(metadataTitle) ?? movieTitle
             }
             return movieTitle
         }

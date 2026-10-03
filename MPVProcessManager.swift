@@ -1504,6 +1504,9 @@ struct MPVLaunchPersistence {
 
     func clear() {
         defaults.removeObject(forKey: Self.recentLaunchesKey)
+        // Delete private residue without restoring obsolete reads or migration.
+        defaults.removeObject(forKey: "lastMPVLaunchTarget")
+        defaults.removeObject(forKey: "lastMPVLaunchTargets")
     }
 
     private func sanitized(_ launches: [RecentLaunch]) -> [RecentLaunch] {

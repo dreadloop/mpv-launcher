@@ -144,6 +144,38 @@ struct MPVRecentTitleTests {
             metadataTitle: "Disclosure Day (2026)")) == reportedTitle)
     }
 
+    @Test("Spaced embedded release names clean only when they identify the same movie", arguments: [
+        "Disclosure Day 2026 1080p WEB-DL",
+        "Disclosure Day 2026 UHD BluRay 2160p TrueHD Atmos 7 1 DV HDR10P HEVC HYBRID",
+        "Disclosure Day 2026 720p BluRay x264-GROUP"
+    ])
+    func spacedEmbeddedReleaseName(_ metadataTitle: String) {
+        let filename = "Disclosure.Day.2026.UHD.BluRay.2160p.TrueHD.Atmos.7.1.DV.HDR10P.HEVC.HYBRID.REMUX-FraMeSToR.mkv"
+        #expect(MPVRecentTitle.resolved(.init(mediaTitle: filename, filename: filename,
+            metadataTitle: metadataTitle)) == "Disclosure Day (2026)")
+    }
+
+    @Test("Independent embedded prose retains technical words", arguments: [
+        "A Guide to 1080p", "Movies in 4K", "Movies in UHD", "A Guide to HDR10P",
+        "Disclosure Day: Extended Edition", "Different Film 2025 1080p WEB-DL",
+        "Disclosure Day 2026 1080p Unknown Words"
+    ])
+    func independentEmbeddedTitle(_ metadataTitle: String) {
+        let filename = "Disclosure.Day.2026.1080p.WEB-DL.mkv"
+        #expect(MPVRecentTitle.resolved(.init(mediaTitle: filename, filename: filename,
+            metadataTitle: metadataTitle)) == metadataTitle)
+    }
+
+    @Test("Episode and rejected embedded metadata preserve the matching movie fallback", arguments: [
+        "S01E30", "Other Show — S02E03", "Other.Show.S01E30.mkv",
+        "https://user:password@example.com/movie?token=secret", "", "/private/movie"
+    ])
+    func conflictingEmbeddedTitle(_ metadataTitle: String) {
+        let filename = "Disclosure.Day.2026.1080p.WEB-DL.mkv"
+        #expect(MPVRecentTitle.resolved(.init(mediaTitle: filename, filename: filename,
+            metadataTitle: metadataTitle)) == "Disclosure Day (2026)")
+    }
+
     @Test("Unsafe movie release evidence cannot bypass redaction", arguments: [
         "Movie.Title.2026.1080p.mkv?token=secret", "/private/Movie.Title.2026.1080p.mkv",
         "https://user:pass@example.com/Movie.Title.2026.1080p.mkv"

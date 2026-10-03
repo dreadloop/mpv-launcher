@@ -396,9 +396,11 @@ true. `MPVLaunchPersistence` encodes up to ten batches under
 empty or malformed decoded batches. Records decode independently; invalid
 required targets discard that entire batch, while other batches survive.
 Absent or corrupt history produces an empty collection. Obsolete single-launch
-keys are not read, written, or removed.
+keys are never read or written. Clearing history deletes them to remove any
+remaining private targets.
 
-Each batch can include optional `titleSources` from the first accepted item. The session snapshots all current source fields on the
+Each batch can include optional `titleSources` from the first accepted item.
+The session snapshots all current source fields on the
 first load, accepts updates while that item is current, and freezes the snapshot
 when another playlist item starts. Starting a new item clears the current fields,
 so a failed entry's filename or metadata cannot enrich a later entry's title.
@@ -419,8 +421,9 @@ independent descriptive media titles retain precedence over filename evidence.
 For a movie title with a recognised release suffix, the resolver compares its
 separator-normalised stem with the filename. Only matching stems that produce
 the same cleaned movie title can prefer an embedded metadata title or the cleaned
-filename. Spaced release-name parsing is limited to this comparison, so ordinary
-prose does not acquire filename cleanup rules.
+filename. Spaced release-name parsing is limited to this comparison and embedded
+metadata that resolves to the same movie title and year as the filename. Other
+descriptive metadata keeps its wording, including technical terms.
 See [title rules](PRODUCT_BEHAVIOR.md#recent-launches-and-privacy) for precedence
 and bounds.
 
@@ -436,7 +439,7 @@ metadata. A duplicate launch without new usable evidence retains its source fiel
 Reopening a stored batch passes `remember: false`, including every retry, so
 selection and failure do not reorder history. The main-window shortcut reloads the collection and opens
 its newest batch through the same path. Individual removal rewrites the bounded
-collection; clearing removes the history key.
+collection; clearing removes the history key and obsolete single-launch keys.
 
 Recent row context menus live in `ContentView.swift`. The pure
 `RecentTargetAction` classifier distinguishes local paths and file URLs from non-file

@@ -108,6 +108,27 @@ struct LaunchPersistenceTests {
         #expect(fixture.defaults.object(forKey: MPVLaunchPersistence.recentLaunchesKey) == nil)
     }
 
+    @Test("Clearing purges obsolete private targets without reading or migrating them", arguments: [false, true])
+    @MainActor
+    func clearsObsoletePrivateTargets(_ hasCurrentHistory: Bool) throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        fixture.defaults.set("https://example.com/old?token=private", forKey: "lastMPVLaunchTarget")
+        fixture.defaults.set(["/private/old.mkv"], forKey: "lastMPVLaunchTargets")
+        fixture.defaults.set("unchanged", forKey: "unrelatedSetting")
+        if hasCurrentHistory { fixture.store.store(["test:current"]) }
+        #expect(fixture.store.recentLaunches.map(\.targets) == (hasCurrentHistory ? [["test:current"]] : []))
+        #expect(fixture.defaults.string(forKey: "lastMPVLaunchTarget") != nil)
+        #expect(fixture.defaults.stringArray(forKey: "lastMPVLaunchTargets") != nil)
+        fixture.store.clear()
+        fixture.store.clear()
+        #expect(fixture.store.recentLaunches.isEmpty)
+        #expect(fixture.defaults.object(forKey: MPVLaunchPersistence.recentLaunchesKey) == nil)
+        #expect(fixture.defaults.object(forKey: "lastMPVLaunchTarget") == nil)
+        #expect(fixture.defaults.object(forKey: "lastMPVLaunchTargets") == nil)
+        #expect(fixture.defaults.string(forKey: "unrelatedSetting") == "unchanged")
+    }
+
     @Test("Title sources round trip without changing target identity")
     @MainActor
     func sourcePersistenceAndIdentity() throws {

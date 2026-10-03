@@ -292,7 +292,9 @@ Shift-Command-R open the history page. This command is disabled during validatio
 or process loading; Cancel remains available. From failure it navigates
 immediately, and from drop collection it abandons the drop before navigating.
 An individual remove control forgets one batch; **Clear History**
-forgets all batches by removing the history key.
+forgets all batches by removing the history key. It also deletes the obsolete
+`lastMPVLaunchTarget` and `lastMPVLaunchTargets` keys, which can contain private
+targets. The app never reads or migrates those keys.
 
 Right-click or Control-click a row to open its context menu. **Open in mpv**
 reopens the complete batch through the same `remember: false` path.
@@ -353,6 +355,10 @@ History uses a local title resolver:
   title, the resolver uses the cleaned filename. Independent descriptive media
   titles retain their precedence. Stored source records receive these labels
   when displayed, without reopening the item or rewriting history.
+  A spaced embedded release name is cleaned only if it resolves to the same
+  movie title and year as the filename. Descriptive metadata such as
+  `Movies in 4K` keeps its technical words; episode metadata cannot replace a
+  matching movie label.
 - Movie video filenames become readable titles, with recognised resolution,
   source, codec, audio, and release-group suffixes removed. For example,
   `Movie.Title.2026.1080p.WEB-DL.x265-GROUP.mkv` becomes `Movie Title (2026)`;
