@@ -19,7 +19,7 @@ struct LauncherViewModelTests {
 
         #expect(recorder.launches.count == 1)
         #expect(recorder.launches[0].targets == ["test:first", "test:second"])
-        #expect(recorder.launches[0].remember)
+        #expect(recorder.launches[0].historyMode == .record)
         guard case .loading(let retryTargets, _, _) = viewModel.launchState else {
             Issue.record("Expected the loading state")
             return
@@ -418,7 +418,7 @@ struct LauncherViewModelTests {
             recorder.launches[1].targets
                 == ["test:first", "test:second"]
         )
-        #expect(recorder.launches[1].remember)
+        #expect(recorder.launches[1].historyMode == .record)
     }
 
     @Test("Retry outside a failure state does nothing")
@@ -479,8 +479,8 @@ struct LauncherViewModelTests {
         #expect(viewModel.recentLaunches == recorder.recentLaunches)
     }
 
-    @Test("Reopen Most Recent opens the newest complete batch without promotion")
-    func reopensMostRecentBatchWithoutPromotion() async {
+    @Test("Reopen Most Recent sends the newest complete batch with the reopen policy")
+    func reopensMostRecentBatch() async {
         let recorder = LaunchRecorder()
         recorder.recentLaunches = [
             .init(targets: ["test:newest", "test:second"]),
@@ -499,7 +499,7 @@ struct LauncherViewModelTests {
             recorder.launches[0].targets
                 == ["test:newest", "test:second"]
         )
-        #expect(!recorder.launches[0].remember)
+        #expect(recorder.launches[0].historyMode == .reopen)
         #expect(viewModel.recentLaunches == originalHistory)
         #expect(recorder.recentLaunches == originalHistory)
     }
@@ -519,8 +519,8 @@ struct LauncherViewModelTests {
         #expect(viewModel.recentLaunches.isEmpty)
     }
 
-    @Test("A selected recent batch opens without changing history order")
-    func opensRecentBatchWithoutPromotion() async {
+    @Test("A selected recent batch enables promotion after success")
+    func opensRecentBatchForPromotion() async {
         let recorder = LaunchRecorder()
         recorder.recentLaunches = [
             .init(targets: ["test:newest"]),
@@ -535,7 +535,7 @@ struct LauncherViewModelTests {
 
         #expect(recorder.launches.count == 1)
         #expect(recorder.launches[0].targets == ["test:older", "test:second"])
-        #expect(!recorder.launches[0].remember)
+        #expect(recorder.launches[0].historyMode == .reopen)
         #expect(viewModel.recentLaunches == recorder.recentLaunches)
         #expect(!viewModel.isShowingRecentLaunchesPage)
     }
@@ -584,8 +584,8 @@ struct LauncherViewModelTests {
         #expect(!viewModel.hasRecentLaunches)
         #expect(viewModel.isShowingRecentLaunchesPage)
     }
-    @Test("Retry preserves a recent launch's no-promotion policy")
-    func recentRetryDoesNotPromote() async {
+    @Test("Retry retains the reopen policy")
+    func recentRetryRetainsPolicy() async {
         let recorder = LaunchRecorder()
         let model = LauncherViewModel(dependencies: recorder.dependencies())
         model.reopenRecentLaunch(.init(targets: ["test:older"]))
@@ -593,11 +593,11 @@ struct LauncherViewModelTests {
         recorder.failLaunch(at: 0, with: .init(title: "Failed", message: "fixture", details: nil))
         model.retryLaunch()
         #expect(await TestSupport.waitUntil { !model.isValidating })
-        #expect(recorder.launches.map(\.remember) == [false, false])
+        #expect(recorder.launches.map(\.historyMode) == [.reopen, .reopen])
     }
 
-    @Test("Validation failure and mixed-batch retry preserve no-promotion")
-    func recentValidationRetryDoesNotPromote() async {
+    @Test("Validation failure and mixed-batch retry retain the reopen policy")
+    func recentValidationRetryRetainsPolicy() async {
         let recorder = LaunchRecorder()
         var valid = false
         var deps = recorder.dependencies()
@@ -612,14 +612,14 @@ struct LauncherViewModelTests {
         model.retryLaunch()
         #expect(await TestSupport.waitUntil { !model.isValidating })
         #expect(recorder.launches.count == 1)
-        #expect(!recorder.launches[0].remember)
+        #expect(recorder.launches[0].historyMode == .reopen)
         model.reopenRecentLaunch(.init(targets: ["test:older", "missing-without-scheme"]))
         #expect(await TestSupport.waitUntil { !model.isValidating })
         model.openRemainingItems()
         recorder.failLaunch(at: 1, with: .init(title: "Failed", message: "fixture", details: nil))
         model.retryLaunch()
         #expect(await TestSupport.waitUntil { !model.isValidating })
-        #expect(recorder.launches.map(\.remember) == [false, false, false])
+        #expect(recorder.launches.map(\.historyMode) == [.reopen, .reopen, .reopen])
     }
 
     @Test("A stale drop success or failure cannot replace a newer launch")
@@ -784,7 +784,7 @@ struct LauncherViewModelTests {
             return MPVProcessManager.validatedTarget(target)
         }
         let model = LauncherViewModel(dependencies: dependencies)
-        model.launch(outcome == "mixed" ? ["test:slow", "missing"] : ["test:slow"], remember: false)
+        model.launch(outcome == "mixed" ? ["test:slow", "missing"] : ["test:slow"], historyMode: .reopen)
         #expect(await TestSupport.waitUntil { continuation != nil })
         model.showURLInput()
         model.inputURL = "https://example.com/unfinished-draft"
@@ -798,11 +798,11 @@ struct LauncherViewModelTests {
         switch outcome {
         case "valid":
             #expect(recorder.launches.map(\.targets) == [["test:slow"]])
-            #expect(recorder.launches.first?.remember == false)
+            #expect(recorder.launches.first?.historyMode == .reopen)
         case "mixed":
             #expect(model.isShowingPartialValidationAlert)
             model.openRemainingItems()
-            #expect(recorder.launches.first?.remember == false)
+            #expect(recorder.launches.first?.historyMode == .reopen)
         default:
             guard case .failure = model.launchState else { Issue.record("Missing deferred failure"); return }
         }
@@ -905,7 +905,7 @@ private final class TestLaunchSession: MPVLaunchSessionControlling {
 private final class LaunchRecorder {
     struct Launch {
         let targets: [String]
-        let remember: Bool
+        let historyMode: MPVLaunchPersistence.HistoryMode
     }
 
     var recentLaunches: [MPVLaunchPersistence.RecentLaunch] = []
@@ -929,12 +929,12 @@ private final class LaunchRecorder {
     func dependencies() -> LauncherViewModel.Dependencies {
         LauncherViewModel.Dependencies(
             validatedTarget: MPVProcessManager.validatedTarget,
-            launch: { [weak self] targets, remember, onProgress, onReady, onFailure in
+            launch: { [weak self] targets, historyMode, onProgress, onReady, onFailure in
                 guard let self else { return nil }
                 let session = TestLaunchSession()
                 self.launches.append(Launch(
                     targets: targets.map(\.resolved),
-                    remember: remember
+                    historyMode: historyMode
                 ))
                 self.sessions.append(session)
                 self.progressCallbacks.append(onProgress)

@@ -1433,6 +1433,14 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
 @MainActor
 struct MPVLaunchPersistence {
+    enum HistoryMode: Equatable, Sendable {
+        /// Record a new submission and refresh any duplicate's title sources.
+        case record
+        /// Promote an existing batch without changing its captured title sources.
+        /// A new valid remainder is recorded independently with its own sources.
+        case reopen
+    }
+
     static let recentLaunchesKey = "recentMPVLaunchesV1"
     static let maximumRecentLaunchCount = 10
 
@@ -1482,7 +1490,10 @@ struct MPVLaunchPersistence {
         return []
     }
 
-    func store(_ targets: [String], titleSources: MPVRecentTitle.Sources? = nil) {
+    func store(
+        _ targets: [String], titleSources: MPVRecentTitle.Sources? = nil,
+        historyMode: HistoryMode = .record
+    ) {
         let cleanedTargets = targets.filter { !$0.isEmpty }
         guard !cleanedTargets.isEmpty else { return }
 
@@ -1490,10 +1501,17 @@ struct MPVLaunchPersistence {
         let previous = history.first { $0.targets == cleanedTargets }
         let sources = titleSources?.normalized
         let usableSources = sources.flatMap { MPVRecentTitle.resolved($0) == nil ? nil : $0 }
-        let launch = RecentLaunch(
-            targets: cleanedTargets,
-            titleSources: usableSources ?? previous?.titleSources
-        )
+        let launch: RecentLaunch
+        if historyMode == .reopen, let previous {
+            // Load-time title reports can be weaker or belong to a different
+            // accepted playlist item. Promotion preserves the captured record.
+            launch = previous
+        } else {
+            launch = RecentLaunch(
+                targets: cleanedTargets,
+                titleSources: usableSources ?? previous?.titleSources
+            )
+        }
         let updated = [launch] + history.filter { $0.targets != cleanedTargets }
         write(Array(updated.prefix(Self.maximumRecentLaunchCount)))
     }
@@ -1830,7 +1848,7 @@ enum MPVProcessManager {
 
     static func launch(
         validatedTargets: [ValidatedTarget],
-        remember: Bool = true,
+        historyMode: MPVLaunchPersistence.HistoryMode = .record,
         executableURL: URL? = nil,
         playerBundleRoots: [URL] = MPVPlayerBundle.defaultRoots,
         persistenceOverride: MPVLaunchPersistence? = nil,
@@ -1885,13 +1903,11 @@ enum MPVProcessManager {
                 environment: environment,
                 onProgress: onProgress,
                 onReady: { sources in
-                    if remember {
-                        // Recently Opened persists the complete successful
-                        // playlist for maximum convenience. This is
-                        // local UserDefaults data and can include file paths or
-                        // sensitive URL components such as query tokens.
-                        launchPersistence.store(resolvedTargets, titleSources: sources)
-                    }
+                    // Store only the complete accepted submission. Reopening
+                    // promotes an exact batch while preserving its title sources.
+                    launchPersistence.store(
+                        resolvedTargets, titleSources: sources, historyMode: historyMode
+                    )
                     onReady()
                 },
                 onFailure: onFailure

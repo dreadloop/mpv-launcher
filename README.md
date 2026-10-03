@@ -79,7 +79,10 @@ You can also:
 
 Right-click or Control-click a **Recently Opened** row to open its batch, copy
 a URL, reveal a file or folder in Finder, or remove the batch from history.
-For a batch, each target has a numbered submenu in its original order.
+A successful reopen moves the batch to the top of the list and keeps its stored
+title. Failed or canceled
+attempts preserve its position. For a batch, each target has a numbered submenu
+in its original order.
 **Copy URL** copies the complete stored URL, including any credentials, query
 parameters, fragments, or `mpv://` wrapper. **Reveal in Finder** selects the
 item in its containing folder, including a broken symlink. If the item is missing

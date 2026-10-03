@@ -125,13 +125,13 @@ progress signals. Connection and `start-file` share one waiting message, since
 either event can arrive too quickly to warrant separate text. An IPC loss still
 starts the existing startup timeout before any file loads.
 
-Retry retains the original `remember` policy, including validation failures
+Retry retains the original history mode, including validation failures
 and mixed batches. The URL sheet is attached to the stable root view so File
 menu commands work from history, loading, and failure. Canceling URL entry
 preserves the underlying launch or page. Validation completion is deferred while
 a newer URL sheet is open, so it cannot dismiss the draft, start a process, or
 present a competing mixed-batch prompt. Sheet cancellation applies the retained
-result with its original session ID and `remember` policy; new input/shutdown
+result with its original session ID and history mode; new input/shutdown
 clears it before dismissing the sheet.
 
 Drag providers load asynchronously. `DropTargetLoader` first requests a URL
@@ -390,8 +390,10 @@ registers a force-stop operation or adopts a later process identity.
 ## Persistence
 
 After `MPVLaunchSession` reports success, `MPVProcessManager.launch` adds the
-entire resolved target array to a `UserDefaults` history when `remember` is
-true. `MPVLaunchPersistence` encodes up to ten batches under
+entire resolved target array to a `UserDefaults` history. The `HistoryMode`
+parameter distinguishes `.record` for new input from `.reopen` for history
+selection. Both write only after observed success. `MPVLaunchPersistence`
+encodes up to ten batches under
 `recentMPVLaunchesV1`, removes exact duplicates before prepending, and sanitizes
 empty or malformed decoded batches. Records decode independently; invalid
 required targets discard that entire batch, while other batches survive.
@@ -444,10 +446,15 @@ New unresolvable source updates retain previous usable evidence without saving
 the partial fields. Deduplication and removal use ordered targets, not display
 metadata. A duplicate launch without new usable evidence retains its source fields.
 
-Reopening a stored batch passes `remember: false`, including every retry, so
-selection and failure do not reorder history. The main-window shortcut reloads the collection and opens
-its newest batch through the same path. Individual removal rewrites the bounded
-collection; clearing removes the history key and obsolete single-launch keys.
+Reopening a stored batch uses `.reopen`, including every retry. Success
+prepends an exact existing batch without replacing its title sources. A new
+load can report weaker titles or accept a different playlist item, so promotion
+does not merge evidence across launches. A batch absent from history, including
+a valid remainder, uses the normal recording rules with its own accepted-item
+sources. Failure and cancellation leave history untouched.
+The main-window shortcut reloads the collection and opens its newest batch
+through the same path. Individual removal rewrites the bounded collection;
+clearing removes the history key and obsolete single-launch keys.
 
 Recent row context menus live in `ContentView.swift`. The pure
 `RecentTargetAction` classifier distinguishes local paths and file URLs from non-file

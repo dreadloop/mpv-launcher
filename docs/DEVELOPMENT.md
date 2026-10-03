@@ -110,7 +110,7 @@ pre-connection startup-output capture with its size bound,
 rejection of oversized IPC framing, stubborn-child cancellation, immediate-exit
 IPC draining, reconnection deadlines, child termination, and
 cleanup. Regression cases cover terminal errors followed by load/fallback,
-stale drop callbacks, retry persistence policy, optional source-field decoding,
+stale drop callbacks, retry history modes, optional source-field decoding,
 conservative movie/episode parsing, source redaction and playlist ownership,
 optional observer errors, and large unrelated metadata. Output-flooding cases
 cover successful handoff without SIGPIPE, blocking, or a disk log. The suite
@@ -219,7 +219,7 @@ Use the rows related to the code you changed:
 | Startup output | Use a disposable exec fixture to add an unknown command-line option to real mpv before the session arguments | Failure details include the option error under “mpv startup output:”; nothing is stored |
 | Network extractor failure | Open a URL that produces a known yt-dlp error | Failure details include mpv's relevant warning or error without saving it |
 | Diagnostic success cleanup | Open a valid item after mpv emits an unrelated startup warning | Successful handoff is unchanged; launcher exits and leaves mpv running |
-| Reopen most recent | Accept a multi-item launch, accept an older launch, then use ⌘R and **File → Reopen Most Recent** | The complete newest batch reopens in order without changing history |
+| Reopen most recent | Accept a multi-item launch, accept an older launch, then use ⌘R and **File → Reopen Most Recent** | The complete newest batch reopens in order and remains at the top without a duplicate |
 | Recent history | Accept more than one launch, then use ⇧⌘R from the window and File menu | The in-window page opens newest-first; arrow keys move selection, Return opens, and Backspace removes the highlighted batch |
 | Recent removal | Hover or keyboard-focus a recent row, remove it, then clear all | The × removes only that batch; **Clear History** leaves the page in its empty state |
 | Recent context menus | Right-click and Control-click single-target and mixed-batch rows, including a row other than the keyboard selection | The menu acts on the clicked row; batches have numbered target submenus in submitted order; dismissing the menu does not launch media |
@@ -228,9 +228,11 @@ Use the rows related to the code you changed:
 | Unsupported stored paths | Inspect a synthetic history entry with `watch?token=secret`, `./movie.mkv`, or `~/Movies/movie.mkv` | There is no copy or reveal action; labels do not expose a private query or fragment |
 | Recent error replacement | Show a recent-action error, then use the File menu to open the picker or URL sheet, or use the app menu to open the config folder | The recent error clears before the other interaction; Cancel does not restore that error |
 | Delayed recent reveal | Start a reveal on an unavailable or slow volume, then leave history, submit new input, or remove the batch | A stale result does not open Finder or display an error; launcher input remains responsive |
-| Context menu removal and opening | Remove a batch using its menu, navigate with arrow keys, and use the menu to reopen an older batch | Removal retains the existing selection/focus behavior; Open in mpv reopens the entire batch without promoting it |
-| History retry | Reopen an older entry, fail, then retry successfully | The history order and stored batch remain unchanged |
-| Recent titles | Open an episode release filename, a bare episode tag with a descriptive filename, explicit show/season/episode tags, and movie release filenames with and without a year; then inspect history | Episode entries include the show when supported by evidence; movie filenames show readable title/year labels; URL/path fallbacks stay redacted and handoff does not wait |
+| Context menu removal and opening | Remove a batch using its menu, navigate with arrow keys, and use the menu to reopen an older batch | Removal retains the existing selection/focus behavior; Open in mpv moves the entire batch to the top only after success |
+| History retry | Reopen an older entry, fail, then retry successfully | Failure preserves history; successful Retry moves the accepted batch to the top and preserves its stored title |
+| Recent title retention | Reopen an older batch with rich title sources while mpv reports only an episode code | Successful reopening promotes the batch and retains its captured sources |
+| Partial history reopen | Reopen a batch with a missing item, then choose Open Remaining; repeat with ten stored batches | Only the accepted remainder is promoted or recorded after success; original entries keep their data until normal oldest-entry eviction |
+| Recent titles | Open an episode release filename, a bare episode tag with a descriptive filename, explicit show/season/episode tags, and movie release filenames with and without a year; then inspect history | Episode entries use `Show - S01E02` when supported by evidence; movie filenames show readable title/year labels; URL/path fallbacks stay redacted and handoff does not wait |
 | Script-formatted episode titles | Open a video that reports `Show - S01E02 - Pilot`, then one with an episode range; inspect history without relying on complete TV tags | History omits the episode name, retains the code or range, and does not wait for a script's later updates |
 | Expanded filename rules | Open files with bracketed episode markers, `S.W.A.T.` initials, and movie edition/language labels in a bracketed technical suffix | Brackets do not enter the show name; initials retain their dots; confirmed movie suffix labels are omitted; descriptive title words survive |
 | Ambiguous episode and movie evidence | Inspect malformed ranges, multiple episode markers, conflicting partial TV tags, yearless edition words, unknown movie suffixes, and out-of-range years | Safe original episode labels survive; conflicting tags do not supply a show; uncertain movie words and numbers stay in the title |

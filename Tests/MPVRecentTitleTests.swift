@@ -10,30 +10,30 @@ struct MPVRecentTitleTests {
     }
 
     @Test("Episode release names become show and episode", arguments: [
-        ("Star.Trek.Strange.New.Worlds.S03E01.2160p.HDR.H.265-FLUX.mkv", "Star Trek Strange New Worlds — S03E01"),
-        ("Example_Show_s1e2_720p.mkv", "Example Show — S01E02"),
-        ("Example.Show.1x03.WEB-DL.mkv", "Example Show — S01E03"),
-        ("Example.Show.S01E01E02.1080p.mkv", "Example Show — S01E01E02"),
-        ("Example.Show.S01E01-E03.mkv", "Example Show — S01E01-03"),
-        ("Example.Show.1x01-03.mkv", "Example Show — S01E01-03"),
-        ("Example Show (2020) S00E101.mkv", "Example Show (2020) — S00E101"),
-        ("Show — S02E03", "Show — S02E03"),
-        ("Show - S01E02 - Pilot", "Show — S01E02"),
-        ("Show – S01E02 – Pilot", "Show — S01E02"),
-        ("Show — S01E02 — Pilot", "Show — S01E02"),
-        ("Show - S01E02-E04 - Pilot", "Show — S01E02-04"),
-        ("Show.1x02x03.mkv", "Show — S01E02E03"),
-        ("Show.1x02-1x04.mkv", "Show — S01E02-04"),
-        ("Show.S01E02v2.mkv", "Show — S01E02"),
-        ("Show.1x02v2.mkv", "Show — S01E02"),
-        ("Show.S01E01E02-E04.mkv", "Show — S01E01E02-04"),
-        ("Show.[S01E02].Pilot.mkv", "Show — S01E02"),
-        ("Show (S01E02) Pilot.mkv", "Show — S01E02"),
-        ("S.W.A.T.S01E02.Pilot.mkv", "S.W.A.T. — S01E02"),
-        ("Dr. Who S01E02.mkv", "Dr. Who — S01E02"),
-        ("Show.S01E02-1080p.WEB-DL.mkv", "Show — S01E02"),
-        ("Show.S01E02-EAC3.mkv", "Show — S01E02"),
-        ("日本の番組.S02E03.mkv", "日本の番組 — S02E03")
+        ("Star.Trek.Strange.New.Worlds.S03E01.2160p.HDR.H.265-FLUX.mkv", "Star Trek Strange New Worlds - S03E01"),
+        ("Example_Show_s1e2_720p.mkv", "Example Show - S01E02"),
+        ("Example.Show.1x03.WEB-DL.mkv", "Example Show - S01E03"),
+        ("Example.Show.S01E01E02.1080p.mkv", "Example Show - S01E01E02"),
+        ("Example.Show.S01E01-E03.mkv", "Example Show - S01E01-03"),
+        ("Example.Show.1x01-03.mkv", "Example Show - S01E01-03"),
+        ("Example Show (2020) S00E101.mkv", "Example Show (2020) - S00E101"),
+        ("Show — S02E03", "Show - S02E03"),
+        ("Show - S01E02 - Pilot", "Show - S01E02"),
+        ("Show – S01E02 – Pilot", "Show - S01E02"),
+        ("Show — S01E02 — Pilot", "Show - S01E02"),
+        ("Show - S01E02-E04 - Pilot", "Show - S01E02-04"),
+        ("Show.1x02x03.mkv", "Show - S01E02E03"),
+        ("Show.1x02-1x04.mkv", "Show - S01E02-04"),
+        ("Show.S01E02v2.mkv", "Show - S01E02"),
+        ("Show.1x02v2.mkv", "Show - S01E02"),
+        ("Show.S01E01E02-E04.mkv", "Show - S01E01E02-04"),
+        ("Show.[S01E02].Pilot.mkv", "Show - S01E02"),
+        ("Show (S01E02) Pilot.mkv", "Show - S01E02"),
+        ("S.W.A.T.S01E02.Pilot.mkv", "S.W.A.T. - S01E02"),
+        ("Dr. Who S01E02.mkv", "Dr. Who - S01E02"),
+        ("Show.S01E02-1080p.WEB-DL.mkv", "Show - S01E02"),
+        ("Show.S01E02-EAC3.mkv", "Show - S01E02"),
+        ("日本の番組.S02E03.mkv", "日本の番組 - S02E03")
     ])
     func episodeNames(_ input: String, _ expected: String) {
         #expect(resolve(.init(mediaTitle: input)) == expected)
@@ -52,17 +52,17 @@ struct MPVRecentTitleTests {
     @Test("A filename supplies a missing show only for a matching episode")
     func fillsBareEpisode() {
         #expect(resolve(.init(mediaTitle: "S01E30",
-            filename: "Example.Show.S01E30.1080p.mkv")) == "Example Show — S01E30")
+            filename: "Example.Show.S01E30.1080p.mkv")) == "Example Show - S01E30")
         #expect(resolve(.init(mediaTitle: "S01E30",
             filename: "Other.Show.S02E30.mkv")) == "S01E30")
         #expect(resolve(.init(mediaTitle: "S01E01E02",
             filename: "Other.Show.S01E01.mkv")) == "S01E01E02")
         #expect(resolve(.init(mediaTitle: "S01E30",
-            filename: "75574620a", showName: "Example Show")) == "Example Show — S01E30")
+            filename: "75574620a", showName: "Example Show")) == "Example Show - S01E30")
         #expect(resolve(.init(mediaTitle: "S01E30",
             filename: "75574620a")) == "S01E30")
         #expect(resolve(.init(mediaTitle: "S01E30",
-            metadataTitle: "Example Show — S01E30")) == "Example Show — S01E30")
+            metadataTitle: "Example Show — S01E30")) == "Example Show - S01E30")
     }
 
     @Test("Explicit structured television tags supply show and episode")
@@ -71,7 +71,7 @@ struct MPVRecentTitleTests {
             "SHOW": "Example Show", "SEASON_NUMBER": "1", "EPISODE_NUMBER": "30",
             "TITLE": "Episode Name", "comment": "https://private.example/?secret=1"
         ])
-        #expect(resolve(sources) == "Example Show — S01E30")
+        #expect(resolve(sources) == "Example Show - S01E30")
         #expect(sources.metadataTitle == "Episode Name")
         #expect(resolve(.init(mediaTitle: "S01E30", showName: "Wrong Show",
             season: "2", episode: "30")) == "S01E30")
@@ -270,16 +270,16 @@ struct MPVRecentTitleTests {
         ] {
             #expect(resolve(sources) == "S01E02")
         }
-        #expect(resolve(.init(mediaTitle: "S01E02", showName: "Show", season: "01")) == "Show — S01E02")
-        #expect(resolve(.init(mediaTitle: "S01E02", showName: "Show", episode: "002")) == "Show — S01E02")
+        #expect(resolve(.init(mediaTitle: "S01E02", showName: "Show", season: "01")) == "Show - S01E02")
+        #expect(resolve(.init(mediaTitle: "S01E02", showName: "Show", episode: "002")) == "Show - S01E02")
         #expect(resolve(.init(mediaTitle: "S01E02E03", showName: "Wrong Show", episode: "2")) == "S01E02E03")
         #expect(resolve(.init(mediaTitle: "S01E02-E04", showName: "Wrong Show", episode: "2")) == "S01E02-04")
-        #expect(resolve(.init(mediaTitle: "S01E02E03", showName: "Show", season: "1")) == "Show — S01E02E03")
+        #expect(resolve(.init(mediaTitle: "S01E02E03", showName: "Show", season: "1")) == "Show - S01E02E03")
         #expect(resolve(.init(mediaTitle: "S01E02", filename: "Show.S01E02.mkv",
-            showName: "Wrong Show", season: "2")) == "Show — S01E02")
+            showName: "Wrong Show", season: "2")) == "Show - S01E02")
         // Independently complete TV tags retain their existing precedence.
         #expect(resolve(.init(mediaTitle: "Pilot", filename: "Show.S01E02.mkv",
-            showName: "Other Show", season: "2", episode: "3")) == "Other Show — S02E03")
+            showName: "Other Show", season: "2", episode: "3")) == "Other Show - S02E03")
     }
 
     @Test("Release years are bounded by the injected calendar", arguments: [

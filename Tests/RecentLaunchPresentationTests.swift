@@ -55,7 +55,7 @@ struct RecentLaunchPresentationTests {
         )
 
         #expect(description == .init(
-            title: "3 items — one.mkv",
+            title: "3 items - one.mkv",
             subtitle: "2 more items"
         ))
     }
@@ -74,7 +74,7 @@ struct RecentLaunchPresentationTests {
         let description = RecentLaunchPresentation.description(for: .init(
             targets: ["test:one", "test:two"], titleSources: .init(mediaTitle: "Accepted Movie")
         ))
-        #expect(description.title == "2 items — Accepted Movie")
+        #expect(description.title == "2 items - Accepted Movie")
         #expect(description.subtitle == "1 more item")
     }
 
@@ -102,7 +102,7 @@ struct RecentLaunchPresentationTests {
         let sources = MPVRecentTitle.Sources(mediaTitle: "Example.Show.S01E30.1080p.HDR.mkv")
         let launch = MPVLaunchPersistence.RecentLaunch(targets: ["https://example.com/opaque"],
             titleSources: sources)
-        #expect(RecentLaunchPresentation.description(for: launch).title == "Example Show — S01E30")
+        #expect(RecentLaunchPresentation.description(for: launch).title == "Example Show - S01E30")
         #expect(launch.titleSources == sources)
     }
 
@@ -111,16 +111,16 @@ struct RecentLaunchPresentationTests {
         let target = "/tmp/Example.Show.S01E30.1080p.mkv"
         let sources = MPVRecentTitle.Sources(mediaTitle: "S01E30")
         #expect(RecentLaunchPresentation.description(for: .init(targets: [target], titleSources: sources))
-            .title == "Example Show — S01E30")
+            .title == "Example Show - S01E30")
         #expect(RecentLaunchPresentation.description(for: .init(targets: [target, "test:other"], titleSources: sources))
-            .title == "2 items — S01E30")
+            .title == "2 items - S01E30")
     }
 
     @Test("Partial metadata falls back to a single filename or a redacted target")
     func partialMetadata() {
         let sources = MPVRecentTitle.Sources(season: "1")
         #expect(MPVLaunchPersistence.RecentLaunch(targets: ["/tmp/Example.Show.S01E30.mkv"],
-            titleSources: sources).displayTitle == "Example Show — S01E30")
+            titleSources: sources).displayTitle == "Example Show - S01E30")
         let description = RecentLaunchPresentation.description(for: .init(
             targets: ["https://user:password@example.com/opaque?secret=1"], titleSources: sources))
         #expect(description.title == "example.com/opaque")
@@ -143,12 +143,13 @@ struct RecentLaunchPresentationTests {
         #expect(RecentLaunchPresentation.description(for: .init(targets: ["/tmp/" + filename]))
             .title == "Disclosure Day (2026)")
         #expect(RecentLaunchPresentation.description(for: .init(targets: ["test:one", "test:two"], titleSources: sources))
-            .title == "2 items — Disclosure Day (2026)")
+            .title == "2 items - Disclosure Day (2026)")
     }
 
     @Test("Script titles are shortened independently while preserving stored evidence", arguments: [
-        ("Show - S01E02 - Pilot", "Show — S01E02"),
-        ("Show - S01E02-E04 - Pilot", "Show — S01E02-04")
+        ("Show - S01E02 - Pilot", "Show - S01E02"),
+        ("Show — S01E02 — Pilot", "Show - S01E02"),
+        ("Show - S01E02-E04 - Pilot", "Show - S01E02-04")
     ])
     func scriptTitles(_ reported: String, _ expected: String) throws {
         let sources = MPVRecentTitle.Sources(mediaTitle: reported)
@@ -161,7 +162,7 @@ struct RecentLaunchPresentationTests {
         #expect(decoded == launch)
         #expect(decoded.displayTitle == expected)
         let batch = MPVLaunchPersistence.RecentLaunch(targets: ["test:one", "test:two"], titleSources: sources)
-        #expect(RecentLaunchPresentation.description(for: batch).title == "2 items — " + expected)
+        #expect(RecentLaunchPresentation.description(for: batch).title == "2 items - " + expected)
     }
 
     @Test("Expanded release rules improve existing records without changing their sources")

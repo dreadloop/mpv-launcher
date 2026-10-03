@@ -161,7 +161,7 @@ struct LaunchPersistenceTests {
         fixture.defaults.set(originalData, forKey: MPVLaunchPersistence.recentLaunchesKey)
         let launches = fixture.store.recentLaunches
         #expect(launches.map(\.targets) == entries.map { $0["targets"] as! [String] })
-        #expect(launches.map(\.displayTitle) == [nil, "Example Show — S01E30", "Current Title", nil])
+        #expect(launches.map(\.displayTitle) == [nil, "Example Show - S01E30", "Current Title", nil])
         #expect(fixture.defaults.data(forKey: MPVLaunchPersistence.recentLaunchesKey) == originalData)
     }
 
@@ -231,7 +231,7 @@ struct LaunchPersistenceTests {
         fixture.store.store(targets, titleSources: sources)
         let launch = try #require(fixture.store.recentLaunches.first)
         #expect(launch.titleSources == sources)
-        #expect(launch.displayTitle == "Example Show — S01E30")
+        #expect(launch.displayTitle == "Example Show - S01E30")
         fixture.store.store(targets, titleSources: .init())
         #expect(fixture.store.recentLaunches.first == launch)
         fixture.store.store(targets, titleSources: .init(mediaTitle: "Updated Movie"))
@@ -256,7 +256,7 @@ struct LaunchPersistenceTests {
         let launches = fixture.store.recentLaunches
         #expect(launches.count == 2)
         #expect(launches[0].displayTitle == nil)
-        #expect(launches[1].displayTitle == "Example Show — S01E30")
+        #expect(launches[1].displayTitle == "Example Show - S01E30")
         #expect(launches[1].titleSources?.showName == nil)
         #expect(launches[1].titleSources?.season == nil)
     }

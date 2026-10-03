@@ -120,20 +120,20 @@ enum MPVRecentTitle {
 
         if let titleEpisode {
             if let show = titleEpisode.show {
-                return sanitized("\(show) — \(titleEpisode.code)")
+                return sanitized("\(show) - \(titleEpisode.code)")
             }
             // Never graft the show from a conflicting filename onto a tag.
             if let fileEpisode, fileEpisode.code == titleEpisode.code,
                let show = fileEpisode.show {
-                return sanitized("\(show) — \(titleEpisode.code)")
+                return sanitized("\(show) - \(titleEpisode.code)")
             }
             if let metadataEpisode = sources.metadataTitle.flatMap(parseEpisode),
                metadataEpisode.code == titleEpisode.code, let show = metadataEpisode.show {
-                return sanitized("\(show) — \(titleEpisode.code)")
+                return sanitized("\(show) - \(titleEpisode.code)")
             }
             if let show = sources.showName,
                titleEpisode.agrees(with: sources) {
-                return sanitized("\(show) — \(titleEpisode.code)")
+                return sanitized("\(show) - \(titleEpisode.code)")
             }
             return sanitized(titleEpisode.code)
         }
@@ -142,7 +142,7 @@ enum MPVRecentTitle {
         // Structured TV tags are stronger evidence when the title is merely
         // the episode name; require both explicit season and episode numbers.
         if let show = sources.showName, let code = metadataCode(sources) {
-            return sanitized("\(show) — \(code)")
+            return sanitized("\(show) - \(code)")
         }
         if let mediaTitle = sources.mediaTitle, let filename = sources.filename,
            let movieTitle = filenameDerivedMovieTitle(mediaTitle, filename: filename, currentYear: currentYear) {
@@ -161,7 +161,7 @@ enum MPVRecentTitle {
         }
         if let title { return movieFilenameTitle(title, currentYear: currentYear) ?? sanitized(title) }
         if let fileEpisode, let show = fileEpisode.show {
-            return sanitized("\(show) — \(fileEpisode.code)")
+            return sanitized("\(show) - \(fileEpisode.code)")
         }
         return sources.filename.flatMap { movieFilenameTitle($0, currentYear: currentYear) } ?? sanitized(sources.filename)
     }

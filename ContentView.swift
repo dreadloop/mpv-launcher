@@ -100,7 +100,7 @@ final class LauncherViewModel: ObservableObject {
     struct Dependencies {
         typealias Launch = @MainActor (
             [MPVProcessManager.ValidatedTarget],
-            Bool,
+            MPVLaunchPersistence.HistoryMode,
             @MainActor @escaping @Sendable (MPVLaunchSession.Progress) -> Void,
             @MainActor @escaping @Sendable () -> Void,
             @MainActor @escaping @Sendable (MPVLaunchFailure) -> Void
@@ -158,10 +158,10 @@ final class LauncherViewModel: ObservableObject {
                         MPVProcessManager.validatedTarget(target)
                     }.value
                 },
-                launch: { targets, remember, onProgress, onReady, onFailure in
+                launch: { targets, historyMode, onProgress, onReady, onFailure in
                     MPVProcessManager.launch(
                         validatedTargets: targets,
-                        remember: remember,
+                        historyMode: historyMode,
                         onProgress: onProgress,
                         onReady: onReady,
                         onFailure: onFailure
@@ -180,7 +180,7 @@ final class LauncherViewModel: ObservableObject {
 
     private struct PendingPartialLaunch {
         let targets: [MPVProcessManager.ValidatedTarget]
-        let remember: Bool
+        let historyMode: MPVLaunchPersistence.HistoryMode
     }
 
     enum LoadingStatus: Equatable {
@@ -260,7 +260,7 @@ final class LauncherViewModel: ObservableObject {
     private var sessionID = UUID()
     private var inputID = UUID()
     private var recentActionID = UUID()
-    private var retryRemember = true
+    private var retryHistoryMode: MPVLaunchPersistence.HistoryMode = .record
 
     init(dependencies: Dependencies = .live) {
         self.dependencies = dependencies
@@ -269,26 +269,26 @@ final class LauncherViewModel: ObservableObject {
         hasRecentLaunches = !launches.isEmpty
     }
 
-    func launch(_ target: String, remember: Bool = true) {
-        launch([target], remember: remember)
+    func launch(_ target: String, historyMode: MPVLaunchPersistence.HistoryMode = .record) {
+        launch([target], historyMode: historyMode)
     }
 
-    func launchURL(_ target: String, remember: Bool = true) {
+    func launchURL(_ target: String, historyMode: MPVLaunchPersistence.HistoryMode = .record) {
         launch(
             MPVProcessManager.normalizedWebURLInput(target),
-            remember: remember
+            historyMode: historyMode
         )
     }
 
-    func launch(_ targets: [String], remember: Bool = true) {
-        launch(targets, remember: remember, initialStatus: .preparing)
+    func launch(_ targets: [String], historyMode: MPVLaunchPersistence.HistoryMode = .record) {
+        launch(targets, historyMode: historyMode, initialStatus: .preparing)
     }
 
     private func launch(
-        _ targets: [String], remember: Bool, initialStatus: LoadingStatus
+        _ targets: [String], historyMode: MPVLaunchPersistence.HistoryMode, initialStatus: LoadingStatus
     ) {
         beginInput()
-        retryRemember = remember
+        retryHistoryMode = historyMode
 
         let operationID = sessionID
         isValidating = true
@@ -299,11 +299,11 @@ final class LauncherViewModel: ObservableObject {
         )
         requestLoadingStatus(.checkingItems, for: operationID)
         validationTask = Task { [weak self] in
-            await self?.validate(targets, remember: remember, operationID: operationID)
+            await self?.validate(targets, historyMode: historyMode, operationID: operationID)
         }
     }
 
-    private func validate(_ targets: [String], remember: Bool, operationID: UUID) async {
+    private func validate(_ targets: [String], historyMode: MPVLaunchPersistence.HistoryMode, operationID: UUID) async {
         var validTargets: [MPVProcessManager.ValidatedTarget] = []
         var skippedItems: [(target: String, failure: MPVLaunchFailure)] = []
 
@@ -324,14 +324,14 @@ final class LauncherViewModel: ObservableObject {
             deferredValidationCompletion = { [weak self] in
                 self?.finishValidation(
                     targets, validTargets: validTargets, skippedItems: skippedItems,
-                    remember: remember, operationID: operationID
+                    historyMode: historyMode, operationID: operationID
                 )
             }
             return
         }
         finishValidation(
             targets, validTargets: validTargets, skippedItems: skippedItems,
-            remember: remember, operationID: operationID
+            historyMode: historyMode, operationID: operationID
         )
     }
 
@@ -339,7 +339,7 @@ final class LauncherViewModel: ObservableObject {
         _ targets: [String],
         validTargets: [MPVProcessManager.ValidatedTarget],
         skippedItems: [(target: String, failure: MPVLaunchFailure)],
-        remember: Bool,
+        historyMode: MPVLaunchPersistence.HistoryMode,
         operationID: UUID
     ) {
         guard sessionID == operationID else { return }
@@ -348,7 +348,7 @@ final class LauncherViewModel: ObservableObject {
             launchState = .idle
             pendingPartialLaunch = PendingPartialLaunch(
                 targets: validTargets,
-                remember: remember
+                historyMode: historyMode
             )
             partialValidationMessage = partialValidationDescription(
                 skippedItems: skippedItems,
@@ -372,7 +372,7 @@ final class LauncherViewModel: ObservableObject {
             return
         }
 
-        startLaunch(validTargets, remember: remember)
+        startLaunch(validTargets, historyMode: historyMode)
     }
 
     func openRemainingItems() {
@@ -380,7 +380,7 @@ final class LauncherViewModel: ObservableObject {
         clearPendingPartialLaunch()
         startLaunch(
             pendingPartialLaunch.targets,
-            remember: pendingPartialLaunch.remember
+            historyMode: pendingPartialLaunch.historyMode
         )
     }
 
@@ -390,7 +390,7 @@ final class LauncherViewModel: ObservableObject {
 
     private func startLaunch(
         _ targets: [MPVProcessManager.ValidatedTarget],
-        remember: Bool
+        historyMode: MPVLaunchPersistence.HistoryMode
     ) {
         let retryTargets = targets.map(\.original)
         let displayTarget = displayDescription(for: targets)
@@ -410,7 +410,7 @@ final class LauncherViewModel: ObservableObject {
         requestLoadingStatus(.connecting, for: currentSessionID)
         let session = dependencies.launch(
             targets,
-            remember,
+            historyMode,
             { [weak self] progress in
                 guard let self, self.sessionID == currentSessionID else { return }
                 switch progress {
@@ -475,7 +475,7 @@ final class LauncherViewModel: ObservableObject {
               !targets.isEmpty else {
             return
         }
-        launch(targets, remember: retryRemember)
+        launch(targets, historyMode: retryHistoryMode)
     }
 
     func dismissFailure() {
@@ -559,7 +559,7 @@ final class LauncherViewModel: ObservableObject {
                             displayedStatus = .preparing
                         }
                         self.launch(
-                            result.targets, remember: true,
+                            result.targets, historyMode: .record,
                             initialStatus: displayedStatus
                         )
                     } else {
@@ -609,7 +609,7 @@ final class LauncherViewModel: ObservableObject {
 
     func reopenRecentLaunch(_ recentLaunch: MPVLaunchPersistence.RecentLaunch) {
         isShowingRecentLaunchesPage = false
-        launch(recentLaunch.targets, remember: false)
+        launch(recentLaunch.targets, historyMode: .reopen)
     }
 
     func removeRecentLaunch(_ recentLaunch: MPVLaunchPersistence.RecentLaunch) {
@@ -733,7 +733,7 @@ final class LauncherViewModel: ObservableObject {
         isShowingURLSheet = false
         isShowingConfigCreationAlert = false
         isShowingConfigDirectoryError = false
-        retryRemember = true
+        retryHistoryMode = .record
         launchState = .idle
     }
 
@@ -982,7 +982,7 @@ enum RecentLaunchPresentation {
         let remainingCount = launch.targets.count - 1
         let remainingLabel = remainingCount == 1 ? "item" : "items"
         return Description(
-            title: "\(launch.targets.count) items — \(mediaTitle ?? firstLabel)",
+            title: "\(launch.targets.count) items - \(mediaTitle ?? firstLabel)",
             subtitle: "\(remainingCount) more \(remainingLabel)"
         )
     }

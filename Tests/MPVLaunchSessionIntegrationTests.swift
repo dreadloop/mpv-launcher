@@ -447,31 +447,166 @@ struct MPVLaunchSessionIntegrationTests {
             #expect(MPVRecentTitle.resolved(sources) == "S01E30")
             #expect(sources.filename == nil && sources.showName == nil)
         } else {
-            #expect(MPVRecentTitle.resolved(sources) == "Example Show — S01E30")
+            #expect(MPVRecentTitle.resolved(sources) == "Example Show - S01E30")
         }
         #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
-    @Test("Successful history reopening preserves titles, evidence, and order")
-    func managerReopenPreservesSources() async throws {
+    @Test("History reopening promotes only after success and preserves stored title evidence",
+          arguments: ["success", "episode-filename", "episode-failed-first", "failure", "wait"])
+    func reopensHistory(_ scenario: String) async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
-        let targets = ["integration://episode-filename"]
-        fixture.persistence.store(targets, titleSources: .init(mediaTitle: "Stored Movie"))
+        let targets = ["integration://" + scenario, "test:second"]
+        fixture.persistence.store(targets, titleSources: .init(metadataTitle: "Pilot", showName: "Example Show", season: "1", episode: "30"))
         fixture.persistence.store(["test:newest"], titleSources: .init(mediaTitle: "Newest"))
         let previous = fixture.persistence.recentLaunches
         var ready = false
-        let session = try #require(MPVProcessManager.launch(
-            validatedTargets: try targets.map(validatedTarget), remember: false,
-            executableURL: fixture.rawExecutableURL,
-            playerBundleRoots: [fixture.directoryURL.appendingPathComponent("Players")],
-            persistenceOverride: fixture.persistence, onReady: { ready = true },
-            onFailure: { _ in Issue.record("Unexpected failure") }
-        ))
+        var launchedSession: MPVLaunchSession?
+        let dependencies = historyDependencies(
+            fixture: fixture, onLaunch: { launchedSession = $0 }, onHandoff: { ready = true }
+        )
+        let model = LauncherViewModel(dependencies: dependencies)
+        model.showRecentLaunches()
+        model.reopenRecentLaunch(previous[1])
+        #expect(await TestSupport.waitUntil { launchedSession != nil })
+        let session = try #require(launchedSession)
         let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
         defer { cleanupChild(identity); session.cancel() }
-        #expect(await TestSupport.waitUntil { ready })
         #expect(fixture.persistence.recentLaunches == previous)
+        if scenario == "wait" {
+            model.cancelLaunch()
+            #expect(await TestSupport.waitUntil { !session.isProcessRunning })
+            #expect(!ready)
+            #expect(fixture.persistence.recentLaunches == previous)
+        } else if scenario == "failure" {
+            #expect(await TestSupport.waitUntil {
+                if case .failure = model.launchState { return true }
+                return false
+            })
+            #expect(!ready)
+            #expect(fixture.persistence.recentLaunches == previous)
+        } else {
+            #expect(await TestSupport.waitUntil { ready })
+            let history = fixture.persistence.recentLaunches
+            #expect(history.map(\.targets) == [targets, ["test:newest"]])
+            #expect(history[1] == previous[0])
+            #expect(history[0] == previous[1])
+            #expect(history[0].displayTitle == "Example Show - S01E30")
+        }
+        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
+    }
+
+    @Test("Reopen Most Recent preserves the newest batch without duplicates across repeated launches")
+    func reopensMostRecentHistory() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        fixture.persistence.store(["test:older"])
+        fixture.persistence.store(["integration://episode-failed-first", "test:second"],
+            titleSources: .init(showName: "Example Show", season: "1", episode: "30"))
+        let previous = fixture.persistence.recentLaunches
+        var handoffCount = 0
+        var sessions: [MPVLaunchSession] = []
+        var identities: [MPVChildIdentity] = []
+        let model = LauncherViewModel(dependencies: historyDependencies(
+            fixture: fixture,
+            onLaunch: { session in
+                if let session {
+                    sessions.append(session)
+                    if let identity = MPVChildIdentity.capture(pid: session.processIdentifier) {
+                        identities.append(identity)
+                    }
+                }
+            },
+            onHandoff: { handoffCount += 1 }
+        ))
+        defer {
+            identities.forEach(cleanupChild)
+            sessions.forEach { $0.cancel() }
+        }
+        for attempt in 1...2 {
+            model.reopenMostRecentLaunch()
+            #expect(await TestSupport.waitUntil { handoffCount == attempt })
+            #expect(sessions.count == attempt)
+            #expect(sessions.last?.launchArguments.suffix(2) == previous[0].targets[...])
+            #expect(fixture.persistence.recentLaunches == previous)
+        }
+    }
+
+    @Test("A reopened mixed batch stores only its accepted remainder and respects the history limit",
+          arguments: ["new", "existing", "full-recent", "full-oldest"])
+    func reopensValidRemainder(_ scenario: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let remainder = ["integration://episode-filename", "test:second"]
+        let targets = [remainder[0], fixture.directoryURL.appendingPathComponent("missing.mkv").path, remainder[1]]
+        let originalSources = MPVRecentTitle.Sources(mediaTitle: "Original batch title")
+        if scenario == "full-recent" {
+            for index in 0..<9 { fixture.persistence.store(["test:other-\(index)"]) }
+        }
+        fixture.persistence.store(targets, titleSources: originalSources)
+        if scenario == "full-oldest" {
+            for index in 0..<9 { fixture.persistence.store(["test:other-\(index)"]) }
+        }
+        if scenario == "existing" {
+            fixture.persistence.store(remainder, titleSources: .init(mediaTitle: "Stored remainder title"))
+        }
+        let previous = fixture.persistence.recentLaunches
+        let original = try #require(previous.first { $0.targets == targets })
+        var ready = false
+        var launchedSession: MPVLaunchSession?
+        let model = LauncherViewModel(dependencies: historyDependencies(
+            fixture: fixture, onLaunch: { launchedSession = $0 }, onHandoff: { ready = true }
+        ))
+        model.reopenRecentLaunch(original)
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+        #expect(model.isShowingPartialValidationAlert)
+        #expect(launchedSession == nil)
+        #expect(fixture.persistence.recentLaunches == previous)
+        model.openRemainingItems()
+        let session = try #require(launchedSession)
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(Array(session.launchArguments.suffix(2)) == remainder)
+        #expect(fixture.persistence.recentLaunches == previous)
+        #expect(await TestSupport.waitUntil { ready })
+        let history = fixture.persistence.recentLaunches
+        let expectedTargets = Array(([remainder] + previous.map(\.targets).filter { $0 != remainder }).prefix(10))
+        #expect(history.map(\.targets) == expectedTargets)
+        #expect(history.first?.displayTitle == (scenario == "existing"
+            ? "Stored remainder title" : "Example Show - S01E30"))
+        if scenario == "full-oldest" {
+            #expect(!history.contains { $0.targets == targets })
+        } else {
+            #expect(history.first { $0.targets == targets } == original)
+        }
+        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
+    }
+
+    private func historyDependencies(
+        fixture: Fixture,
+        onLaunch: @escaping @MainActor (MPVLaunchSession?) -> Void,
+        onHandoff: @escaping @MainActor () -> Void
+    ) -> LauncherViewModel.Dependencies {
+        LauncherViewModel.Dependencies(
+            validatedTarget: MPVProcessManager.validatedTarget,
+            launch: { targets, historyMode, onProgress, onReady, onFailure in
+                let session = MPVProcessManager.launch(
+                    validatedTargets: targets, historyMode: historyMode,
+                    executableURL: fixture.rawExecutableURL,
+                    playerBundleRoots: [fixture.directoryURL.appendingPathComponent("Players")],
+                    persistenceOverride: fixture.persistence, onProgress: onProgress,
+                    onReady: onReady, onFailure: onFailure
+                )
+                onLaunch(session)
+                return session
+            },
+            recentLaunches: { fixture.persistence.recentLaunches },
+            removeRecentLaunch: { fixture.persistence.remove($0) },
+            clearLastLaunch: { fixture.persistence.clear() },
+            terminateApplication: onHandoff,
+            activateApplication: {}
+        )
     }
 
     @Test("Optional observer errors and large unrelated metadata cannot fail a loaded target",
@@ -495,7 +630,7 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(session.isProcessRunning)
         #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
         if scenario == "large-unrelated-metadata" {
-            #expect(MPVRecentTitle.resolved(sources) == "Example Show — S01E30")
+            #expect(MPVRecentTitle.resolved(sources) == "Example Show - S01E30")
         }
     }
 

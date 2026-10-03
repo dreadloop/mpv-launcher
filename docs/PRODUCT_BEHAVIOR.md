@@ -54,8 +54,8 @@ names, paths, preference keys, or code identifiers.
 | Drag and drop | File URL → path; other URL → absolute URL string; plain text → unchanged text | One batch after every provider loads |
 | URL sheet | Trimmed text, with `https://` added if no scheme exists | Single target |
 | Clipboard URL button | Trimmed clipboard text, with `https://` added if no scheme exists | Single target |
-| Reopen Most Recent | Newest stored resolved strings | One batch; does not reorder or overwrite storage |
-| Recently Opened | Selected stored resolved strings | One batch; does not reorder or overwrite storage |
+| Reopen Most Recent | Newest stored resolved strings | One batch; moves to the front after success |
+| Recently Opened | Selected stored resolved strings | One batch; moves to the front after success |
 
 Only the explicit URL sheet and clipboard URL button add a missing web scheme.
 General launch input must not silently become an HTTPS URL because it may be a
@@ -283,10 +283,13 @@ than silently shortening its playlist. Malformed optional title sources do not
 discard the batch.
 
 Storage happens only after mpv accepts at least one target. Choosing any recent
-entry uses the stored resolved values with `remember: false`, so success or
-failure does not reorder or replace the history. Retry preserves this policy,
-including when validation failed or only a valid remainder was opened. The circular **Reopen Most
-Recent** control, matching File-menu command, and Command-R shortcut open the
+entry uses the stored resolved values and moves the accepted batch to the front
+after success, without duplicating it. Failed or canceled attempts preserve
+history. Retry uses the same success-only update, including after validation
+failure. If the user opens only a valid remainder, success stores that remainder
+as its own batch rather than replacing the original batch. The ten-batch limit
+still applies. The circular **Reopen Most Recent**
+control, matching File-menu command, and Command-R shortcut open the
 complete newest batch through that same path. **Recently Opened** and
 Shift-Command-R open the history page. This command is disabled during validation
 or process loading; Cancel remains available. From failure it navigates
@@ -297,7 +300,7 @@ forgets all batches by removing the history key. It also deletes the obsolete
 targets. The app never reads or migrates those keys.
 
 Right-click or Control-click a row to open its context menu. **Open in mpv**
-reopens the complete batch through the same `remember: false` path.
+reopens the complete batch through the same success-only history update.
 **Remove from Recently Opened** removes the complete batch through the existing
 selection and keyboard-focus handling. Menu actions use the clicked row,
 regardless of the keyboard selection. Opening or dismissing a menu does not
@@ -338,9 +341,12 @@ Before normal handoff, the launcher observes mpv's `media-title`, `filename`,
 and individual display metadata tags when available. It does not observe the
 complete metadata map, so unrelated large comments and descriptions do not enter
 the launch-monitoring socket. Unsupported tag observations do not fail a launch.
+Recent labels use spaced hyphens between a batch count and its title, and
+between a show name and its episode code. Hyphens are conventional and use
+less horizontal space. Input parsing still accepts hyphens and Unicode dashes.
 History uses a local title resolver:
 
-- Recognisable `S01E30` or `1x30` episode names become `Show Name — S01E30`.
+- Recognisable `S01E30` or `1x30` episode names become `Show Name - S01E30`.
   Filename separators are normalised and the trailing release details omitted.
   Repeated episode numbers and increasing episode ranges are retained, including
   `1x02x03` and same-season `1x02-1x04` ranges. A positive version suffix such as
@@ -349,7 +355,7 @@ History uses a local title resolver:
   cross-season ranges, and separate episode markers keep their original label.
 - A complete `Show - S01E02 - Episode Name` title supplies its own structure,
   even without a filename or TV tags. History omits the episode name and uses
-  `Show — S01E02`. Spaced Unicode dash separators work too. Ordinary sentences
+  `Show - S01E02`. Spaced Unicode dash separators work too. Ordinary sentences
   that merely mention an episode code do not supply that same evidence.
   Matching brackets around an episode marker are removed, and uppercase dotted
   initials such as `S.W.A.T.` survive filename separator cleanup.
@@ -414,7 +420,10 @@ potentially obtained from a later accepted item.
 These fields can contain private media names; removing the entry or clearing
 history removes them too. The launcher makes no extra network request, does not
 infer a show from neighbouring history, and never delays handoff for title data.
-History reopening still does not rewrite or enrich the stored record.
+Successful reopening preserves an existing batch's captured title sources,
+so weaker load-time reports cannot downgrade its label. New submissions can
+refresh title sources. A new valid remainder records only its own accepted
+item's sources, without borrowing titles from the original batch.
 
 ## Configuration folder behavior
 
