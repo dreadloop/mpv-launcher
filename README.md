@@ -131,12 +131,14 @@ MPV Launcher contains no telemetry and makes no network requests itself.
 Network access and playback are performed by the separate mpv process.
 
 After mpv accepts a launch, the app stores up to ten complete resolved target
-lists, available display titles, and bounded title-source fields in local macOS
+lists and bounded title-source fields in local macOS
 preferences for **Recently Opened**.
 That data can contain local file paths or full URLs, including private query
 parameters or tokens. Visible recent-launch labels omit URL credentials,
 queries, and fragments. Remove one entry from the **Recently Opened** page, or
-use **Clear History** there to remove the entire history.
+use **Clear History** there to remove the entire history. Labels use captured
+title sources when available, otherwise a filename or redacted target label.
+Older title-only metadata is ignored.
 
 While a launch is pending, MPV Launcher keeps a small in-memory tail of mpv
 warning and error messages. It displays that text only if the launch fails and

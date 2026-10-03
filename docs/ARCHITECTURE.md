@@ -348,9 +348,9 @@ warning and error log events so the same text never appears twice; mpv echoes
 those events on its terminal streams too. Captured bytes are discarded on completion.
 A crash can leave the IPC directory behind, so the next launcher startup
 best-effort removes verified `mpvl-<uid>-<UUID>` directories whose newest
-directory or expected-child timestamp is more than 24 hours old. The reaper
-also recognizes private `stderr.log` files left by older builds; current
-launches never create them.
+directory or expected-child timestamp is more than 24 hours old. The only
+expected child is `ipc.sock`; directories containing other entries remain
+untouched.
 Cleanup uses descriptor-relative, no-follow inspection; it skips entries with
 unexpected names, ownership, types, permissions, or contents rather than
 recursively deleting them.
@@ -394,12 +394,11 @@ entire resolved target array to a `UserDefaults` history when `remember` is
 true. `MPVLaunchPersistence` encodes up to ten batches under
 `recentMPVLaunchesV1`, removes exact duplicates before prepending, and sanitizes
 empty or malformed decoded batches. Records decode independently; invalid
-required targets discard that entire batch, while other batches survive. The older `lastMPVLaunchTargets` array and
-`lastMPVLaunchTarget` string remain readable as a one-entry fallback until the
-next write or removal migrates them.
+required targets discard that entire batch, while other batches survive.
+Absent or corrupt history produces an empty collection. Obsolete single-launch
+keys are not read, written, or removed.
 
-Each batch can include an optional sanitized title and `titleSources` from the
-first accepted item. The session snapshots all current source fields on the
+Each batch can include optional `titleSources` from the first accepted item. The session snapshots all current source fields on the
 first load, accepts updates while that item is current, and freezes the snapshot
 when another playlist item starts. Starting a new item clears the current fields,
 so a failed entry's filename or metadata cannot enrich a later entry's title.
@@ -416,34 +415,37 @@ bound each optional field independently; malformed metadata cannot invalidate a
 required target batch. The pure resolver parses episode markers, normalises show
 separators, preserves multi-episode codes, and combines only compatible evidence.
 Movie filenames use recognised technical suffixes and conservative year handling;
-descriptive metadata retains precedence over filename evidence.
+independent descriptive media titles retain precedence over filename evidence.
+For a movie title with a recognised release suffix, the resolver compares its
+separator-normalised stem with the filename. Only matching stems that produce
+the same cleaned movie title can prefer an embedded metadata title or the cleaned
+filename. Spaced release-name parsing is limited to this comparison, so ordinary
+prose does not acquire filename cleanup rules.
 See [title rules](PRODUCT_BEHAVIOR.md#recent-launches-and-privacy) for precedence
 and bounds.
 
-`RecentLaunch.displayTitle` resolves stored sources at presentation time, falling
-back to legacy titles and, for single-target records only, a recognisable media
-basename from the stored target. Display does not mutate persistence. Old entries
-and malformed optional source fields remain readable. Entries with unresolvable
-partial tags retain their legacy title before target enrichment.
+`RecentLaunch` encodes only targets and optional source fields. It ignores the
+removed `title` field when decoding existing batches. `displayTitle` resolves
+stored sources at presentation time and can supply a recognisable media basename
+from a single stored target when filename evidence is missing. Display does not
+mutate persistence. Missing or malformed optional source fields remain optional.
 New unresolvable source updates retain previous usable evidence without saving
-the partial fields. The optional `store(title:)` path remains for legacy callers
-and explicit title replacement; a replacement invalidates old source evidence.
-Deduplication and removal use ordered targets, not display metadata. A duplicate launch without
-a new usable title retains its existing title and source fields.
+the partial fields. Deduplication and removal use ordered targets, not display
+metadata. A duplicate launch without new usable evidence retains its source fields.
 
 Reopening a stored batch passes `remember: false`, including every retry, so
 selection and failure do not reorder history. The main-window shortcut reloads the collection and opens
 its newest batch through the same path. Individual removal rewrites the bounded
-collection; clearing removes current and legacy keys.
+collection; clearing removes the history key.
 
 Recent row context menus live in `ContentView.swift`. The pure
 `RecentTargetAction` classifier distinguishes local paths and file URLs from non-file
-URLs without filesystem reads or shortcut resolution. It supports legacy tilde
-and relative paths, retains URL text for copying, and supplies ordered menu items
-with position numbers. Presentation keeps ambiguous bare legacy values generic
-instead of inferring that their basename is safe to display. No persistence
-fields are added. Action classification intentionally permits missing local
-items and never runs the launch validator's `.webloc` resolution.
+URLs without filesystem reads or shortcut resolution. Local actions require an
+absolute path or an absolute file URL; unresolved stored paths have no action.
+The classifier retains URL text for copying and supplies ordered menu items with
+position numbers. Presentation keeps unsupported scheme-less values generic.
+Action classification intentionally permits missing local items and never runs
+the launch validator's `.webloc` resolution.
 
 `LauncherViewModel.performRecentTargetAction` uses injectable clipboard-write,
 asynchronous local-existence, and Finder-reveal dependencies. Live filesystem

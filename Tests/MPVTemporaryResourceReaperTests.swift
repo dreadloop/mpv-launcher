@@ -14,20 +14,16 @@ struct MPVTemporaryResourceReaperTests {
         let directoryName = candidateName(suffix: "00000000-0000-0000-0000-000000000001")
         let old = now.addingTimeInterval(-minimumAge - 1)
         let directory = metadata(type: S_IFDIR, permissions: 0o700, date: old)
-        let log = MPVTemporaryResourceReaper.Entry(
-            name: "stderr.log",
-            metadata: metadata(type: S_IFREG, permissions: 0o600, date: old)
-        )
         let socket = MPVTemporaryResourceReaper.Entry(
             name: "ipc.sock",
             metadata: metadata(type: S_IFSOCK, permissions: 0o700, date: old)
         )
 
-        #expect(isEligible(directoryName, directory, [log, socket]))
+        #expect(isEligible(directoryName, directory, [socket]))
         #expect(!isEligible(
             "mpvl-\(userID)-not-a-uuid",
             directory,
-            [log, socket]
+            [socket]
         ))
         #expect(!isEligible(
             directoryName,
@@ -37,17 +33,17 @@ struct MPVTemporaryResourceReaperTests {
                 date: old,
                 owner: userID &+ 1
             ),
-            [log, socket]
+            [socket]
         ))
         #expect(!isEligible(
             directoryName,
             metadata(type: S_IFREG, permissions: 0o700, date: old),
-            [log, socket]
+            [socket]
         ))
         #expect(!isEligible(
             directoryName,
             metadata(type: S_IFDIR, permissions: 0o755, date: old),
-            [log, socket]
+            [socket]
         ))
         #expect(!isEligible(
             directoryName,
@@ -57,18 +53,6 @@ struct MPVTemporaryResourceReaperTests {
                 metadata: metadata(
                     type: S_IFREG,
                     permissions: 0o600,
-                    date: old
-                )
-            )]
-        ))
-        #expect(!isEligible(
-            directoryName,
-            directory,
-            [MPVTemporaryResourceReaper.Entry(
-                name: "stderr.log",
-                metadata: metadata(
-                    type: S_IFREG,
-                    permissions: 0o644,
                     date: old
                 )
             )]
@@ -89,9 +73,9 @@ struct MPVTemporaryResourceReaperTests {
             directoryName,
             directory,
             [MPVTemporaryResourceReaper.Entry(
-                name: "stderr.log",
+                name: "ipc.sock",
                 metadata: metadata(
-                    type: S_IFREG,
+                    type: S_IFSOCK,
                     permissions: 0o600,
                     date: old,
                     owner: userID &+ 1
@@ -105,55 +89,56 @@ struct MPVTemporaryResourceReaperTests {
         let directoryName = candidateName(suffix: "00000000-0000-0000-0000-000000000002")
         let old = now.addingTimeInterval(-minimumAge - 1)
         let directory = metadata(type: S_IFDIR, permissions: 0o700, date: old)
-        let freshLog = MPVTemporaryResourceReaper.Entry(
-            name: "stderr.log",
+        let freshSocket = MPVTemporaryResourceReaper.Entry(
+            name: "ipc.sock",
             metadata: metadata(
-                type: S_IFREG,
+                type: S_IFSOCK,
                 permissions: 0o600,
                 date: now
             )
         )
-        let boundaryLog = MPVTemporaryResourceReaper.Entry(
-            name: "stderr.log",
+        let boundarySocket = MPVTemporaryResourceReaper.Entry(
+            name: "ipc.sock",
             metadata: metadata(
-                type: S_IFREG,
+                type: S_IFSOCK,
                 permissions: 0o600,
                 date: now.addingTimeInterval(-minimumAge)
             )
         )
 
-        #expect(!isEligible(directoryName, directory, [freshLog]))
-        #expect(!isEligible(directoryName, directory, [boundaryLog]))
+        #expect(!isEligible(directoryName, directory, [freshSocket]))
+        #expect(!isEligible(directoryName, directory, [boundarySocket]))
     }
 
     @Test("Removes verified stale resources and preserves unsafe candidates")
     func filesystemReaping() throws {
-        let root = try TestSupport.temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = URL(fileURLWithPath: "/tmp/\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { TestSupport.removeTemporaryItem(root) }
         let old = now.addingTimeInterval(-minimumAge - 60)
 
         let stale = try makeCandidate(
             root: root,
             suffix: "00000000-0000-0000-0000-000000000010",
-            logDate: old,
+            socketDate: old,
             directoryDate: old
         )
         let staleEmpty = try makeCandidate(
             root: root,
             suffix: "00000000-0000-0000-0000-000000000011",
-            logDate: nil,
+            socketDate: nil,
             directoryDate: old
         )
-        let freshLog = try makeCandidate(
+        let freshSocket = try makeCandidate(
             root: root,
             suffix: "00000000-0000-0000-0000-000000000012",
-            logDate: now,
+            socketDate: now,
             directoryDate: old
         )
         let unexpected = try makeCandidate(
             root: root,
             suffix: "00000000-0000-0000-0000-000000000013",
-            logDate: old,
+            socketDate: old,
             directoryDate: old,
             unexpectedChild: true
         )
@@ -176,9 +161,26 @@ struct MPVTemporaryResourceReaperTests {
 
         #expect(!FileManager.default.fileExists(atPath: stale.path))
         #expect(!FileManager.default.fileExists(atPath: staleEmpty.path))
-        #expect(FileManager.default.fileExists(atPath: freshLog.path))
+        #expect(FileManager.default.fileExists(atPath: freshSocket.path))
         #expect(FileManager.default.fileExists(atPath: unexpected.path))
         #expect(FileManager.default.fileExists(atPath: malformed.path))
+    }
+
+    @Test("An obsolete diagnostic file is unexpected content and remains untouched")
+    func doesNotReapObsoleteLog() throws {
+        let root = try TestSupport.temporaryDirectory()
+        defer { TestSupport.removeTemporaryItem(root) }
+        let old = now.addingTimeInterval(-minimumAge - 60)
+        let directory = try makeCandidate(root: root,
+            suffix: "00000000-0000-0000-0000-000000000014", socketDate: nil, directoryDate: old)
+        let log = directory.appendingPathComponent("stderr.log", isDirectory: false)
+        try Data("old diagnostic".utf8).write(to: log)
+        try setModificationDate(old, at: log)
+        try setModificationDate(old, at: directory)
+        MPVTemporaryResourceReaper.reapStaleResources(rootURL: root,
+            effectiveUserID: userID, now: now, minimumAge: minimumAge)
+        #expect(try Data(contentsOf: log) == Data("old diagnostic".utf8))
+        #expect(FileManager.default.fileExists(atPath: directory.path))
     }
 
     private func isEligible(
@@ -216,7 +218,7 @@ struct MPVTemporaryResourceReaperTests {
     private func makeCandidate(
         root: URL,
         suffix: String,
-        logDate: Date?,
+        socketDate: Date?,
         directoryDate: Date,
         unexpectedChild: Bool = false
     ) throws -> URL {
@@ -232,14 +234,10 @@ struct MPVTemporaryResourceReaperTests {
             [.posixPermissions: 0o700],
             ofItemAtPath: directory.path
         )
-        if let logDate {
-            let log = directory.appendingPathComponent("stderr.log")
-            #expect(FileManager.default.createFile(
-                atPath: log.path,
-                contents: Data("diagnostic".utf8),
-                attributes: [.posixPermissions: 0o600]
-            ))
-            try setModificationDate(logDate, at: log)
+        if let socketDate {
+            let socketURL = directory.appendingPathComponent("ipc.sock", isDirectory: false)
+            try bindSocket(at: socketURL)
+            try setModificationDate(socketDate, at: socketURL)
         }
         if unexpectedChild {
             let child = directory.appendingPathComponent("keep-me")
@@ -252,6 +250,27 @@ struct MPVTemporaryResourceReaperTests {
         }
         try setModificationDate(directoryDate, at: directory)
         return directory
+    }
+
+    private func bindSocket(at url: URL) throws {
+        let descriptor = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        try #require(descriptor >= 0)
+        defer { Darwin.close(descriptor) }
+        var address = sockaddr_un()
+        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+        address.sun_family = sa_family_t(AF_UNIX)
+        try #require(url.path.utf8.count < MemoryLayout.size(ofValue: address.sun_path))
+        url.path.withCString { source in
+            withUnsafeMutableBytes(of: &address.sun_path) { destination in
+                destination.baseAddress?.copyMemory(from: source, byteCount: url.path.utf8.count)
+            }
+        }
+        let result = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        try #require(result == 0)
     }
 
     private func setModificationDate(_ date: Date, at url: URL) throws {

@@ -141,6 +141,16 @@ enum MPVRecentTitle {
         if let show = sources.showName, let code = metadataCode(sources) {
             return sanitized("\(show) — \(code)")
         }
+        if let mediaTitle = sources.mediaTitle, let filename = sources.filename,
+           let movieTitle = filenameDerivedMovieTitle(mediaTitle, filename: filename) {
+            // mpv or a title script can report a partially cleaned release name
+            // as media-title. Matching filename evidence lets embedded metadata
+            // outrank that name without displacing an independent display title.
+            if let metadataTitle = sources.metadataTitle, parseEpisode(metadataTitle) == nil {
+                return movieFilenameTitle(metadataTitle) ?? sanitized(metadataTitle)
+            }
+            return movieTitle
+        }
         if let title { return movieFilenameTitle(title) ?? sanitized(title) }
         if let fileEpisode, let show = fileEpisode.show {
             return sanitized("\(show) — \(fileEpisode.code)")
@@ -148,20 +158,18 @@ enum MPVRecentTitle {
         return sources.filename.flatMap(movieFilenameTitle) ?? sanitized(sources.filename)
     }
 
-    /// Legacy single-target entries can supply a filename locally. Never use
+    /// Single-target entries can supply a missing filename locally. Never use
     /// a batch's first target as evidence for a later accepted playlist item.
     static func filename(fromTarget target: String) -> String? {
         let name: String
-        if target.hasPrefix("/") || target.hasPrefix("./") || target.hasPrefix("../") {
+        if target.hasPrefix("/") {
             name = URL(fileURLWithPath: target).lastPathComponent
         } else {
             let nested = target.lowercased().hasPrefix("mpv://")
                 ? String(target.dropFirst(6)) : target
-            guard let url = URLComponents(string: nested) else { return nil }
-            if url.scheme?.lowercased() == "file" || url.host != nil {
+            guard let url = URLComponents(string: nested), url.scheme != nil else { return nil }
+            if (url.scheme?.lowercased() == "file" && url.path.hasPrefix("/")) || url.host != nil {
                 name = (url.path as NSString).lastPathComponent
-            } else if url.scheme == nil, url.query == nil, url.fragment == nil {
-                name = (target as NSString).lastPathComponent
             } else { return nil }
         }
         guard hasMediaExtension(name) else { return nil }
@@ -199,20 +207,41 @@ enum MPVRecentTitle {
     // Strong release markers locate a possible boundary. The complete tail
     // must also match, so title words after a marker cannot be discarded.
     private static let movieReleaseTokens =
-        #"480p|576p|720p|1080[pi]|1440p|2160p|4320p|4k|8k|WEB[ ._-]?DL|WEBRip|Blu[ ._-]?Ray|BDRip|BRRip|DVDRip|HDTV|REMUX|x26[45]|H[ ._-]?26[45]|HEVC|AVC|AV1"#
+        #"480p|576p|720p|1080[pi]|1440p|2160p|4320p|4k|8k|UHD|WEB[ ._-]?DL|WEBRip|Blu[ ._-]?Ray|BDRip|BRRip|DVDRip|HDTV|REMUX|x26[45]|H[ ._-]?26[45]|HEVC|AVC|AV1"#
     private static let movieReleasePattern = try! NSRegularExpression(pattern:
         #"(?i)(?<![\p{L}\p{N}])(?:"# + movieReleaseTokens + #")(?![\p{L}\p{N}])"#)
     // Short numeric suffixes are channel counts; four-digit years must stay
     // outside this grammar so a title containing 4K does not lose its year.
     private static let movieReleaseTailPattern = try! NSRegularExpression(pattern:
         #"(?i)^(?:(?:"# + movieReleaseTokens +
-        #"|DDP?[0-9]?|DTS|HD|MA|AAC[0-9]?|E?AC3|TRUEHD|ATMOS|DV|HDR10\+?|HDR|SDR|10BIT|8BIT|NF|AMZN|ATV|DSNP|HMAX|PROPER|REPACK|IMAX|[0-9]{1,2})(?=$|[ ._-])|[ ._-])+$"#)
+        #"|DDP?[0-9]?|DTS|HD|MA|AAC[0-9]?|E?AC3|TRUEHD|ATMOS|DV|HDR10(?:\+|P)?|HDR|SDR|10BIT|8BIT|NF|AMZN|ATV|DSNP|HMAX|PROPER|REPACK|IMAX|HYBRID|[0-9]{1,2})(?=$|[ ._-])|[ ._-])+$"#)
     private static let movieYearPattern = try! NSRegularExpression(pattern:
         #"(?<![\p{L}\p{N}])(?:\(|\[)?((?:19|20)[0-9]{2})(?:\)|\])?(?![\p{L}\p{N}])"#)
     private static let anyEpisodePattern = try! NSRegularExpression(pattern:
         #"(?i)S[0-9]+[ ._-]*E[0-9]+|[0-9]{1,2}x[0-9]{2,3}"#)
 
+    private static func filenameDerivedMovieTitle(_ title: String, filename: String) -> String? {
+        guard let movieTitle = movieFilenameTitle(filename),
+              movieFilenameTitle(title, allowSpacedReleaseName: true) == movieTitle,
+              sanitized(title) != movieTitle else { return nil }
+        func comparableStem(_ text: String) -> String {
+            let path = text as NSString
+            let stem = videoExtensions.contains(path.pathExtension.lowercased())
+                ? path.deletingPathExtension : text
+            return stem.replacingOccurrences(of: #"[ ._-]+"#, with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces).lowercased()
+        }
+        let fileStem = comparableStem(filename)
+        let titleStem = comparableStem(title)
+        guard fileStem == titleStem || fileStem.hasPrefix(titleStem + " ") else { return nil }
+        return movieTitle
+    }
+
     private static func movieFilenameTitle(_ text: String) -> String? {
+        movieFilenameTitle(text, allowSpacedReleaseName: false)
+    }
+
+    private static func movieFilenameTitle(_ text: String, allowSpacedReleaseName: Bool) -> String? {
         let path = text as NSString
         let hasVideoExtension = videoExtensions.contains(path.pathExtension.lowercased())
         let stem = hasVideoExtension ? path.deletingPathExtension : text
@@ -234,7 +263,8 @@ enum MPVRecentTitle {
         }
         // Metadata without a video extension needs clear release-name syntax.
         // Ordinary prose mentioning 4K/1080p must remain a descriptive title.
-        guard hasVideoExtension || (release != nil && (stem.contains(".") || stem.contains("_"))) else {
+        guard hasVideoExtension || (release != nil
+            && (stem.contains(".") || stem.contains("_") || allowSpacedReleaseName)) else {
             return nil
         }
         let prefix = release.map { value.substring(to: $0.range.location) } ?? stem

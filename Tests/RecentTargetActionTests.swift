@@ -15,27 +15,16 @@ struct RecentTargetActionTests {
         #expect(RecentTargetAction.classify(target) == .copyURL(target))
     }
 
-    @Test("Local targets support legacy paths and decoded file URLs", arguments: [
+    @Test("Local targets support absolute paths and decoded file URLs", arguments: [
         ("/tmp/Private Folder/映画.mkv", "/tmp/Private Folder/映画.mkv"),
         ("file:///tmp/Private%20Folder/%E6%98%A0%E7%94%BB.mkv", "/tmp/Private Folder/映画.mkv"),
         ("FILE:///tmp/movie.mkv", "/tmp/movie.mkv"),
-        ("~/Movies/movie.mkv", "/Users/example/Movies/movie.mkv"),
-        ("./movie.mkv", "/tmp/base/movie.mkv"),
-        ("../movie.mkv", "/tmp/movie.mkv"),
-        ("movie.mkv", "/tmp/base/movie.mkv"),
-        ("My Movie.mkv", "/tmp/base/My Movie.mkv"),
-        ("movie[final].mkv", "/tmp/base/movie[final].mkv"),
-        ("1:movie.mkv", "/tmp/base/1:movie.mkv"),
         ("/missing/movie.mkv", "/missing/movie.mkv"),
         ("/tmp/shortcut.webloc", "/tmp/shortcut.webloc"),
         ("/tmp/Folder.webloc", "/tmp/Folder.webloc")
     ])
     func localTargets(_ input: String, _ expectedPath: String) throws {
-        let action = RecentTargetAction.classify(
-            input,
-            relativeTo: URL(fileURLWithPath: "/tmp/base", isDirectory: true),
-            homeDirectory: URL(fileURLWithPath: "/Users/example", isDirectory: true)
-        )
+        let action = RecentTargetAction.classify(input)
         guard case .reveal(let url) = try #require(action) else {
             Issue.record("Expected a local target"); return
         }
@@ -44,7 +33,9 @@ struct RecentTargetActionTests {
 
     @Test("Invalid targets have no copy or reveal action", arguments: [
         "", " \n ", "/tmp/null\0.mkv", "file:///tmp/null%00.mkv", "file://",
-        "https://", "http:///movie", "https://[broken", "://bad"
+        "https://", "http:///movie", "https://[broken", "://bad",
+        "~/Movies/movie.mkv", "./movie.mkv", "../movie.mkv", "movie.mkv",
+        "My Movie.mkv", "movie[final].mkv", "1:movie.mkv", "file:movie.mkv"
     ])
     func invalidTargets(_ target: String) {
         #expect(RecentTargetAction.classify(target) == nil)
@@ -92,20 +83,20 @@ struct RecentTargetActionTests {
         #expect(!items.map(\.label).joined().contains("secret"))
     }
 
-    @Test("Legacy local labels use the final component", arguments: [
-        "file:///tmp/Private%20Folder/movie.mkv", "~/Movies/movie.mkv"
+    @Test("Absolute local labels use the final component", arguments: [
+        "file:///tmp/Private%20Folder/movie.mkv", "/tmp/Private Folder/movie.mkv"
     ])
-    func legacyLocalLabel(_ target: String) {
+    func localLabel(_ target: String) {
         #expect(RecentLaunchPresentation.targetLabel(target) == "movie.mkv")
     }
 
-    @Test("Ambiguous legacy targets keep generic row and submenu labels", arguments: [
+    @Test("Scheme-less stored targets keep generic labels and have no target action", arguments: [
         "watch?token=secret", "watch#secret", "private/token=secret", "movie.mkv", "My Movie.mkv"
     ])
-    func ambiguousLegacyLabels(_ target: String) {
+    func schemeLessLabels(_ target: String) {
         #expect(RecentLaunchPresentation.targetLabel(target) == "Recently opened item")
         let launch = MPVLaunchPersistence.RecentLaunch(targets: [target])
-        #expect(RecentTargetAction.menuItems(for: launch).first?.label == "1. Recently opened item")
+        #expect(RecentTargetAction.menuItems(for: launch).isEmpty)
         let description = RecentLaunchPresentation.description(for: .init(targets: [target]))
         #expect(!description.title.contains("secret"))
     }
@@ -273,15 +264,17 @@ struct RecentTargetActionViewModelTests {
         #expect(model.recentActionError == nil)
     }
 
-    @Test("Unavailable legacy relative items explain their working-directory base")
-    func relativeFailureMessage() async {
-        let fixture = Fixture(targets: ["My Movie.mkv"])
-        fixture.exists = { _ in false }
+    @Test("Unresolved stored paths do not invoke the filesystem or clipboard", arguments: [
+        "My Movie.mkv", "./movie.mkv", "../movie.mkv", "~/Movies/movie.mkv"
+    ])
+    func unresolvedStoredPath(_ target: String) async {
+        let fixture = Fixture(targets: [target])
         let model = fixture.makeModel()
         model.showRecentLaunches()
         await model.performRecentTargetAction(for: fixture.launch, at: 0)
-        #expect(model.recentActionError?.message.contains("original folder") == true)
-        #expect(model.recentActionError?.message.contains("current working directory") == true)
+        #expect(fixture.existenceChecks.isEmpty && fixture.reveals.isEmpty && fixture.clipboardWrites.isEmpty)
+        #expect(model.recentActionError == nil && fixture.launchCount == 0 && fixture.mutationCount == 0)
+        #expect(model.recentLaunches == [fixture.launch])
     }
 
     @Test("Invalid, removed, and out-of-range targets do nothing")

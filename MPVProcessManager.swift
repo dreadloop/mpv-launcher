@@ -75,17 +75,8 @@ struct MPVTemporaryResourceReaper {
                 return false
             }
 
-            switch entry.name {
-            case "ipc.sock":
-                guard fileType(entry.metadata.mode) == mode_t(S_IFSOCK) else {
-                    return false
-                }
-            case "stderr.log":
-                guard fileType(entry.metadata.mode) == mode_t(S_IFREG),
-                      (entry.metadata.mode & mode_t(0o077)) == 0 else {
-                    return false
-                }
-            default:
+            guard entry.name == "ipc.sock",
+                  fileType(entry.metadata.mode) == mode_t(S_IFSOCK) else {
                 return false
             }
             newestModificationDate = max(
@@ -1231,8 +1222,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private func refreshAcceptedTitleSources() {
         guard acceptedFileIsCurrent else { return }
         // Unloading can clear properties before the next start-file or exit.
-        // Keep the last usable evidence, just as the previous title-only
-        // observer did; start-file still freezes this accepted snapshot.
+        // Keep the last usable evidence; start-file freezes this snapshot.
         acceptedTitleSources = MPVRecentTitle.Sources(
             mediaTitle: currentTitleSources.mediaTitle ?? acceptedTitleSources.mediaTitle,
             filename: currentTitleSources.filename ?? acceptedTitleSources.filename,
@@ -1443,42 +1433,32 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
 @MainActor
 struct MPVLaunchPersistence {
-    static let lastTargetKey = "lastMPVLaunchTarget"
-    static let lastTargetsKey = "lastMPVLaunchTargets"
     static let recentLaunchesKey = "recentMPVLaunchesV1"
     static let maximumRecentLaunchCount = 10
 
     struct RecentLaunch: Codable, Equatable, Hashable, Sendable {
         let targets: [String]
-        let title: String?
         let titleSources: MPVRecentTitle.Sources?
 
-        init(targets: [String], title: String? = nil, titleSources: MPVRecentTitle.Sources? = nil) {
+        init(targets: [String], titleSources: MPVRecentTitle.Sources? = nil) {
             self.targets = targets
-            self.title = MPVRecentTitle.sanitized(title)
             self.titleSources = titleSources?.normalized
         }
 
-        private enum CodingKeys: String, CodingKey { case targets, title, titleSources }
+        private enum CodingKeys: String, CodingKey { case targets, titleSources }
 
         var displayTitle: String? {
-            let legacy = MPVRecentTitle.Sources(mediaTitle: title)
             var sources = titleSources?.normalized ?? MPVRecentTitle.Sources()
-            // Partial tags cannot displace an existing title merely because
-            // the target happens to have a recognisable filename.
-            if MPVRecentTitle.resolved(sources) == nil { sources.mediaTitle = legacy.mediaTitle }
             if targets.count == 1, sources.filename == nil, let target = targets.first {
                 sources.filename = MPVRecentTitle.filename(fromTarget: target)
             }
             return MPVRecentTitle.resolved(sources)
-                ?? MPVRecentTitle.resolved(legacy)
         }
 
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
             targets = try values.decode([String].self, forKey: .targets)
-            // Metadata is optional: malformed titles must not discard a batch.
-            title = MPVRecentTitle.sanitized(try? values.decode(String.self, forKey: .title))
+            // Metadata is optional: malformed sources must not discard a batch.
             titleSources = try? values.decode(MPVRecentTitle.Sources.self, forKey: .titleSources)
         }
     }
@@ -1499,13 +1479,10 @@ struct MPVLaunchPersistence {
             return sanitized(decoded)
         }
 
-        let legacyTargets = legacyLaunchTargets
-        return legacyTargets.isEmpty
-            ? []
-            : [RecentLaunch(targets: legacyTargets)]
+        return []
     }
 
-    func store(_ targets: [String], title: String? = nil, titleSources: MPVRecentTitle.Sources? = nil) {
+    func store(_ targets: [String], titleSources: MPVRecentTitle.Sources? = nil) {
         let cleanedTargets = targets.filter { !$0.isEmpty }
         guard !cleanedTargets.isEmpty else { return }
 
@@ -1513,11 +1490,9 @@ struct MPVLaunchPersistence {
         let previous = history.first { $0.targets == cleanedTargets }
         let sources = titleSources?.normalized
         let usableSources = sources.flatMap { MPVRecentTitle.resolved($0) == nil ? nil : $0 }
-        let newTitle = usableSources.flatMap(MPVRecentTitle.resolved) ?? MPVRecentTitle.sanitized(title)
         let launch = RecentLaunch(
             targets: cleanedTargets,
-            title: newTitle ?? previous?.title,
-            titleSources: newTitle == nil ? previous?.titleSources : usableSources
+            titleSources: usableSources ?? previous?.titleSources
         )
         let updated = [launch] + history.filter { $0.targets != cleanedTargets }
         write(Array(updated.prefix(Self.maximumRecentLaunchCount)))
@@ -1529,20 +1504,6 @@ struct MPVLaunchPersistence {
 
     func clear() {
         defaults.removeObject(forKey: Self.recentLaunchesKey)
-        defaults.removeObject(forKey: Self.lastTargetsKey)
-        defaults.removeObject(forKey: Self.lastTargetKey)
-    }
-
-    private var legacyLaunchTargets: [String] {
-        if let targets = defaults.stringArray(forKey: Self.lastTargetsKey) {
-            return targets.filter { !$0.isEmpty }
-        }
-
-        if let target = defaults.string(forKey: Self.lastTargetKey),
-           !target.isEmpty {
-            return [target]
-        }
-        return []
     }
 
     private func sanitized(_ launches: [RecentLaunch]) -> [RecentLaunch] {
@@ -1552,7 +1513,6 @@ struct MPVLaunchPersistence {
                   launch.targets.allSatisfy({ !$0.isEmpty && !$0.contains("\0") }) else { continue }
             let cleaned = RecentLaunch(
                 targets: launch.targets,
-                title: MPVRecentTitle.sanitized(launch.title),
                 titleSources: launch.titleSources
             )
             guard !cleaned.targets.isEmpty,
@@ -1570,8 +1530,6 @@ struct MPVLaunchPersistence {
             sanitized(launches)
         ) else { return }
         defaults.set(data, forKey: Self.recentLaunchesKey)
-        defaults.removeObject(forKey: Self.lastTargetsKey)
-        defaults.removeObject(forKey: Self.lastTargetKey)
     }
 }
 

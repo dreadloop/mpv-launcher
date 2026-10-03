@@ -62,7 +62,7 @@ struct RecentLaunchPresentationTests {
     func titledURL() {
         let description = RecentLaunchPresentation.description(for: .init(
             targets: ["https://user:password@example.com/watch?token=secret#chapter"],
-            title: "A Distinct Movie"
+            titleSources: .init(mediaTitle: "A Distinct Movie")
         ))
         #expect(description.title == "A Distinct Movie")
         #expect(description.subtitle == "example.com/watch")
@@ -71,7 +71,7 @@ struct RecentLaunchPresentationTests {
     @Test("Batch titles retain the submitted item count")
     func titledBatch() {
         let description = RecentLaunchPresentation.description(for: .init(
-            targets: ["test:one", "test:two"], title: "Accepted Movie"
+            targets: ["test:one", "test:two"], titleSources: .init(mediaTitle: "Accepted Movie")
         ))
         #expect(description.title == "2 items — Accepted Movie")
         #expect(description.subtitle == "1 more item")
@@ -84,7 +84,7 @@ struct RecentLaunchPresentationTests {
     func rejectsUnsafeTitle(_ title: String) {
         #expect(MPVRecentTitle.sanitized(title) == nil)
         let description = RecentLaunchPresentation.description(for: .init(
-            targets: ["https://example.com/watch?token=secret"], title: title
+            targets: ["https://example.com/watch?token=secret"], titleSources: .init(mediaTitle: title)
         ))
         #expect(description.title == "example.com/watch")
     }
@@ -96,53 +96,52 @@ struct RecentLaunchPresentationTests {
         #expect(MPVRecentTitle.sanitized(String(repeating: "漢", count: 300))?.count == 200)
     }
 
-    @Test("Legacy filename titles are cleaned without rewriting stored records")
-    func legacyEpisodeTitle() {
+    @Test("Filename sources supply readable labels without rewriting evidence")
+    func filenameSources() {
+        let sources = MPVRecentTitle.Sources(mediaTitle: "Example.Show.S01E30.1080p.HDR.mkv")
         let launch = MPVLaunchPersistence.RecentLaunch(targets: ["https://example.com/opaque"],
-            title: "Example.Show.S01E30.1080p.HDR.mkv")
+            titleSources: sources)
         #expect(RecentLaunchPresentation.description(for: launch).title == "Example Show — S01E30")
-        #expect(launch.title == "Example.Show.S01E30.1080p.HDR.mkv")
+        #expect(launch.titleSources == sources)
     }
 
-    @Test("Single local targets can enrich a legacy bare episode; batches cannot")
-    func legacyTargetEvidence() {
+    @Test("Single local targets supply missing filename evidence; batches cannot")
+    func singleTargetEvidence() {
         let target = "/tmp/Example.Show.S01E30.1080p.mkv"
-        #expect(RecentLaunchPresentation.description(for: .init(targets: [target], title: "S01E30"))
+        let sources = MPVRecentTitle.Sources(mediaTitle: "S01E30")
+        #expect(RecentLaunchPresentation.description(for: .init(targets: [target], titleSources: sources))
             .title == "Example Show — S01E30")
-        #expect(RecentLaunchPresentation.description(for: .init(targets: [target, "test:other"], title: "S01E30"))
+        #expect(RecentLaunchPresentation.description(for: .init(targets: [target, "test:other"], titleSources: sources))
             .title == "2 items — S01E30")
     }
 
-    @Test("Raw source evidence takes precedence over an older generated label")
-    func recomputesFromSources() {
-        let launch = MPVLaunchPersistence.RecentLaunch(targets: ["test:one"],
-            title: "Old Generated Label", titleSources: .init(metadataTitle: "Descriptive Movie (2026)"))
-        #expect(RecentLaunchPresentation.description(for: launch).title == "Descriptive Movie (2026)")
-        let partial = MPVLaunchPersistence.RecentLaunch(targets: ["test:two"],
-            title: "Legacy Title", titleSources: .init(season: "1"))
-        #expect(RecentLaunchPresentation.description(for: partial).title == "Legacy Title")
+    @Test("Partial metadata falls back to a single filename or a redacted target")
+    func partialMetadata() {
+        let sources = MPVRecentTitle.Sources(season: "1")
+        #expect(MPVLaunchPersistence.RecentLaunch(targets: ["/tmp/Example.Show.S01E30.mkv"],
+            titleSources: sources).displayTitle == "Example Show — S01E30")
+        let description = RecentLaunchPresentation.description(for: .init(
+            targets: ["https://user:password@example.com/opaque?secret=1"], titleSources: sources))
+        #expect(description.title == "example.com/opaque")
     }
 
-    @Test("Partial sources cannot replace a descriptive legacy title with a target filename")
-    func weakSourcesPreserveLegacyTitle() {
-        let target = "/tmp/Different.Movie.2026.1080p.mkv"
-        let launch = MPVLaunchPersistence.RecentLaunch(targets: [target],
-            title: "Descriptive Film", titleSources: .init(season: "1"))
+    @Test("Descriptive source titles retain precedence over target-derived filenames")
+    func sourcePrecedence() {
+        let launch = MPVLaunchPersistence.RecentLaunch(targets: ["/tmp/Different.Movie.2026.1080p.mkv"],
+            titleSources: .init(mediaTitle: "Descriptive Film", season: "1"))
         #expect(launch.displayTitle == "Descriptive Film")
-        let episode = MPVLaunchPersistence.RecentLaunch(targets: ["/tmp/Example.Show.S01E30.mkv"],
-            title: "S01E30", titleSources: .init(season: "1"))
-        #expect(episode.displayTitle == "Example Show — S01E30")
     }
 
-    @Test("Legacy movie filename titles and single-target fallbacks are cleaned")
-    func legacyMovieTitle() {
+    @Test("Movie filename sources and single-target fallbacks are cleaned")
+    func movieSources() {
         let filename = "Disclosure.Day.2026.2160p.WEB-DL.H.265-FLUX.mkv"
-        let launch = MPVLaunchPersistence.RecentLaunch(targets: ["https://example.com/opaque"], title: filename)
-        #expect(RecentLaunchPresentation.description(for: launch).title == "Disclosure Day (2026)")
-        #expect(launch.title == filename)
+        let sources = MPVRecentTitle.Sources(filename: filename)
+        let launch = MPVLaunchPersistence.RecentLaunch(targets: ["https://example.com/opaque"], titleSources: sources)
+        #expect(launch.displayTitle == "Disclosure Day (2026)")
+        #expect(launch.titleSources == sources)
         #expect(RecentLaunchPresentation.description(for: .init(targets: ["/tmp/" + filename]))
             .title == "Disclosure Day (2026)")
-        #expect(RecentLaunchPresentation.description(for: .init(targets: ["test:one", "test:two"], title: filename))
+        #expect(RecentLaunchPresentation.description(for: .init(targets: ["test:one", "test:two"], titleSources: sources))
             .title == "2 items — Disclosure Day (2026)")
     }
 }

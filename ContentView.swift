@@ -650,17 +650,9 @@ final class LauncherViewModel: ObservableObject {
             if exists {
                 dependencies.revealInFinder(url)
             } else {
-                let target = launch.targets[index].trimmingCharacters(in: .whitespacesAndNewlines)
-                let components = URLComponents(string: target)
-                let isRelative = !target.hasPrefix("/") && !target.hasPrefix("~/")
-                    && (components?.scheme == nil
-                        || (components?.scheme?.lowercased() == "file"
-                            && components?.path.hasPrefix("/") == false))
                 recentActionError = RecentActionError(
                     title: "Couldn't Reveal Item",
-                    message: isRelative
-                        ? "The item could not be located or is unavailable. This legacy entry stores a relative path without its original folder. The app checks its current working directory. Reopen the item from Finder to update its history."
-                        : "The item no longer exists or is unavailable. Reconnect its disk or check its location, then try again."
+                    message: "The item no longer exists or is unavailable. Reconnect its disk or check its location, then try again."
                 )
             }
         }
@@ -934,32 +926,22 @@ enum RecentTargetAction: Equatable, Sendable {
 
     // History already contains resolved targets. Classification must not read
     // the filesystem or resolve shortcuts while displaying a row or menu.
-    static func classify(
-        _ target: String,
-        relativeTo directory: URL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true),
-        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
-    ) -> Self? {
+    static func classify(_ target: String) -> Self? {
         let value = target.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, !value.contains("\0") else { return nil }
-        if value.hasPrefix("/") || value.hasPrefix("./") || value.hasPrefix("../") {
-            return .reveal(URL(fileURLWithPath: value, isDirectory: false, relativeTo: directory).absoluteURL)
+        if value.hasPrefix("/") {
+            return .reveal(URL(fileURLWithPath: value, isDirectory: false))
         }
-        if value.hasPrefix("~/") {
-            return .reveal(homeDirectory.appendingPathComponent(String(value.dropFirst(2)), isDirectory: false))
-        }
-        let components = URLComponents(string: value)
-        guard let scheme = components?.scheme else {
-            guard !value.contains("://") else { return nil }
-            return .reveal(URL(fileURLWithPath: value, isDirectory: false, relativeTo: directory).absoluteURL)
-        }
-        guard let url = URL(string: value) else { return nil }
+        guard let components = URLComponents(string: value),
+              let scheme = components.scheme,
+              let url = URL(string: value) else { return nil }
         if url.isFileURL {
             guard value.removingPercentEncoding?.contains("\0") != true,
-                  !url.path.isEmpty, !url.path.contains("\0") else { return nil }
-            return .reveal(URL(fileURLWithPath: url.path, isDirectory: false, relativeTo: directory).absoluteURL)
+                  url.path.hasPrefix("/"), !url.path.contains("\0") else { return nil }
+            return .reveal(URL(fileURLWithPath: url.path, isDirectory: false))
         }
         if ["http", "https", "ftp", "ftps", "rtmp", "rtsp"].contains(scheme.lowercased()),
-           components?.host?.isEmpty != false { return nil }
+           components.host?.isEmpty != false { return nil }
         return .copyURL(target)
     }
 
@@ -1006,11 +988,7 @@ enum RecentLaunchPresentation {
     }
 
     static func targetLabel(_ target: String) -> String {
-        // Bare legacy values may be incomplete URLs or private payloads.
-        // Offering Reveal does not make their basename safe to display.
-        let isExplicitLocalPath = ["/", "./", "../", "~/"].contains(where: target.hasPrefix)
-            || URLComponents(string: target)?.scheme?.lowercased() == "file"
-        if isExplicitLocalPath, case .reveal(let url) = RecentTargetAction.classify(target) {
+        if case .reveal(let url) = RecentTargetAction.classify(target) {
             let name = url.lastPathComponent
             return name.isEmpty ? "Local item" : name
         }

@@ -254,13 +254,13 @@ still returns to idle and signaling errors are logged without target data.
 `UserDefaults` stores at most ten recent launch batches under
 `recentMPVLaunchesV1`, newest first. Each batch contains its complete ordered
 resolved target list. An exact duplicate moves to the front rather than being
-stored twice. The former `lastMPVLaunchTargets` array and legacy
-`lastMPVLaunchTarget` string remain readable as a one-entry history for
-upgrades; the next history mutation migrates them to the current format.
+stored twice. Only this batch collection is read and written; obsolete
+single-launch preference keys are ignored.
 
 Malformed current-format batches are skipped independently, preserving other
 valid records. A malformed or empty target invalidates its whole batch rather
-than silently shortening its playlist. Optional malformed titles remain optional.
+than silently shortening its playlist. Malformed optional title sources do not
+discard the batch.
 
 Storage happens only after mpv accepts at least one target. Choosing any recent
 entry uses the stored resolved values with `remember: false`, so success or
@@ -272,7 +272,7 @@ Shift-Command-R open the history page. This command is disabled during validatio
 or process loading; Cancel remains available. From failure it navigates
 immediately, and from drop collection it abandons the drop before navigating.
 An individual remove control forgets one batch; **Clear History**
-forgets all batches and removes every current and legacy storage key.
+forgets all batches by removing the history key.
 
 Right-click or Control-click a row to open its context menu. **Open in MPV**
 reopens the complete batch through the same `remember: false` path.
@@ -284,13 +284,13 @@ launch anything.
 A single-target row offers **Copy URL** for a non-file URL or **Reveal in Finder**
 for a local file or folder. A batch offers numbered target submenus in submitted
 order, with the corresponding action inside each submenu. Menu labels retain
-the existing privacy redaction. Ambiguous legacy values without a scheme or an
-explicit path prefix retain the generic "Recently opened item" label, even when
-they offer Reveal in Finder. Empty targets and malformed URLs have no
-target-specific action.
+the existing privacy redaction. Local actions require an absolute path or an
+absolute file URL. Relative paths, tilde paths, and values without a URL scheme
+have no target-specific action. Unsupported scheme-less values retain the
+generic "Recently opened item" label. Empty targets and malformed URLs also
+have no target-specific action.
 Copy writes the exact stored URL as plain text, including credentials, query
-parameters, fragments, percent encoding, any surrounding whitespace in legacy
-storage, and any `mpv://` wrapper. Reveal selects
+parameters, fragments, percent encoding, and any `mpv://` wrapper. Reveal selects
 the item in its containing Finder folder without resolving symlinks, including
 broken symlinks. Both actions
 leave the history page open and preserve history order and contents.
@@ -299,9 +299,6 @@ Local directory-entry checks run off the main actor only after a reveal request.
 The caller waits at most five seconds. A filesystem call may remain blocked
 after that timeout; further reveal requests report unavailability until that
 check finishes or the app restarts. Only one check can remain outstanding.
-Legacy relative paths use the app's current working directory, as launch
-validation does. Their original folder was not stored. An unavailable relative
-item's error explains that limitation rather than assuming the file was deleted.
 A missing or unavailable item produces a dismissible error and stays in history;
 a failed clipboard write also produces a dismissible error. A delayed reveal
 result cannot open Finder or report an error after navigation, replacement input,
@@ -309,8 +306,7 @@ another target action, history removal/clearing, or shutdown. Current `.webloc`
 entries contain their resolved URL and therefore offer Copy URL. Opening the
 picker, URL sheet, or config-folder interaction clears recent-action errors and
 invalidates pending reveals. Other alerts prevent recent target actions.
-A legacy stored
-shortcut path offers Reveal in Finder; menus never read or resolve shortcuts.
+Menus never read or resolve shortcuts.
 
 The stored values are local but not redacted. They may include private paths,
 URL query strings, fragments, credentials, or access tokens. Labels on the
@@ -332,6 +328,11 @@ History uses a local title resolver:
   when the media title is only an episode name. Tag availability varies by file.
 - Otherwise, descriptive media titles (including movie years and punctuation)
   are preserved ahead of filenames. Ambiguous names keep the existing label.
+- If a movie media title matches its filename's release name or a partially
+  cleaned version, a safe embedded title takes precedence. Without an embedded
+  title, the resolver uses the cleaned filename. Independent descriptive media
+  titles retain their precedence. Stored source records receive these labels
+  when displayed, without reopening the item or rewriting history.
 - Movie video filenames become readable titles, with recognised resolution,
   source, codec, audio, and release-group suffixes removed. For example,
   `Movie.Title.2026.1080p.WEB-DL.x265-GROUP.mkv` becomes `Movie Title (2026)`;
@@ -339,6 +340,7 @@ History uses a local title resolver:
   with release evidence or explicit brackets. Plain numeric title words such as
   `Class.of.1984.mkv` stay part of the title. The suffix may include short numeric
   audio channel counts and one arbitrary alphanumeric group after a final hyphen.
+  UHD, HDR10P, and HYBRID release tags are recognised.
   Other unknown suffix words stay intact. This also applies when mpv reports a
   filename as its title.
 
@@ -354,12 +356,12 @@ Only recognised metadata fields are retained, never arbitrary comments or tags.
 Final titles remain limited to 200 characters.
 
 The stored optional source fields allow labels to be recomputed as formatting
-rules evolve. Old records remain readable: existing filename titles are cleaned
-at display time, and a single target with a recognisable media basename can
-supply missing episode context. Partial stored tags cannot replace a descriptive
-legacy title with a target-derived filename. A batch's first target is never
-combined with a title potentially obtained from a later accepted item. Old episode-only titles
-with opaque URLs cannot acquire a show name that was never captured.
+rules evolve. Records contain targets and optional `titleSources`; the old
+`title` field is ignored and is not written. Existing batches retain their
+targets and order, but records without source fields may show less descriptive
+labels. A single target with a recognisable media basename can supply missing
+filename evidence. A batch's first target is never combined with a title
+potentially obtained from a later accepted item.
 
 These fields can contain private media names; removing the entry or clearing
 history removes them too. The launcher makes no extra network request, does not
@@ -436,7 +438,7 @@ wrapped launch is stored in its `mpv://…` form for **Recently Opened**.
 - The app does not verify that a target's codec, site, directory contents, or
   playlist format is playable.
 - Automated tests cover normalization and validation, `.webloc` parsing and
-  bounds, mixed-batch decisions, persistence formats, drop providers, launch
+  bounds, mixed-batch decisions, history persistence, drop providers, launch
   outcomes, IPC parsing and diagnostics, and real child-process/Unix-socket
   success, failure, cancellation, and cleanup using a synthetic mpv helper.
   Real mpv playback, mpv's own protocol implementation, Finder,

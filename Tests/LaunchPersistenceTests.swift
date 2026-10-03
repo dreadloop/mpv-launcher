@@ -27,57 +27,18 @@ struct LaunchPersistenceTests {
         ])
     }
 
-    @Test("Filters empty current entries without falling back to legacy data")
+    @Test("Ignores obsolete keys when current history is absent or corrupt", arguments: [false, true])
     @MainActor
-    func currentFormatTakesPrecedence() throws {
+    func ignoresObsoleteKeys(_ corrupt: Bool) throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
-        fixture.defaults.set(
-            ["", "https://example.com/current"],
-            forKey: MPVLaunchPersistence.lastTargetsKey
-        )
-        fixture.defaults.set(
-            "https://example.com/legacy",
-            forKey: MPVLaunchPersistence.lastTargetKey
-        )
-
-        #expect(
-            fixture.store.recentLaunches.first?.targets
-                == ["https://example.com/current"]
-        )
-    }
-
-    @Test("Reads the legacy single-target format")
-    @MainActor
-    func readsLegacyTarget() throws {
-        let fixture = try Fixture()
-        defer { fixture.cleanup() }
-        fixture.defaults.set(
-            "/tmp/legacy.mp4",
-            forKey: MPVLaunchPersistence.lastTargetKey
-        )
-
-        #expect(fixture.store.recentLaunches.first?.targets == ["/tmp/legacy.mp4"])
-    }
-
-    @Test("Storing current targets removes legacy data")
-    @MainActor
-    func storeRemovesLegacyTarget() throws {
-        let fixture = try Fixture()
-        defer { fixture.cleanup() }
-        fixture.defaults.set(
-            "/tmp/legacy.mp4",
-            forKey: MPVLaunchPersistence.lastTargetKey
-        )
-
-        fixture.store.store(["/tmp/current.mp4"])
-
-        #expect(fixture.defaults.object(
-            forKey: MPVLaunchPersistence.lastTargetKey
-        ) == nil)
-        #expect(fixture.defaults.object(
-            forKey: MPVLaunchPersistence.lastTargetsKey
-        ) == nil)
+        fixture.defaults.set(["test:old-batch"], forKey: "lastMPVLaunchTargets")
+        fixture.defaults.set("test:old-single", forKey: "lastMPVLaunchTarget")
+        if corrupt {
+            fixture.defaults.set(Data("not a property list".utf8),
+                forKey: MPVLaunchPersistence.recentLaunchesKey)
+        }
+        #expect(fixture.store.recentLaunches.isEmpty)
     }
 
     @Test("Stores newest first, deduplicates batches, and preserves target order")
@@ -133,99 +94,92 @@ struct LaunchPersistenceTests {
         ])
     }
 
-    @Test("Falls back to legacy data when recent history is corrupt")
+    @Test("Removal and clearing operate on current batches")
     @MainActor
-    func corruptHistoryFallsBackToLegacy() throws {
+    func removesAndClearsHistory() throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
-        fixture.defaults.set(
-            Data("not a property list".utf8),
-            forKey: MPVLaunchPersistence.recentLaunchesKey
-        )
-        fixture.defaults.set(
-            ["test:legacy"],
-            forKey: MPVLaunchPersistence.lastTargetsKey
-        )
-
-        #expect(fixture.store.recentLaunches == [
-            .init(targets: ["test:legacy"])
-        ])
-    }
-
-    @Test("Removes one batch and migrates legacy storage")
-    @MainActor
-    func removesIndividualBatch() throws {
-        let fixture = try Fixture()
-        defer { fixture.cleanup() }
-        fixture.defaults.set(
-            ["test:legacy"],
-            forKey: MPVLaunchPersistence.lastTargetsKey
-        )
+        fixture.store.store(["test:one", "test:two"])
         fixture.store.store(["test:new"])
-
         fixture.store.remove(.init(targets: ["test:new"]))
-
-        #expect(fixture.store.recentLaunches == [
-            .init(targets: ["test:legacy"])
-        ])
-        #expect(fixture.store.recentLaunches.first?.targets == ["test:legacy"])
-    }
-
-    @Test("Clearing removes both persistence formats")
-    @MainActor
-    func clearsBothFormats() throws {
-        let fixture = try Fixture()
-        defer { fixture.cleanup() }
-        fixture.defaults.set(
-            ["/tmp/current.mp4"],
-            forKey: MPVLaunchPersistence.lastTargetsKey
-        )
-        fixture.defaults.set(
-            "/tmp/legacy.mp4",
-            forKey: MPVLaunchPersistence.lastTargetKey
-        )
-        fixture.store.store(["test:recent"])
-
+        #expect(fixture.store.recentLaunches == [.init(targets: ["test:one", "test:two"])])
         fixture.store.clear()
-
         #expect(fixture.store.recentLaunches.isEmpty)
-        #expect(fixture.defaults.object(
-            forKey: MPVLaunchPersistence.recentLaunchesKey
-        ) == nil)
+        #expect(fixture.defaults.object(forKey: MPVLaunchPersistence.recentLaunchesKey) == nil)
     }
 
-    @Test("Optional titles round trip without changing target identity")
+    @Test("Title sources round trip without changing target identity")
     @MainActor
-    func titlePersistenceAndIdentity() throws {
+    func sourcePersistenceAndIdentity() throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
-        fixture.store.store(["test:one"], title: "First Title")
-        fixture.store.store(["test:two"], title: "Other Title")
-        fixture.store.store(["test:one"], title: "Updated Title")
+        fixture.store.store(["test:one"], titleSources: .init(mediaTitle: "First Title"))
+        fixture.store.store(["test:two"], titleSources: .init(mediaTitle: "Other Title"))
+        fixture.store.store(["test:one"], titleSources: .init(mediaTitle: "Updated Title"))
         #expect(fixture.store.recentLaunches.count == 2)
-        #expect(fixture.store.recentLaunches.first?.title == "Updated Title")
+        #expect(fixture.store.recentLaunches.first?.displayTitle == "Updated Title")
         fixture.store.store(["test:one"])
-        #expect(fixture.store.recentLaunches.first?.title == "Updated Title")
-        fixture.store.remove(.init(targets: ["test:one"], title: "Stale Title"))
+        #expect(fixture.store.recentLaunches.first?.displayTitle == "Updated Title")
+        fixture.store.remove(.init(targets: ["test:one"], titleSources: .init(mediaTitle: "Stale Title")))
         #expect(fixture.store.recentLaunches.map(\.targets) == [["test:two"]])
     }
 
-    @Test("Old entries and malformed optional titles remain readable")
+    @Test("Removed title fields do not affect labels, targets, or order")
     @MainActor
-    func readsOptionalMetadata() throws {
+    func ignoresRemovedTitleField() throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
         let entries: [[String: Any]] = [
-            ["targets": ["test:old"]],
-            ["targets": ["test:malformed"], "title": 42],
-            ["targets": ["test:private"], "title": "https://user:password@example.com/?secret=1"]
+            ["targets": ["https://example.com/opaque"], "title": "Old Movie Title"],
+            ["targets": ["/tmp/Example.Show.S01E30.mkv"], "title": "Wrong Show"],
+            ["targets": ["test:current"], "title": "Old Title",
+                "titleSources": ["mediaTitle": "Current Title"]],
+            ["targets": ["test:malformed"], "title": 42]
         ]
-        fixture.defaults.set(
-            try PropertyListSerialization.data(fromPropertyList: entries, format: .binary, options: 0),
-            forKey: MPVLaunchPersistence.recentLaunchesKey
-        )
-        #expect(fixture.store.recentLaunches.map(\.targets) == entries.map { $0["targets"] as! [String] })
-        #expect(fixture.store.recentLaunches.allSatisfy { $0.title == nil })
+        let originalData = try PropertyListSerialization.data(fromPropertyList: entries, format: .binary, options: 0)
+        fixture.defaults.set(originalData, forKey: MPVLaunchPersistence.recentLaunchesKey)
+        let launches = fixture.store.recentLaunches
+        #expect(launches.map(\.targets) == entries.map { $0["targets"] as! [String] })
+        #expect(launches.map(\.displayTitle) == [nil, "Example Show — S01E30", "Current Title", nil])
+        #expect(fixture.defaults.data(forKey: MPVLaunchPersistence.recentLaunchesKey) == originalData)
+    }
+
+    @Test("New records encode only targets and optional title sources")
+    @MainActor
+    func encodesCurrentFieldsOnly() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        fixture.store.store(["test:one"], titleSources: .init(mediaTitle: "Movie"))
+        fixture.store.store(["test:two"])
+        let data = try #require(fixture.defaults.data(forKey: MPVLaunchPersistence.recentLaunchesKey))
+        let records = try #require(PropertyListSerialization.propertyList(from: data, format: nil)
+            as? [[String: Any]])
+        #expect(Set(records[0].keys) == ["targets"])
+        #expect(Set(records[1].keys) == ["targets", "titleSources"])
+    }
+
+    @Test("Existing movie source records regain clean labels without rewriting history")
+    @MainActor
+    func existingMovieSourceLabel() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let filename = "Disclosure.Day.2026.UHD.BluRay.2160p.TrueHD.Atmos.7.1.DV.HDR10P.HEVC.HYBRID.REMUX-FraMeSToR.mkv"
+        let target = "https://example.com/playback/" + filename + "?token=private#chapter"
+        let entries: [[String: Any]] = [["targets": [target], "titleSources": [
+            "mediaTitle": "Disclosure Day 2026 UHD BluRay 2160p TrueHD Atmos 7 1 DV HDR10P HEVC HYBRID",
+            "filename": filename, "metadataTitle": "Disclosure Day (2026)"
+        ]], ["targets": ["test:other"]]]
+        let data = try PropertyListSerialization.data(fromPropertyList: entries, format: .binary, options: 0)
+        fixture.defaults.set(data, forKey: MPVLaunchPersistence.recentLaunchesKey)
+        let launches = fixture.store.recentLaunches
+        let launch = try #require(launches.first)
+        let description = RecentLaunchPresentation.description(for: launch)
+        #expect(description.title == "Disclosure Day (2026)")
+        #expect(description.subtitle?.hasPrefix("example.com/playback/Disclosure.Day.") == true)
+        #expect(description.subtitle?.contains("private") == false)
+        #expect(description.subtitle?.contains("chapter") == false)
+        #expect(launches.map(\.targets) == [[target], ["test:other"]])
+        #expect(fixture.defaults.data(forKey: MPVLaunchPersistence.recentLaunchesKey) == data)
     }
 
     @Test("Malformed batches do not hide or narrow valid playlists")
@@ -256,13 +210,12 @@ struct LaunchPersistenceTests {
         fixture.store.store(targets, titleSources: sources)
         let launch = try #require(fixture.store.recentLaunches.first)
         #expect(launch.titleSources == sources)
-        #expect(launch.title == "Example Show — S01E30")
         #expect(launch.displayTitle == "Example Show — S01E30")
         fixture.store.store(targets, titleSources: .init())
         #expect(fixture.store.recentLaunches.first == launch)
-        fixture.store.store(targets, title: "Updated Movie")
+        fixture.store.store(targets, titleSources: .init(mediaTitle: "Updated Movie"))
         #expect(fixture.store.recentLaunches.first?.displayTitle == "Updated Movie")
-        #expect(fixture.store.recentLaunches.first?.titleSources == nil)
+        #expect(fixture.store.recentLaunches.first?.titleSources == .init(mediaTitle: "Updated Movie"))
         fixture.store.remove(launch)
         #expect(fixture.store.recentLaunches.isEmpty)
     }
@@ -273,7 +226,7 @@ struct LaunchPersistenceTests {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
         let entries: [[String: Any]] = [
-            ["targets": ["test:one"], "title": "Movie", "titleSources": 42],
+            ["targets": ["test:one"], "titleSources": 42],
             ["targets": ["test:two"], "titleSources": ["mediaTitle": 42,
                 "filename": "Example.Show.S01E30.mkv", "showName": "https://secret.example/", "season": "9999"]]
         ]
@@ -281,7 +234,7 @@ struct LaunchPersistenceTests {
             forKey: MPVLaunchPersistence.recentLaunchesKey)
         let launches = fixture.store.recentLaunches
         #expect(launches.count == 2)
-        #expect(launches[0].displayTitle == "Movie")
+        #expect(launches[0].displayTitle == nil)
         #expect(launches[1].displayTitle == "Example Show — S01E30")
         #expect(launches[1].titleSources?.showName == nil)
         #expect(launches[1].titleSources?.season == nil)
@@ -293,11 +246,10 @@ struct LaunchPersistenceTests {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
         let target = ["/tmp/Different.Movie.2026.1080p.mkv"]
-        fixture.store.store(target, title: "Descriptive Film")
+        fixture.store.store(target, titleSources: .init(mediaTitle: "Descriptive Film"))
         fixture.store.store(target, titleSources: .init(season: "1"))
         let launch = try #require(fixture.store.recentLaunches.first)
-        #expect(launch.title == "Descriptive Film")
-        #expect(launch.titleSources == nil)
+        #expect(launch.titleSources == .init(mediaTitle: "Descriptive Film"))
         #expect(launch.displayTitle == "Descriptive Film")
         fixture.store.store(["test:new"], titleSources: .init(season: "1"))
         #expect(fixture.store.recentLaunches.first?.titleSources == nil)
@@ -307,14 +259,14 @@ struct LaunchPersistenceTests {
         #expect(fixture.store.recentLaunches.first?.titleSources == sources)
     }
 
-    @Test("Construction and decoding preserve slash titles and reject path titles")
+    @Test("Construction and storage preserve slash titles and reject path titles")
     @MainActor
     func titleSanitizationAtConstruction() throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
-        #expect(MPVLaunchPersistence.RecentLaunch(targets: ["test:one"], title: "/private/movie").title == nil)
-        fixture.store.store(["test:one"], title: "AC/DC: Live at Donington")
-        #expect(fixture.store.recentLaunches.first?.title == "AC/DC: Live at Donington")
+        #expect(MPVLaunchPersistence.RecentLaunch(targets: ["test:one"], titleSources: .init(mediaTitle: "/private/movie")).displayTitle == nil)
+        fixture.store.store(["test:one"], titleSources: .init(mediaTitle: "AC/DC: Live at Donington"))
+        #expect(fixture.store.recentLaunches.first?.displayTitle == "AC/DC: Live at Donington")
     }
 
     @MainActor

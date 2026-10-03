@@ -32,8 +32,7 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(failure == nil)
         #expect(progress == [.connected, .fileStarted, .fileLoaded])
         #expect(fixture.persistence.recentLaunches == [
-            .init(targets: targets, title: "Accepted Second Item",
-                  titleSources: .init(mediaTitle: "Accepted Second Item"))
+            .init(targets: targets, titleSources: .init(mediaTitle: "Accepted Second Item"))
         ])
         #expect(session.isProcessRunning == (scenario == "partial-success"))
         #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
@@ -74,9 +73,7 @@ struct MPVLaunchSessionIntegrationTests {
             onFailure: { receivedFailure = $0 }
         )
         try assertPrivateDirectory(at: session.ipcDirectoryPath)
-        #expect(!FileManager.default.fileExists(
-            atPath: session.ipcDirectoryPath + "/stderr.log"
-        ))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: session.ipcDirectoryPath).isEmpty)
         #expect(Array(session.launchArguments.dropFirst()) == ["--"] + targets)
 
         try session.start()
@@ -302,7 +299,7 @@ struct MPVLaunchSessionIntegrationTests {
             fixture.persistence.recentLaunches.first?.targets
                 == ["integration://title"]
         )
-        #expect(fixture.persistence.recentLaunches.first?.title == "A Distinct Movie Title")
+        #expect(fixture.persistence.recentLaunches.first?.displayTitle == "A Distinct Movie Title")
 
     }
 
@@ -460,9 +457,8 @@ struct MPVLaunchSessionIntegrationTests {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
         let targets = ["integration://episode-filename"]
-        fixture.persistence.store(targets, title: "Stored Movie",
-            titleSources: .init(mediaTitle: "Stored Movie"))
-        fixture.persistence.store(["test:newest"], title: "Newest")
+        fixture.persistence.store(targets, titleSources: .init(mediaTitle: "Stored Movie"))
+        fixture.persistence.store(["test:newest"], titleSources: .init(mediaTitle: "Newest"))
         let previous = fixture.persistence.recentLaunches
         var ready = false
         let session = try #require(MPVProcessManager.launch(

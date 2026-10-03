@@ -82,6 +82,8 @@ struct MPVRecentTitleTests {
 
     @Test("Movie release filenames keep title and available year", arguments: [
         ("Disclosure.Day.2026.2160p.ATV.WEB-DL.DDP5.1.DV.HDR.H.265-FLUX.mkv", "Disclosure Day (2026)"),
+        ("Disclosure.Day.2026.UHD.BluRay.2160p.TrueHD.Atmos.7.1.DV.HDR10P.HEVC.HYBRID.REMUX-FraMeSToR.mkv", "Disclosure Day (2026)"),
+        ("Movie.Title.2026.2160p.BluRay.HDR10+.HEVC.HYBRID-Group.mkv", "Movie Title (2026)"),
         ("Movie_Title_2026_1080p_BluRay_x264-GROUP.MP4", "Movie Title (2026)"),
         ("Movie.Title.1080p.BluRay.x265-GROUP.mkv", "Movie Title"),
         ("Movie.Title.WEB-DL.mkv", "Movie Title"),
@@ -101,7 +103,10 @@ struct MPVRecentTitleTests {
         ("日本の映画.2026.1080p.mkv", "日本の映画 (2026)"),
         ("Movie.Title.2026.2160p.WEB-DL.x265-GROUP", "Movie Title (2026)"),
         ("A.Guide.to.1080p.Video.mkv", "A Guide to 1080p Video"),
-        ("Movies.in.4K.2026.1080p.WEB-DL.mkv", "Movies in 4K (2026)")
+        ("Movies.in.4K.2026.1080p.WEB-DL.mkv", "Movies in 4K (2026)"),
+        ("Movies.in.UHD.2026.1080p.WEB-DL.mkv", "Movies in UHD (2026)"),
+        ("The.HYBRID.2026.1080p.WEB-DL.mkv", "The HYBRID (2026)"),
+        ("Movie.Title.2026.UHD.BluRay.Unknown.Words.mkv", "Movie Title 2026 UHD BluRay Unknown Words")
     ])
     func movieFilenames(_ filename: String, _ expected: String) {
         #expect(MPVRecentTitle.resolved(.init(mediaTitle: filename)) == expected)
@@ -117,6 +122,26 @@ struct MPVRecentTitleTests {
     func conservativeMovies(_ title: String) {
         #expect(MPVRecentTitle.resolved(.init(mediaTitle: title,
             filename: "Different.Movie.2026.1080p.mkv")) == title)
+    }
+
+    @Test("Matching filename-derived media titles defer to embedded movie metadata")
+    func filenameDerivedMediaTitle() {
+        let filename = "Disclosure.Day.2026.UHD.BluRay.2160p.TrueHD.Atmos.7.1.DV.HDR10P.HEVC.HYBRID.REMUX-FraMeSToR.mkv"
+        let reportedTitle = "Disclosure Day 2026 UHD BluRay 2160p TrueHD Atmos 7 1 DV HDR10P HEVC HYBRID"
+        for mediaTitle in [reportedTitle, filename] {
+            #expect(MPVRecentTitle.resolved(.init(mediaTitle: mediaTitle, filename: filename,
+                metadataTitle: "Disclosure Day (2026)")) == "Disclosure Day (2026)")
+            #expect(MPVRecentTitle.resolved(.init(mediaTitle: mediaTitle, filename: filename))
+                == "Disclosure Day (2026)")
+            #expect(MPVRecentTitle.resolved(.init(mediaTitle: mediaTitle, filename: filename,
+                metadataTitle: "Disclosure Day: Extended Edition")) == "Disclosure Day: Extended Edition")
+        }
+        #expect(MPVRecentTitle.resolved(.init(mediaTitle: "My chosen title", filename: filename,
+            metadataTitle: "Disclosure Day (2026)")) == "My chosen title")
+        #expect(MPVRecentTitle.resolved(.init(mediaTitle: reportedTitle,
+            filename: "Other.Movie.2026.1080p.mkv", metadataTitle: "Disclosure Day (2026)")) == reportedTitle)
+        #expect(MPVRecentTitle.resolved(.init(mediaTitle: reportedTitle,
+            metadataTitle: "Disclosure Day (2026)")) == reportedTitle)
     }
 
     @Test("Unsafe movie release evidence cannot bypass redaction", arguments: [
@@ -146,7 +171,9 @@ struct MPVRecentTitleTests {
         #expect(MPVRecentTitle.filename(fromTarget: "mpv://https://example.com/Show.S01E01.mkv") == "Show.S01E01.mkv")
         #expect(MPVRecentTitle.filename(fromTarget: "https://example.com/75574620a?filename=Secret.Show.S01E01.mkv") == nil)
         #expect(MPVRecentTitle.filename(fromTarget: "/tmp/Show.S01E01") == nil)
-        #expect(MPVRecentTitle.filename(fromTarget: "Movie.Title.2026.1080p.mkv") == "Movie.Title.2026.1080p.mkv")
+        #expect(MPVRecentTitle.filename(fromTarget: "Movie.Title.2026.1080p.mkv") == nil)
+        #expect(MPVRecentTitle.filename(fromTarget: "./Movie.Title.2026.1080p.mkv") == nil)
+        #expect(MPVRecentTitle.filename(fromTarget: "~/Movies/Movie.Title.2026.1080p.mkv") == nil)
         #expect(MPVRecentTitle.filename(fromTarget: "file:///tmp/Movie.Title.2026.1080p.mkv") == "Movie.Title.2026.1080p.mkv")
         #expect(MPVRecentTitle.filename(fromTarget: "custom:private.mkv") == nil)
     }

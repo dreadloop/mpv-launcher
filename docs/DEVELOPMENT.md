@@ -98,7 +98,7 @@ swift test
 The tests use Apple's Swift Testing framework (`import Testing`), not XCTest.
 The suite covers target and explicit web-URL normalization, broader file and URL
 validation, `.webloc` parsing and bounds, mixed-batch view-model decisions,
-recent-launch persistence and migration, launch-outcome transitions,
+recent-launch persistence, launch-outcome transitions,
 drop-provider behavior, IPC event parsing, and diagnostic retention.
 
 A test-only `FakeMPV` executable also exercises the real Foundation `Process`
@@ -110,7 +110,7 @@ pre-connection startup-output capture with its size bound,
 rejection of oversized IPC framing, stubborn-child cancellation, immediate-exit
 IPC draining, reconnection deadlines, child termination, and
 cleanup. Regression cases cover terminal errors followed by load/fallback,
-stale drop callbacks, retry persistence policy, optional title/source migration,
+stale drop callbacks, retry persistence policy, optional source-field decoding,
 conservative movie/episode parsing, source redaction and playlist ownership,
 optional observer errors, and large unrelated metadata. Output-flooding cases
 cover successful handoff without SIGPIPE, blocking, or a disk log. The suite
@@ -224,16 +224,17 @@ Use the rows related to the code you changed:
 | Recent context menus | Right-click and Control-click single-target and mixed-batch rows, including a row other than the keyboard selection | The menu acts on the clicked row; batches have numbered target submenus in submitted order; dismissing the menu does not launch media |
 | Recent URL copy | Copy a URL with credentials, query, fragment, percent encoding, and an `mpv://` wrapper | The clipboard contains the exact stored URL; row and menu labels remain redacted; history is unchanged |
 | Recent Finder reveal | Reveal a file, a folder, a valid symlink, and a broken symlink; then try a missing item | Finder selects the requested entry in its containing folder; missing items produce a dismissible error and remain in history |
-| Legacy recent privacy | Inspect a synthetic legacy entry such as `watch?token=secret` or `private/token=secret` | Row and submenu labels remain generic and do not expose the payload; a failed relative reveal explains the working-directory base |
+| Unsupported stored paths | Inspect a synthetic history entry with `watch?token=secret`, `./movie.mkv`, or `~/Movies/movie.mkv` | There is no copy or reveal action; labels do not expose a private query or fragment |
 | Recent error replacement | Show a recent-action error, then use the File menu to open the picker or URL sheet, or use the app menu to open the config folder | The recent error clears before the other interaction; Cancel does not restore that error |
 | Delayed recent reveal | Start a reveal on an unavailable or slow volume, then leave history, submit new input, or remove the batch | A stale result does not open Finder or display an error; launcher input remains responsive |
 | Context menu removal and opening | Remove a batch using its menu, navigate with arrow keys, and use the menu to reopen an older batch | Removal retains the existing selection/focus behavior; Open in MPV reopens the entire batch without promoting it |
 | History retry | Reopen an older entry, fail, then retry successfully | The history order and stored batch remain unchanged |
 | Recent titles | Open an episode release filename, a bare episode tag with a descriptive filename, explicit show/season/episode tags, and movie release filenames with and without a year; then inspect history | Episode entries include the show when supported by evidence; movie filenames show readable title/year labels; URL/path fallbacks stay redacted and handoff does not wait |
 | Movie ambiguity | Open movies with descriptive metadata, numeric titles such as `1917` or `Class of 1984`, and unknown suffix words | Good metadata and numeric title words survive; unknown suffixes are preserved |
+| Movie title precedence | Inspect a stored UHD BluRay remux record whose media title contains release details and whose embedded title is clean; also open a matching local fixture with HDR10P and HYBRID tags | History uses the embedded title, or the cleaned filename when no embedded title exists; reading existing records preserves the stored data |
 | Display metadata | Open a file with explicit show/season/episode tags and unrelated tags whose combined metadata map exceeds 1 MiB | Scalar display tags supply the label; the unrelated map cannot trigger the IPC frame limit |
 | Title lifecycle | Launch a failed entry followed by an episode, then a playlist that advances immediately after its first accepted item | Failed/next entries cannot supply the accepted item's title evidence; complete targets still persist |
-| Legacy titles | Inspect older release-filename and episode-only entries | Recognisable titles improve at display time; missing show information stays missing; stored targets and history order stay intact |
+| Removed history metadata | Inspect a current-format batch with only an old `title` field, then one with `titleSources` | The old field is ignored; sources still supply labels; targets and order remain intact; new records omit `title` |
 | Recent privacy | Launch a URL containing sensitive components and inspect **Recently Opened** | The stored URL reopens exactly; its label omits credentials, query, and fragment |
 | Config directory | Test with `~/.config/mpv` present | Finder opens it |
 | Missing config | Test without that directory in an isolated account | App asks before creation |
@@ -244,7 +245,7 @@ Use the rows related to the code you changed:
 | `.webloc` via Dock | Drag a `.webloc` file onto the launcher's Dock icon | Same resolution and storage as the window drop |
 | `.webloc` default unchanged | Double-click a `.webloc` in Finder | It still opens in the default browser; the launcher never takes over the default handler |
 | App shutdown | Close the launcher while a target is pending | Pending child is terminated and IPC temp files are removed |
-| Crash residue | Place otherwise valid launcher resources older than 24 hours under an isolated test root and invoke the reaper | Stale resources are removed; fresh, malformed, or unexpectedly populated directories remain |
+| Crash residue | Place a private socket directory older than 24 hours under an isolated test root and invoke the reaper | Stale socket directories are removed; fresh, malformed, or unexpectedly populated directories remain, including directories with obsolete diagnostic files |
 
 Do not alter or remove a user's real mpv configuration merely to run a test.
 Use a temporary account/configuration or an explicit mpv test setup for
