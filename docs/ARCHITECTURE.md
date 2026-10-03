@@ -414,10 +414,18 @@ individual title or display-tag value.
 `MPVRecentTitle.Sources` retains only media title, filename, metadata title, show
 name, season number, and episode number. Construction and decoding sanitise and
 bound each optional field independently; malformed metadata cannot invalidate a
-required target batch. The pure resolver parses episode markers, normalises show
-separators, preserves multi-episode codes, and combines only compatible evidence.
-Movie filenames use recognised technical suffixes and conservative year handling;
-independent descriptive media titles retain precedence over filename evidence.
+required target batch. The pure resolver distinguishes absent, invalid, and
+parsed episode evidence. It validates complete tokens before formatting their
+numeric season, ordered episodes, and optional range end. Filename and show
+cleanup share an initials-aware separator helper. Each supplied numeric tag must
+agree before a show tag enriches a bare episode code.
+Movie filenames use complete recognised technical suffixes, balanced brackets,
+and conservative year handling. Edition and language tokens are secondary
+evidence; they cannot establish a suffix without technical evidence, and a
+validated trailing year is required to remove them before the first technical
+token. The resolver accepts an injectable `currentYear` for deterministic tests;
+production uses the current calendar year.
+Independent descriptive media titles retain precedence over filename evidence.
 For a movie title with a recognised release suffix, the resolver compares its
 separator-normalised stem with the filename. Only matching stems that produce
 the same cleaned movie title can prefer an embedded metadata title or the cleaned

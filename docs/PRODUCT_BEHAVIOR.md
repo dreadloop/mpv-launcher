@@ -342,10 +342,22 @@ History uses a local title resolver:
 
 - Recognisable `S01E30` or `1x30` episode names become `Show Name — S01E30`.
   Filename separators are normalised and the trailing release details omitted.
-  Repeated episode numbers and episode ranges are retained.
+  Repeated episode numbers and increasing episode ranges are retained, including
+  `1x02x03` and same-season `1x02-1x04` ranges. A positive version suffix such as
+  `S01E02v2` is omitted. Single-digit alternate forms such as `1x2` remain
+  unsupported. Malformed continuations, backward or equal-ended ranges,
+  cross-season ranges, and separate episode markers keep their original label.
+- A complete `Show - S01E02 - Episode Name` title supplies its own structure,
+  even without a filename or TV tags. History omits the episode name and uses
+  `Show — S01E02`. Spaced Unicode dash separators work too. Ordinary sentences
+  that merely mention an episode code do not supply that same evidence.
+  Matching brackets around an episode marker are removed, and uppercase dotted
+  initials such as `S.W.A.T.` survive filename separator cleanup.
 - A bare episode title can gain the show from a filename or metadata title with
   the same episode code, or from an explicit show tag. Conflicting complete
-  season/episode evidence is not combined.
+  season/episode evidence is not combined. Each available numeric tag must agree
+  before an explicit show tag supplies a missing show; a single episode tag
+  cannot confirm a multi-episode code.
 - Explicit show, season-number, and episode-number tags can supply a label even
   when the media title is only an episode name. Tag availability varies by file.
 - Otherwise, descriptive media titles (including movie years and punctuation)
@@ -367,6 +379,16 @@ History uses a local title resolver:
   `Class.of.1984.mkv` stay part of the title. The suffix may include short numeric
   audio channel counts and one arbitrary alphanumeric group after a final hyphen.
   UHD, HDR10P, and HYBRID release tags are recognised.
+  Known edition, language, and language-qualified subtitle labels are omitted
+  within a fully recognised technical suffix. Such labels before the first
+  technical token require a valid trailing year to establish the boundary;
+  words in yearless titles such as `The.Extended.1080p.mkv` stay in the title.
+  Bracketed technical tokens and one final bracketed alphanumeric release group
+  are supported. Unmatched brackets prevent movie suffix cleanup. Bare `Sub`
+  does not count as a subtitle label.
+  Filename-derived release years range from 1888 through the current year plus
+  one. Out-of-range numbers remain title text. Descriptive metadata retains its
+  own years and punctuation.
   Other unknown suffix words stay intact. This also applies when mpv reports a
   filename as its title.
 

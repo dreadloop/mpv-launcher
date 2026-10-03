@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import MPVLauncher
 
@@ -143,5 +144,37 @@ struct RecentLaunchPresentationTests {
             .title == "Disclosure Day (2026)")
         #expect(RecentLaunchPresentation.description(for: .init(targets: ["test:one", "test:two"], titleSources: sources))
             .title == "2 items — Disclosure Day (2026)")
+    }
+
+    @Test("Script titles are shortened independently while preserving stored evidence", arguments: [
+        ("Show - S01E02 - Pilot", "Show — S01E02"),
+        ("Show - S01E02-E04 - Pilot", "Show — S01E02-04")
+    ])
+    func scriptTitles(_ reported: String, _ expected: String) throws {
+        let sources = MPVRecentTitle.Sources(mediaTitle: reported)
+        let launch = MPVLaunchPersistence.RecentLaunch(targets: ["https://example.com/opaque?token=secret"],
+            titleSources: sources)
+        #expect(RecentLaunchPresentation.description(for: launch) == .init(title: expected, subtitle: "example.com/opaque"))
+        #expect(launch.titleSources == sources)
+        let encoded = try JSONEncoder().encode(launch)
+        let decoded = try JSONDecoder().decode(MPVLaunchPersistence.RecentLaunch.self, from: encoded)
+        #expect(decoded == launch)
+        #expect(decoded.displayTitle == expected)
+        let batch = MPVLaunchPersistence.RecentLaunch(targets: ["test:one", "test:two"], titleSources: sources)
+        #expect(RecentLaunchPresentation.description(for: batch).title == "2 items — " + expected)
+    }
+
+    @Test("Expanded release rules improve existing records without changing their sources")
+    func expandedReleaseSources() {
+        let filename = "Movie.2020.Extended.[1080p].[BluRay].[GROUP].mkv"
+        let sources = MPVRecentTitle.Sources(mediaTitle: filename, filename: filename)
+        let launch = MPVLaunchPersistence.RecentLaunch(targets: ["https://example.com/opaque"], titleSources: sources)
+        #expect(launch.displayTitle == "Movie (2020)")
+        #expect(launch.titleSources == sources)
+        #expect(launch.targets == ["https://example.com/opaque"])
+        #expect(MPVLaunchPersistence.RecentLaunch(targets: ["/tmp/" + filename]).displayTitle == "Movie (2020)")
+        let descriptive = MPVLaunchPersistence.RecentLaunch(targets: launch.targets,
+            titleSources: .init(mediaTitle: "My Extended Edition", filename: filename))
+        #expect(descriptive.displayTitle == "My Extended Edition")
     }
 }

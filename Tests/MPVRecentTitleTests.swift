@@ -4,6 +4,11 @@ import Testing
 
 @Suite("Recent title resolution")
 struct MPVRecentTitleTests {
+    // Pin the parser's calendar input so release fixtures do not age out.
+    private func resolve(_ sources: MPVRecentTitle.Sources, currentYear: Int = 2026) -> String? {
+        MPVRecentTitle.resolved(sources, currentYear: currentYear)
+    }
+
     @Test("Episode release names become show and episode", arguments: [
         ("Star.Trek.Strange.New.Worlds.S03E01.2160p.HDR.H.265-FLUX.mkv", "Star Trek Strange New Worlds — S03E01"),
         ("Example_Show_s1e2_720p.mkv", "Example Show — S01E02"),
@@ -13,11 +18,26 @@ struct MPVRecentTitleTests {
         ("Example.Show.1x01-03.mkv", "Example Show — S01E01-03"),
         ("Example Show (2020) S00E101.mkv", "Example Show (2020) — S00E101"),
         ("Show — S02E03", "Show — S02E03"),
+        ("Show - S01E02 - Pilot", "Show — S01E02"),
+        ("Show – S01E02 – Pilot", "Show — S01E02"),
+        ("Show — S01E02 — Pilot", "Show — S01E02"),
+        ("Show - S01E02-E04 - Pilot", "Show — S01E02-04"),
+        ("Show.1x02x03.mkv", "Show — S01E02E03"),
+        ("Show.1x02-1x04.mkv", "Show — S01E02-04"),
+        ("Show.S01E02v2.mkv", "Show — S01E02"),
+        ("Show.1x02v2.mkv", "Show — S01E02"),
+        ("Show.S01E01E02-E04.mkv", "Show — S01E01E02-04"),
+        ("Show.[S01E02].Pilot.mkv", "Show — S01E02"),
+        ("Show (S01E02) Pilot.mkv", "Show — S01E02"),
+        ("S.W.A.T.S01E02.Pilot.mkv", "S.W.A.T. — S01E02"),
+        ("Dr. Who S01E02.mkv", "Dr. Who — S01E02"),
+        ("Show.S01E02-1080p.WEB-DL.mkv", "Show — S01E02"),
+        ("Show.S01E02-EAC3.mkv", "Show — S01E02"),
         ("日本の番組.S02E03.mkv", "日本の番組 — S02E03")
     ])
     func episodeNames(_ input: String, _ expected: String) {
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: input)) == expected)
-        #expect(MPVRecentTitle.resolved(.init(filename: input)) == expected)
+        #expect(resolve(.init(mediaTitle: input)) == expected)
+        #expect(resolve(.init(filename: input)) == expected)
     }
 
     @Test("Descriptive titles retain punctuation and outrank filenames", arguments: [
@@ -25,23 +45,23 @@ struct MPVRecentTitleTests {
         "AC/DC", "AC/DC: Live at Donington", "AC/DC — Live"
     ])
     func preservesTitles(_ title: String) {
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: title,
+        #expect(resolve(.init(mediaTitle: title,
             filename: "Other.Show.S01E01.1080p.mkv")) == title)
     }
 
     @Test("A filename supplies a missing show only for a matching episode")
     func fillsBareEpisode() {
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: "S01E30",
+        #expect(resolve(.init(mediaTitle: "S01E30",
             filename: "Example.Show.S01E30.1080p.mkv")) == "Example Show — S01E30")
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: "S01E30",
+        #expect(resolve(.init(mediaTitle: "S01E30",
             filename: "Other.Show.S02E30.mkv")) == "S01E30")
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: "S01E01E02",
+        #expect(resolve(.init(mediaTitle: "S01E01E02",
             filename: "Other.Show.S01E01.mkv")) == "S01E01E02")
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: "S01E30",
+        #expect(resolve(.init(mediaTitle: "S01E30",
             filename: "75574620a", showName: "Example Show")) == "Example Show — S01E30")
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: "S01E30",
+        #expect(resolve(.init(mediaTitle: "S01E30",
             filename: "75574620a")) == "S01E30")
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: "S01E30",
+        #expect(resolve(.init(mediaTitle: "S01E30",
             metadataTitle: "Example Show — S01E30")) == "Example Show — S01E30")
     }
 
@@ -51,11 +71,11 @@ struct MPVRecentTitleTests {
             "SHOW": "Example Show", "SEASON_NUMBER": "1", "EPISODE_NUMBER": "30",
             "TITLE": "Episode Name", "comment": "https://private.example/?secret=1"
         ])
-        #expect(MPVRecentTitle.resolved(sources) == "Example Show — S01E30")
+        #expect(resolve(sources) == "Example Show — S01E30")
         #expect(sources.metadataTitle == "Episode Name")
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: "S01E30", showName: "Wrong Show",
+        #expect(resolve(.init(mediaTitle: "S01E30", showName: "Wrong Show",
             season: "2", episode: "30")) == "S01E30")
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: "Movie (2026)", showName: "Album")) == "Movie (2026)")
+        #expect(resolve(.init(mediaTitle: "Movie (2026)", showName: "Album")) == "Movie (2026)")
         #expect(MPVRecentTitle.Sources.metadata(["album": "Album"]).showName == nil)
     }
 
@@ -67,17 +87,26 @@ struct MPVRecentTitleTests {
         "private/Show.S01E01.mkv", "private/folder/movie", "~/private/movie", "../private/movie"
     ])
     func rejectsPrivateCandidates(_ text: String) {
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: text, filename: text,
+        #expect(resolve(.init(mediaTitle: text, filename: text,
             metadataTitle: text, showName: text)) == nil)
     }
 
     @Test("Ambiguous and unsupported episode tokens stay intact", arguments: [
         "XS01E01Y", "Show.S100E01.mkv", "Show.S01E1234.mkv",
         "Show.S01E01-E02-E03.mkv", "Show.S01E01-02-03.mkv",
-        "A review of S01E01 from last year", "Movie 1917 (2019)"
+        "A review of S01E01 from last year", "Movie 1917 (2019)",
+        "Show.S01E04-E02.mkv", "Show.S01E02-E02.mkv", "Show.S01E02-E.mkv",
+        "Show.S01E02.S02E03.mkv", "Show.S01E02.S02E03.1080p.mkv",
+        "Show.1x02-2x03.mkv", "Show.1x2.mkv", "Show.1x02x3.mkv",
+        "Show.S01E01E04-E03.mkv", "Show.S01E02v0.mkv", "Show.S01E02v02.mkv",
+        "Show.S01E02v2E03.mkv", "Show.S01E02-E04E05.mkv", "Show.S01E02-E04-06.mkv",
+        "Show.S01E02-E04-1x06.mkv", "Show.S01E.Pilot.1080p.mkv",
+        "Show.S01E02foo.1080p.mkv", "Show.[S01E02.Pilot.1080p.mkv",
+        "My review of S01E02 - notes", "Show - S01E02 -", "Show.S01E02.Pilot"
     ])
     func conservativeParsing(_ text: String) {
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: text)) == text)
+        #expect(resolve(.init(mediaTitle: text)) == text)
+        #expect(resolve(.init(filename: text)) == text)
     }
 
     @Test("Movie release filenames keep title and available year", arguments: [
@@ -87,6 +116,26 @@ struct MPVRecentTitleTests {
         ("Movie_Title_2026_1080p_BluRay_x264-GROUP.MP4", "Movie Title (2026)"),
         ("Movie.Title.1080p.BluRay.x265-GROUP.mkv", "Movie Title"),
         ("Movie.Title.WEB-DL.mkv", "Movie Title"),
+        ("Movie.2020.Extended.1080p.BluRay.mkv", "Movie (2020)"),
+        ("Movie.2020.KOREAN.1080p.BluRay.mkv", "Movie (2020)"),
+        ("Movie.2020.[1080p].[WEB-DL].[GROUP].mkv", "Movie (2020)"),
+        ("Movie.2020.DTS.mkv", "Movie (2020)"),
+        ("Movie.2020.Directors.Cut.1080p.BluRay.mkv", "Movie (2020)"),
+        ("Movie.2020.Director's.Cut.1080p.BluRay.mkv", "Movie (2020)"),
+        ("Movie.2020.Unrated.1080p.BluRay.ENG.Sub.mkv", "Movie (2020)"),
+        ("Movie.2020.Remastered.1080p.BluRay.Sub.ENG.mkv", "Movie (2020)"),
+        ("Movie.2020.LIMITED.1080p.BluRay.FLAC-GROUP.mkv", "Movie (2020)"),
+        ("Movie.2020.1080p.WEB-DL.(GROUP).mkv", "Movie (2020)"),
+        ("Movie.2020.HDRip.XviD.AC3-EVO.avi", "Movie (2020)"),
+        ("Movie.2020.1080p.WEB-DL.English.mkv", "Movie (2020)"),
+        ("S.W.A.T.2003.1080p.BluRay.mkv", "S.W.A.T. (2003)"),
+        ("S.W.A.T.mkv", "S.W.A.T"),
+        ("The.Extended.1080p.mkv", "The Extended"),
+        ("The.KOREAN.1080p.mkv", "The KOREAN"),
+        ("Movie.2020.Extended.1080p.Unknown.Words.mkv", "Movie 2020 Extended 1080p Unknown Words"),
+        ("Movie.2020.1080p.Sub.mkv", "Movie 2020 1080p Sub"),
+        ("Movie.2020.[1080p].[WEB-DL].[Unknown.Words].mkv", "Movie 2020 [1080p] [WEB-DL] [Unknown Words]"),
+        ("Movie.2020.[1080p.WEB-DL.mkv", "Movie 2020 [1080p WEB-DL"),
         ("Movie.Title.x265-GROUP.mkv", "Movie Title"),
         ("Movie.Title.mkv", "Movie Title"),
         ("Movie Title (2026).mkv", "Movie Title (2026)"),
@@ -109,18 +158,20 @@ struct MPVRecentTitleTests {
         ("Movie.Title.2026.UHD.BluRay.Unknown.Words.mkv", "Movie Title 2026 UHD BluRay Unknown Words")
     ])
     func movieFilenames(_ filename: String, _ expected: String) {
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: filename)) == expected)
-        #expect(MPVRecentTitle.resolved(.init(filename: filename)) == expected)
-        #expect(MPVRecentTitle.resolved(.init(metadataTitle: filename)) == expected)
+        #expect(resolve(.init(mediaTitle: filename)) == expected)
+        #expect(resolve(.init(filename: filename)) == expected)
+        #expect(resolve(.init(metadataTitle: filename)) == expected)
     }
 
     @Test("Movie cleanup keeps descriptive metadata and ambiguous names", arguments: [
         "Disclosure Day (2026)", "2001: A Space Odyssey", "A Guide to 1080p Video",
         "Movies in 4K", "The Web", "Music.Track.2026.flac", "Movie.Title.2026.pdf",
+        "The Extended", "KOREAN Cinema", "Final Cut", "The DTS Experiment",
+        "Music.Track.2020.1080p.flac",
         "1080p.mkv", "69cfcabdf123456789.mkv", "Show.S01E01-02-03.1080p.mkv"
     ])
     func conservativeMovies(_ title: String) {
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: title,
+        #expect(resolve(.init(mediaTitle: title,
             filename: "Different.Movie.2026.1080p.mkv")) == title)
     }
 
@@ -129,18 +180,18 @@ struct MPVRecentTitleTests {
         let filename = "Disclosure.Day.2026.UHD.BluRay.2160p.TrueHD.Atmos.7.1.DV.HDR10P.HEVC.HYBRID.REMUX-FraMeSToR.mkv"
         let reportedTitle = "Disclosure Day 2026 UHD BluRay 2160p TrueHD Atmos 7 1 DV HDR10P HEVC HYBRID"
         for mediaTitle in [reportedTitle, filename] {
-            #expect(MPVRecentTitle.resolved(.init(mediaTitle: mediaTitle, filename: filename,
+            #expect(resolve(.init(mediaTitle: mediaTitle, filename: filename,
                 metadataTitle: "Disclosure Day (2026)")) == "Disclosure Day (2026)")
-            #expect(MPVRecentTitle.resolved(.init(mediaTitle: mediaTitle, filename: filename))
+            #expect(resolve(.init(mediaTitle: mediaTitle, filename: filename))
                 == "Disclosure Day (2026)")
-            #expect(MPVRecentTitle.resolved(.init(mediaTitle: mediaTitle, filename: filename,
+            #expect(resolve(.init(mediaTitle: mediaTitle, filename: filename,
                 metadataTitle: "Disclosure Day: Extended Edition")) == "Disclosure Day: Extended Edition")
         }
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: "My chosen title", filename: filename,
+        #expect(resolve(.init(mediaTitle: "My chosen title", filename: filename,
             metadataTitle: "Disclosure Day (2026)")) == "My chosen title")
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: reportedTitle,
+        #expect(resolve(.init(mediaTitle: reportedTitle,
             filename: "Other.Movie.2026.1080p.mkv", metadataTitle: "Disclosure Day (2026)")) == reportedTitle)
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: reportedTitle,
+        #expect(resolve(.init(mediaTitle: reportedTitle,
             metadataTitle: "Disclosure Day (2026)")) == reportedTitle)
     }
 
@@ -151,7 +202,7 @@ struct MPVRecentTitleTests {
     ])
     func spacedEmbeddedReleaseName(_ metadataTitle: String) {
         let filename = "Disclosure.Day.2026.UHD.BluRay.2160p.TrueHD.Atmos.7.1.DV.HDR10P.HEVC.HYBRID.REMUX-FraMeSToR.mkv"
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: filename, filename: filename,
+        #expect(resolve(.init(mediaTitle: filename, filename: filename,
             metadataTitle: metadataTitle)) == "Disclosure Day (2026)")
     }
 
@@ -162,7 +213,7 @@ struct MPVRecentTitleTests {
     ])
     func independentEmbeddedTitle(_ metadataTitle: String) {
         let filename = "Disclosure.Day.2026.1080p.WEB-DL.mkv"
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: filename, filename: filename,
+        #expect(resolve(.init(mediaTitle: filename, filename: filename,
             metadataTitle: metadataTitle)) == metadataTitle)
     }
 
@@ -172,7 +223,7 @@ struct MPVRecentTitleTests {
     ])
     func conflictingEmbeddedTitle(_ metadataTitle: String) {
         let filename = "Disclosure.Day.2026.1080p.WEB-DL.mkv"
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: filename, filename: filename,
+        #expect(resolve(.init(mediaTitle: filename, filename: filename,
             metadataTitle: metadataTitle)) == "Disclosure Day (2026)")
     }
 
@@ -181,7 +232,7 @@ struct MPVRecentTitleTests {
         "https://user:pass@example.com/Movie.Title.2026.1080p.mkv"
     ])
     func privateMovieFilename(_ filename: String) {
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: filename, filename: filename)) == nil)
+        #expect(resolve(.init(mediaTitle: filename, filename: filename)) == nil)
     }
 
     @Test("Sources and final labels are bounded and single line")
@@ -193,7 +244,7 @@ struct MPVRecentTitleTests {
         #expect(sources.filename?.count == 1024)
         #expect(sources.showName == "A Show")
         #expect(sources.season == nil && sources.episode == nil)
-        #expect(MPVRecentTitle.resolved(sources)?.count == 200)
+        #expect(resolve(sources)?.count == 200)
         #expect(MPVRecentTitle.Sources(mediaTitle: String(repeating: "a", count: 2000) + "?secret=1").mediaTitle == nil)
     }
 
@@ -208,5 +259,50 @@ struct MPVRecentTitleTests {
         #expect(MPVRecentTitle.filename(fromTarget: "~/Movies/Movie.Title.2026.1080p.mkv") == nil)
         #expect(MPVRecentTitle.filename(fromTarget: "file:///tmp/Movie.Title.2026.1080p.mkv") == "Movie.Title.2026.1080p.mkv")
         #expect(MPVRecentTitle.filename(fromTarget: "custom:private.mkv") == nil)
+    }
+
+    @Test("Partial numeric metadata must agree before supplying a show")
+    func partialMetadataConflicts() {
+        for sources in [
+            MPVRecentTitle.Sources(mediaTitle: "S01E02", showName: "Wrong Show", season: "2"),
+            .init(mediaTitle: "S01E02", showName: "Wrong Show", episode: "3"),
+            .init(mediaTitle: "S01E02", showName: "Wrong Show", season: "100")
+        ] {
+            #expect(resolve(sources) == "S01E02")
+        }
+        #expect(resolve(.init(mediaTitle: "S01E02", showName: "Show", season: "01")) == "Show — S01E02")
+        #expect(resolve(.init(mediaTitle: "S01E02", showName: "Show", episode: "002")) == "Show — S01E02")
+        #expect(resolve(.init(mediaTitle: "S01E02E03", showName: "Wrong Show", episode: "2")) == "S01E02E03")
+        #expect(resolve(.init(mediaTitle: "S01E02-E04", showName: "Wrong Show", episode: "2")) == "S01E02-04")
+        #expect(resolve(.init(mediaTitle: "S01E02E03", showName: "Show", season: "1")) == "Show — S01E02E03")
+        #expect(resolve(.init(mediaTitle: "S01E02", filename: "Show.S01E02.mkv",
+            showName: "Wrong Show", season: "2")) == "Show — S01E02")
+        // Independently complete TV tags retain their existing precedence.
+        #expect(resolve(.init(mediaTitle: "Pilot", filename: "Show.S01E02.mkv",
+            showName: "Other Show", season: "2", episode: "3")) == "Other Show — S02E03")
+    }
+
+    @Test("Release years are bounded by the injected calendar", arguments: [
+        ("Film.1888.1080p.mkv", "Film (1888)"),
+        ("Film.2027.1080p.mkv", "Film (2027)"),
+        ("Film.1887.1080p.mkv", "Film 1887"),
+        ("Film.2028.1080p.mkv", "Film 2028"),
+        ("Film.2099.1080p.mkv", "Film 2099"),
+        ("Film.[1888].mkv", "Film (1888)"),
+        ("Film.[2028].mkv", "Film [2028]"),
+        ("Film.1887.Extended.1080p.mkv", "Film 1887 Extended")
+    ])
+    func boundedYears(_ input: String, _ expected: String) {
+        #expect(resolve(.init(filename: input), currentYear: 2026) == expected)
+        #expect(resolve(.init(mediaTitle: input), currentYear: 2026) == expected)
+        #expect(resolve(.init(metadataTitle: input), currentYear: 2026) == expected)
+    }
+
+    @Test("Year injection changes only filename-derived year interpretation")
+    func injectedYear() {
+        let sources = MPVRecentTitle.Sources(filename: "Film.2028.1080p.mkv")
+        #expect(resolve(sources, currentYear: 2026) == "Film 2028")
+        #expect(resolve(sources, currentYear: 2027) == "Film (2028)")
+        #expect(resolve(.init(mediaTitle: "Film (2099)")) == "Film (2099)")
     }
 }
