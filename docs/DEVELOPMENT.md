@@ -189,6 +189,7 @@ Use the rows related to the code you changed:
 
 | Area | Check | Expected result |
 | --- | --- | --- |
+| UI copy | Inspect the menus, launcher, URL sheet, picker, history page and context menus, alerts, failures, help text, and accessibility labels | Copy follows the [UI copy conventions](PRODUCT_BEHAVIOR.md#ui-copy-conventions); player references use "mpv"; controls and menus use matching labels and ellipses |
 | File input | Pick one readable media file | One mpv process starts; launcher closes after acceptance |
 | Batch input | Pick multiple valid files | Original order is preserved in one mpv playlist |
 | Mixed batch | Submit one valid and one missing path | Prompt names the invalid item; **Open Remaining** launches only the valid item |
@@ -201,12 +202,12 @@ Use the rows related to the code you changed:
 | Explicit scheme | Enter an `rtsp://` or `http://` URL | Scheme is preserved |
 | Custom URL scheme | With mpv 0.40+, run `open 'mpv://https://example.com/video'` using a known playable URL | The launcher passes the wrapper unchanged; mpv opens the nested URL |
 | Dock web-link drop | Drag a link from a browser address bar onto the launcher's Dock icon (rebuild + restart the Dock after changing scheme claims) | The icon accepts the drop; the URL is validated, played, and stored after acceptance |
-| Clipboard | Use an empty clipboard value while a launch is pending | The pending child is canceled; **No URL on Clipboard** appears with no Retry button |
+| Clipboard | Use an empty clipboard value while a launch is pending | The pending child is canceled; **No URL on clipboard** appears with no Retry button |
 | Cross-screen URL input | Use Open URL from history, loading, and failure; cancel the sheet | The sheet opens immediately; Cancel preserves the underlying page or launch |
 | Delayed drop | Begin a slow drop, then cancel or submit newer input | The stale callback cannot launch anything or replace the current screen |
 | Text editing | In the URL sheet field, use ⌘A, ⌘C, ⌘X, ⌘V, ⌘Z, ⇧⌘Z | Standard editing behavior applies; File-menu shortcuts and sheet Esc cancel still work |
 | Drag and drop | Drop several readable files | Provider order is preserved and the batch launches once |
-| Drop accessibility | Inspect the drop area with VoiceOver or Accessibility Inspector | One element is announced as “Drop files, folders, or links to open them in MPV,” with an explanatory hint and no button role |
+| Drop accessibility | Inspect the drop area with VoiceOver or Accessibility Inspector | One element is announced as “Drop files, folders, or links to open them in mpv,” with an explanatory hint and no button role |
 | Plain-text URL drop | Drag a complete highlighted URL from a browser or text editor | The text is accepted without rewriting its scheme |
 | Drop provider failure | Drop an item that cannot be read as a URL or plain text | Entire drop is rejected |
 | `.webloc` | Open a valid internet shortcut | Resolved URL is sent and stored |
@@ -215,7 +216,7 @@ Use the rows related to the code you changed:
 | Audio-only | Open a known audio file with no mpv window | Launcher exits shortly after `file-loaded` |
 | Suppressed window | Use `force-window=no` | Successful load still completes |
 | Load failure | Open an existing but unplayable file | Launcher remains, reports that mpv could not load it, and shows a bounded selectable diagnostic tail when mpv emitted warnings or errors |
-| Startup output | Use a disposable exec fixture to add an unknown command-line option to real mpv before the session arguments | Failure details include the option error under “MPV startup output:”; nothing is stored |
+| Startup output | Use a disposable exec fixture to add an unknown command-line option to real mpv before the session arguments | Failure details include the option error under “mpv startup output:”; nothing is stored |
 | Network extractor failure | Open a URL that produces a known yt-dlp error | Failure details include mpv's relevant warning or error without saving it |
 | Diagnostic success cleanup | Open a valid item after mpv emits an unrelated startup warning | Successful handoff is unchanged; launcher exits and leaves mpv running |
 | Reopen most recent | Accept a multi-item launch, accept an older launch, then use ⌘R and **File → Reopen Most Recent** | The complete newest batch reopens in order without changing history |
@@ -227,7 +228,7 @@ Use the rows related to the code you changed:
 | Unsupported stored paths | Inspect a synthetic history entry with `watch?token=secret`, `./movie.mkv`, or `~/Movies/movie.mkv` | There is no copy or reveal action; labels do not expose a private query or fragment |
 | Recent error replacement | Show a recent-action error, then use the File menu to open the picker or URL sheet, or use the app menu to open the config folder | The recent error clears before the other interaction; Cancel does not restore that error |
 | Delayed recent reveal | Start a reveal on an unavailable or slow volume, then leave history, submit new input, or remove the batch | A stale result does not open Finder or display an error; launcher input remains responsive |
-| Context menu removal and opening | Remove a batch using its menu, navigate with arrow keys, and use the menu to reopen an older batch | Removal retains the existing selection/focus behavior; Open in MPV reopens the entire batch without promoting it |
+| Context menu removal and opening | Remove a batch using its menu, navigate with arrow keys, and use the menu to reopen an older batch | Removal retains the existing selection/focus behavior; Open in mpv reopens the entire batch without promoting it |
 | History retry | Reopen an older entry, fail, then retry successfully | The history order and stored batch remain unchanged |
 | Recent titles | Open an episode release filename, a bare episode tag with a descriptive filename, explicit show/season/episode tags, and movie release filenames with and without a year; then inspect history | Episode entries include the show when supported by evidence; movie filenames show readable title/year labels; URL/path fallbacks stay redacted and handoff does not wait |
 | Movie ambiguity | Open movies with descriptive metadata, numeric titles such as `1917` or `Class of 1984`, and unknown suffix words | Good metadata and numeric title words survive; unknown suffixes are preserved |

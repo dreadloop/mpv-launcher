@@ -228,7 +228,7 @@ struct LauncherViewModelTests {
         }
         #expect(targets.isEmpty)
         #expect(description == "0 items")
-        #expect(failure.title == "Nothing to Open")
+        #expect(failure.title == "Nothing to open")
     }
 
     @Test("An all-invalid batch never creates a session")
@@ -249,7 +249,7 @@ struct LauncherViewModelTests {
             Issue.record("Expected a validation failure")
             return
         }
-        #expect(failure.title == "File Not Found")
+        #expect(failure.title == "File not found")
     }
 
     @Test("A mixed batch waits for approval and launches only valid items")

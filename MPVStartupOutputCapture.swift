@@ -138,7 +138,7 @@ final class MPVStartupOutputCapture: @unchecked Sendable {
             domain: NSPOSIXErrorDomain,
             code: Int(errno),
             userInfo: [NSLocalizedDescriptionKey:
-                "The launcher could not prepare MPV’s bounded startup output capture."]
+                "The launcher could not prepare mpv’s bounded startup output capture."]
         )
     }
 }

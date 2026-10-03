@@ -70,7 +70,7 @@ and **Reopen Most Recent** (**Command-R**).
 **Recently Opened** opens the same in-window history page
 as the window button. **Reopen Most Recent** and the adjacent circular window
 button reopen the newest stored batch.
-**Open MPV Config Folder** remains in the **MPV Launcher** application menu.
+**Open mpv Config Folder** remains in the **MPV Launcher** application menu.
 Both recent-launch controls are disabled when no accepted launch is stored.
 History navigation is additionally disabled during validation/process loading;
 it navigates directly from failure. See the product contract for drop behavior.
@@ -341,7 +341,7 @@ text may repeat private paths or URLs supplied to mpv, it is never persisted.
 
 Failures that occur before the IPC connection is established additionally
 include a bounded tail of mpv's captured stdout/stderr — at most 16 KiB,
-decoded without splitting multi-byte characters — under an “MPV startup
+decoded without splitting multi-byte characters — under an “mpv startup
 output:” heading. This is what makes configuration parse errors, unknown
 options, and startup crashes visible. Failures after connection use only the
 warning and error log events so the same text never appears twice; mpv echoes

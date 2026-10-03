@@ -93,7 +93,7 @@ struct MPVDiagnosticLogTests {
                 == """
                 loading failed
 
-                MPV diagnostics:
+                mpv diagnostics:
                 [error] ffmpeg: Decoder not found
                 """
         )

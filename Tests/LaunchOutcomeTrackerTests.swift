@@ -8,7 +8,7 @@ struct LaunchOutcomeTrackerTests {
         let tracker = MPVLaunchOutcomeTracker()
         #expect(
             tracker.idleFailureReason
-                == "MPV returned to idle before it finished loading the target."
+                == "mpv returned to idle before it finished loading the target."
         )
     }
 
@@ -33,7 +33,7 @@ struct LaunchOutcomeTrackerTests {
 
         #expect(
             tracker.pendingLoadFailureReason
-                == "MPV reported an error while loading the target."
+                == "mpv reported an error while loading the target."
         )
     }
 

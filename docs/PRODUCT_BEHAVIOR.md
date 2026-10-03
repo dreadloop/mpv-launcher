@@ -23,6 +23,26 @@ Given one or more candidate targets, MPV Launcher:
 MPV Launcher validates the shape and accessibility of a target. mpv decides
 whether the media itself is supported.
 
+## UI copy conventions
+
+The app's name is **MPV Launcher**. References to the separate player use
+**mpv**, including at the start of a sentence and in headings or controls.
+Names such as Finder and macOS, and acronyms such as URL and IPC, retain their
+standard spelling.
+
+Menus, buttons, page titles, and file-picker titles use title case, with short
+connecting words such as "in", "or", "for", and "from" lowercase.
+Alerts, launch-failure headings, empty-state messages, loading statuses, help
+text, and accessibility descriptions use sentence case. Accessibility labels
+that name a control match its title. Named controls and pages, such as
+**Recently Opened**, retain their capitalization when referenced in prose.
+Open controls that require more input use the ellipsis character ("…") in both
+the window and the menu.
+
+User-supplied media titles, filenames, URLs, and diagnostic output retain their
+own capitalization. The convention changes presentation copy, not executable
+names, paths, preference keys, or code identifiers.
+
 ## Entry points
 
 | Entry point | Value passed into validation | Multi-item behavior |
@@ -90,7 +110,7 @@ are rejected before filesystem/process use. Other rules run in this order:
 6. If the result exists on disk, require it to be readable and accept it. Anchor relative local paths to
    the current working directory without resolving symlinks.
 7. If it looks like an absolute or explicitly relative path (`/`, `./`, or
-   `../`) but does not exist, report **File Not Found**.
+   `../`) but does not exist, report **File not found**.
 8. Otherwise require a URL scheme.
 9. For HTTP(S), FTP(S), RTMP, and RTSP, also require a host.
 10. Require Foundation to be able to construct a URL from the full string.
@@ -183,9 +203,9 @@ it contains no second copy of mpv and does not change mpv's configuration.
 
 Damaged managed bundles are bypassed automatically, with a secondary persistent
 storage location tried when necessary. Only failure of all recovery attempts uses
-**Couldn’t Prepare MPV**, with details summarizing unusable locations and
+**Couldn’t prepare mpv**, with details summarizing unusable locations and
 underlying errors. Invalid executables and actual process-creation failures use
-**MPV Couldn’t Start**. Neither records a successful launch.
+**mpv couldn’t start**. Neither records a successful launch.
 
 The launch fails when, among other cases:
 
@@ -211,7 +231,7 @@ structured failure reason in the selectable details area. They are hints for
 the user and are never parsed to determine launch success or failure.
 
 Failures that happen before IPC connects include a bounded tail of mpv's
-combined stdout/stderr — at most 16 KiB — under an “MPV startup output:” heading in
+combined stdout/stderr — at most 16 KiB — under an “mpv startup output:” heading in
 the same details area; this is how configuration parse errors, unknown
 options, and startup crashes become visible. Failures after the connection
 keep using only the warning and error log events, so the same text never
@@ -246,7 +266,7 @@ If initial process identity capture fails, on macOS versions without identity-sa
 signaling, or when macOS denies it,
 the launcher uses Foundation's immediate termination request. An uncooperative
 child cannot be safely force-stopped there. A terminal startup failure then
-reports **MPV Couldn’t Be Stopped** instead of waiting indefinitely; cancellation
+reports **mpv couldn’t be stopped** instead of waiting indefinitely; cancellation
 still returns to idle and signaling errors are logged without target data.
 
 ## Recent launches and privacy
@@ -274,7 +294,7 @@ immediately, and from drop collection it abandons the drop before navigating.
 An individual remove control forgets one batch; **Clear History**
 forgets all batches by removing the history key.
 
-Right-click or Control-click a row to open its context menu. **Open in MPV**
+Right-click or Control-click a row to open its context menu. **Open in mpv**
 reopens the complete batch through the same `remember: false` path.
 **Remove from Recently Opened** removes the complete batch through the existing
 selection and keyboard-focus handling. Menu actions use the clicked row,
@@ -370,7 +390,7 @@ History reopening still does not rewrite or enrich the stored record.
 
 ## Configuration folder behavior
 
-**Open MPV Config Folder** targets `~/.config/mpv`:
+**Open mpv Config Folder** targets `~/.config/mpv`:
 
 - an existing directory is opened in Finder;
 - a missing path prompts for permission to create the directory hierarchy;

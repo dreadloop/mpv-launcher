@@ -321,7 +321,7 @@ struct MPVLaunchOutcomeTracker: Sendable {
         didEncounterLoadFailure = true
         guard !didLoadFile, pendingLoadFailureReason == nil else { return }
         pendingLoadFailureReason =
-            reason ?? "MPV reported an error while loading the target."
+            reason ?? "mpv reported an error while loading the target."
     }
 
     mutating func recordFileLoaded() {
@@ -332,7 +332,7 @@ struct MPVLaunchOutcomeTracker: Sendable {
     var idleFailureReason: String? {
         guard !didLoadFile, terminalFailureReason == nil else { return nil }
         return pendingLoadFailureReason
-            ?? "MPV returned to idle before it finished loading the target."
+            ?? "mpv returned to idle before it finished loading the target."
     }
 
     mutating func recordTerminalFailure(_ reason: String) -> Bool {
@@ -587,7 +587,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         guard Darwin.mkdir(directoryPath, mode_t(0o700)) == 0 else {
             throw ipcSetupError(
                 code: errno,
-                description: "The launcher could not create its private MPV control directory."
+                description: "The launcher could not create its private mpv control directory."
             )
         }
 
@@ -596,7 +596,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             Darwin.rmdir(directoryPath)
             throw ipcSetupError(
                 code: errorCode,
-                description: "The launcher could not secure its private MPV control directory."
+                description: "The launcher could not secure its private mpv control directory."
             )
         }
 
@@ -606,7 +606,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             Darwin.rmdir(directoryPath)
             throw ipcSetupError(
                 code: errorCode,
-                description: "The launcher could not verify its private MPV control directory."
+                description: "The launcher could not verify its private mpv control directory."
             )
         }
         guard directoryInfo.st_uid == geteuid(),
@@ -615,7 +615,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             Darwin.rmdir(directoryPath)
             throw ipcSetupError(
                 code: EACCES,
-                description: "The launcher could not verify its private MPV control directory."
+                description: "The launcher could not verify its private mpv control directory."
             )
         }
 
@@ -625,7 +625,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             Darwin.rmdir(directoryPath)
             throw ipcSetupError(
                 code: ENAMETOOLONG,
-                description: "The private MPV control socket path is too long."
+                description: "The private mpv control socket path is too long."
             )
         }
 
@@ -656,10 +656,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             sections.append(reason)
         }
         if let diagnosticText = visibleContent(diagnosticText) {
-            sections.append("MPV diagnostics:\n\(diagnosticText)")
+            sections.append("mpv diagnostics:\n\(diagnosticText)")
         }
         if let startupOutputTail = visibleContent(startupOutputTail) {
-            sections.append("MPV startup output:\n\(startupOutputTail)")
+            sections.append("mpv startup output:\n\(startupOutputTail)")
         }
         guard !sections.isEmpty else { return nil }
         return sections.joined(separator: "\n\n")
@@ -698,7 +698,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         phase = .observing
         appNapActivity = ProcessInfo.processInfo.beginActivity(
             options: .userInitiated,
-            reason: "Observing MPV launch"
+            reason: "Observing mpv launch"
         )
         watchIPCEvents()
         scheduleIPCStartupTimeout()
@@ -776,8 +776,8 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         cleanupIPCFile()
         diagnosticLog.removeAll()
         onFailure(MPVLaunchFailure(
-            title: "MPV Couldn’t Be Stopped",
-            message: "MPV did not respond to the stop request. Close its process before trying again.",
+            title: "mpv couldn’t be stopped",
+            message: "mpv did not respond to the stop request. Close its process before trying again.",
             details: "macOS could not safely force this pending process to quit."
         ))
     }
@@ -1002,8 +1002,8 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             }
             self.recordTerminalFailure(
                 self.didConnectToIPC
-                    ? "MPV’s control connection was lost and could not be restored."
-                    : "MPV did not create its control socket, so the launcher could not observe the target opening."
+                    ? "mpv’s control connection was lost and could not be restored."
+                    : "mpv did not create its control socket, so the launcher could not observe the target opening."
             )
         }
     }
@@ -1091,7 +1091,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
                 let line = pending.prefix(upTo: newline)
                 guard line.count <= IPCProtocol.maximumMessageSize else {
                     await session.handleIPCEvent(.monitoringFailed(
-                        "MPV’s control socket sent an oversized message."
+                        "mpv’s control socket sent an oversized message."
                     ))
                     return
                 }
@@ -1104,7 +1104,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
             guard pending.count <= IPCProtocol.maximumMessageSize else {
                 await session.handleIPCEvent(.monitoringFailed(
-                    "MPV’s control socket sent an oversized unterminated message."
+                    "mpv’s control socket sent an oversized unterminated message."
                 ))
                 return
             }
@@ -1360,14 +1360,14 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
         let failureMessage: String
         if eventFailureReason != nil {
-            failureMessage = "MPV reported that it could not load “\(targetDescription)”."
+            failureMessage = "mpv reported that it could not load “\(targetDescription)”."
         } else if status == 0 {
-            failureMessage = "MPV closed before it finished opening “\(targetDescription)”."
+            failureMessage = "mpv closed before it finished opening “\(targetDescription)”."
         } else {
-            failureMessage = "MPV rejected “\(targetDescription)” and exited with status \(status)."
+            failureMessage = "mpv rejected “\(targetDescription)” and exited with status \(status)."
         }
         let failure = MPVLaunchFailure(
-            title: "MPV Couldn’t Open This Target",
+            title: "mpv couldn’t open this target",
             message: failureMessage,
             details: Self.composedFailureDetails(
                 reason: eventFailureReason,
@@ -1651,7 +1651,7 @@ enum MPVProcessManager {
 
         guard fileManager.isReadableFile(atPath: normalized) else {
             return .failure(MPVLaunchFailure(
-                title: "Internet Shortcut Isn’t Readable",
+                title: "Internet shortcut isn’t readable",
                 message: "MPV Launcher doesn’t have permission to read this .webloc file.",
                 details: normalized
             ))
@@ -1662,7 +1662,7 @@ enum MPVProcessManager {
         let descriptor = Darwin.open(normalized, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else {
             return .failure(MPVLaunchFailure(
-                title: "Couldn’t Read Internet Shortcut",
+                title: "Couldn’t read internet shortcut",
                 message: "MPV Launcher couldn’t read this .webloc file.",
                 details: String(cString: strerror(errno))
             ))
@@ -1673,14 +1673,14 @@ enum MPVProcessManager {
         guard Darwin.fstat(descriptor, &before) == 0,
               (before.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) else {
             return .failure(MPVLaunchFailure(
-                title: "Invalid Internet Shortcut",
+                title: "Invalid internet shortcut",
                 message: "This .webloc item isn’t a regular file.",
                 details: normalized
             ))
         }
         guard before.st_size <= maximumWeblocSize else {
             return .failure(MPVLaunchFailure(
-                title: "Internet Shortcut Is Too Large",
+                title: "Internet shortcut is too large",
                 message: "This .webloc file is unusually large and wasn’t opened.",
                 details: "MPV Launcher accepts .webloc files up to 1 MB."
             ))
@@ -1691,7 +1691,7 @@ enum MPVProcessManager {
             data = try fileHandle.read(upToCount: maximumWeblocSize + 1) ?? Data()
         } catch {
             return .failure(MPVLaunchFailure(
-                title: "Couldn’t Read Internet Shortcut",
+                title: "Couldn’t read internet shortcut",
                 message: "MPV Launcher couldn’t read this .webloc file.",
                 details: error.localizedDescription
             ))
@@ -1705,7 +1705,7 @@ enum MPVProcessManager {
               after.st_ctimespec.tv_sec == before.st_ctimespec.tv_sec,
               after.st_ctimespec.tv_nsec == before.st_ctimespec.tv_nsec else {
             return .failure(MPVLaunchFailure(
-                title: "Internet Shortcut Changed While Opening",
+                title: "Internet shortcut changed while opening",
                 message: "This .webloc file changed while MPV Launcher was reading it.",
                 details: "Try opening the shortcut again."
             ))
@@ -1721,7 +1721,7 @@ enum MPVProcessManager {
             let actualURL = dictionary["URL"] as? String
         else {
             return .failure(MPVLaunchFailure(
-                title: "Invalid Internet Shortcut",
+                title: "Invalid internet shortcut",
                 message: "This .webloc file doesn’t contain a usable URL.",
                 details: normalized
             ))
@@ -1730,7 +1730,7 @@ enum MPVProcessManager {
         let trimmedURL = actualURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedURL.isEmpty else {
             return .failure(MPVLaunchFailure(
-                title: "Invalid Internet Shortcut",
+                title: "Invalid internet shortcut",
                 message: "This .webloc file doesn’t contain a usable URL.",
                 details: normalized
             ))
@@ -1740,7 +1740,7 @@ enum MPVProcessManager {
 
     private nonisolated static var invalidNULTarget: MPVLaunchFailure {
         MPVLaunchFailure(
-            title: "Invalid Target",
+            title: "Invalid target",
             message: "The target contains a null character and can’t be opened.",
             details: nil
         )
@@ -1760,7 +1760,7 @@ enum MPVProcessManager {
         guard !resolved.contains("\0") else { return .failure(Self.invalidNULTarget) }
         guard !resolved.isEmpty else {
             return .failure(MPVLaunchFailure(
-                title: "Nothing to Open",
+                title: "Nothing to open",
                 message: "Enter a URL or choose a media file.",
                 details: nil
             ))
@@ -1770,7 +1770,7 @@ enum MPVProcessManager {
         if fileManager.fileExists(atPath: resolved) {
             guard fileManager.isReadableFile(atPath: resolved) else {
                 return .failure(MPVLaunchFailure(
-                    title: "File Isn’t Readable",
+                    title: "File isn’t readable",
                     message: "MPV Launcher doesn’t have permission to read “\(resolved)”.",
                     details: "Check the file’s permissions and try again."
                 ))
@@ -1784,7 +1784,7 @@ enum MPVProcessManager {
 
         if resolved.hasPrefix("/") || resolved.hasPrefix("./") || resolved.hasPrefix("../") {
             return .failure(MPVLaunchFailure(
-                title: "File Not Found",
+                title: "File not found",
                 message: "The selected file no longer exists.",
                 details: resolved
             ))
@@ -1837,7 +1837,7 @@ enum MPVProcessManager {
     ) -> MPVLaunchSession? {
         guard !validatedTargets.isEmpty else {
             onFailure(MPVLaunchFailure(
-                title: "Nothing to Open",
+                title: "Nothing to open",
                 message: "Choose one or more media files.",
                 details: nil
             ))
@@ -1848,7 +1848,7 @@ enum MPVProcessManager {
 
         guard let mpvURL = executableURL ?? findMPVURL() else {
             onFailure(MPVLaunchFailure(
-                title: "MPV Not Found",
+                title: "mpv not found",
                 message: "MPV Launcher couldn’t find the mpv executable.",
                 details: "Install mpv in /opt/homebrew/bin or /usr/local/bin, or add it to PATH."
             ))
@@ -1863,14 +1863,14 @@ enum MPVProcessManager {
         do {
             try MPVPlayerBundle.validateExecutable(mpvURL)
         } catch {
-            onFailure(MPVLaunchFailure(title: "MPV Couldn’t Start",
+            onFailure(MPVLaunchFailure(title: "mpv couldn’t start",
                 message: "The installed mpv executable cannot be used.", details: error.localizedDescription))
             return nil
         }
         do {
             playerURL = try MPVPlayerBundle.executable(for: mpvURL, roots: playerBundleRoots)
         } catch {
-            onFailure(MPVLaunchFailure(title: "Couldn’t Prepare MPV",
+            onFailure(MPVLaunchFailure(title: "Couldn’t prepare mpv",
                 message: "The managed mpv application bundle could not be prepared.",
                 details: error.localizedDescription))
             return nil
@@ -1897,7 +1897,7 @@ enum MPVProcessManager {
             return session
         } catch {
             onFailure(MPVLaunchFailure(
-                title: "MPV Couldn’t Start",
+                title: "mpv couldn’t start",
                 message: "The mpv process could not be launched.",
                 details: error.localizedDescription
             ))

@@ -153,6 +153,10 @@ during loading, and **Recently Opened**. Use the targeted matrix in
 
 ## Documentation contract
 
+Follow the [UI copy conventions](docs/PRODUCT_BEHAVIOR.md#ui-copy-conventions)
+when writing user-facing text. Keep "MPV Launcher" for the app and "mpv" for
+the player. Preserve user-supplied title and diagnostic capitalization.
+
 - Human setup and usage: `README.md`
 - Observable contract and known limitations: `docs/PRODUCT_BEHAVIOR.md`
 - Implementation model and invariants: `docs/ARCHITECTURE.md`

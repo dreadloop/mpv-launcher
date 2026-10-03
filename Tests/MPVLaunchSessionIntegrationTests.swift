@@ -119,7 +119,7 @@ struct MPVLaunchSessionIntegrationTests {
 
         #expect(didFail)
         #expect(!didBecomeReady)
-        #expect(receivedFailure?.title == "MPV Couldn’t Open This Target")
+        #expect(receivedFailure?.title == "mpv couldn’t open this target")
         #expect(receivedFailure?.details?.contains("fixture load failed") == true)
         #expect(receivedFailure?.details?.contains("fixture diagnostic") == true)
         #expect(!session.isProcessRunning)
@@ -205,11 +205,11 @@ struct MPVLaunchSessionIntegrationTests {
 
         #expect(didFail)
         let failure = try #require(receivedFailure)
-        #expect(failure.title == "MPV Couldn’t Open This Target")
+        #expect(failure.title == "mpv couldn’t open this target")
         #expect(failure.message.contains("exited with status 9"))
         #expect(failure.details?.contains("unknown") == true)
-        #expect(failure.details?.contains("MPV startup output:") == true)
-        #expect(failure.details?.contains("MPV diagnostics:") != true)
+        #expect(failure.details?.contains("mpv startup output:") == true)
+        #expect(failure.details?.contains("mpv diagnostics:") != true)
         #expect(!session.isProcessRunning)
         #expect(!FileManager.default.fileExists(
             atPath: session.ipcDirectoryPath
@@ -669,7 +669,7 @@ struct MPVLaunchSessionIntegrationTests {
         defer { cleanupChild(identity); session.cancel() }
         #expect(await TestSupport.waitUntil { !failures.isEmpty })
         #expect(failures.count == 1)
-        #expect(failures.first?.title == "MPV Couldn’t Be Stopped")
+        #expect(failures.first?.title == "mpv couldn’t be stopped")
         #expect(session.isProcessRunning)
         #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
@@ -698,7 +698,7 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(await TestSupport.waitUntil { !session.isProcessRunning })
         if !cancel { #expect(await TestSupport.waitUntil { !failures.isEmpty }) }
         #expect(failures.count == (cancel ? 0 : 1))
-        #expect(failures.first?.title != "MPV Couldn’t Be Stopped")
+        #expect(failures.first?.title != "mpv couldn’t be stopped")
         #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 

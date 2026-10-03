@@ -66,7 +66,7 @@ struct WeblocValidationTests {
         try Data("not a plist".utf8).write(to: file)
 
         let failure = try #require(validationFailure(for: file))
-        #expect(failure.title == "Invalid Internet Shortcut")
+        #expect(failure.title == "Invalid internet shortcut")
     }
 
     @Test(
@@ -81,7 +81,7 @@ struct WeblocValidationTests {
         try TestSupport.writeWebloc(urlString: value, to: file)
 
         let failure = try #require(validationFailure(for: file))
-        #expect(failure.title == "Invalid Internet Shortcut")
+        #expect(failure.title == "Invalid internet shortcut")
     }
 
     @Test("Rejects a non-string URL value")
@@ -93,7 +93,7 @@ struct WeblocValidationTests {
         try TestSupport.writeWebloc(urlString: 42, to: file)
 
         let failure = try #require(validationFailure(for: file))
-        #expect(failure.title == "Invalid Internet Shortcut")
+        #expect(failure.title == "Invalid internet shortcut")
     }
 
     @Test("Rejects a shortcut larger than one mebibyte")
@@ -105,7 +105,7 @@ struct WeblocValidationTests {
         try Data(repeating: 0x20, count: 1_048_577).write(to: file)
 
         let failure = try #require(validationFailure(for: file))
-        #expect(failure.title == "Internet Shortcut Is Too Large")
+        #expect(failure.title == "Internet shortcut is too large")
         #expect(failure.details == "MPV Launcher accepts .webloc files up to 1 MB.")
     }
 
@@ -119,7 +119,7 @@ struct WeblocValidationTests {
             MPVProcessManager.validatedTarget(fifo.path)
         }.value
         guard case .failure(let failure) = result else { Issue.record("Accepted FIFO"); return }
-        #expect(failure.title == "Invalid Internet Shortcut")
+        #expect(failure.title == "Invalid internet shortcut")
     }
 
     @Test("Symlinks to regular shortcuts remain supported")

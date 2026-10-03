@@ -74,7 +74,7 @@ You can also:
 - drop files, folders, or links onto the drop area;
 - use **Open With → MPV Launcher** in Finder;
 - drag a link from a browser address bar onto the launcher's Dock icon; or
-- click **Open MPV Config Folder** to reveal `~/.config/mpv`. If the directory
+- click **Open mpv Config Folder** to reveal `~/.config/mpv`. If the directory
   does not exist, the app asks before creating it.
 
 Right-click or Control-click a **Recently Opened** row to open its batch, copy
@@ -149,7 +149,7 @@ for display-title handling.
 
 ## Troubleshooting
 
-### MPV is not found
+### mpv is not found
 
 Install mpv with Homebrew or make sure the executable is in one of the locations
 listed under [Requirements](#requirements). GUI apps often inherit a smaller
@@ -162,7 +162,7 @@ Use **Open URL…** or the clipboard URL button if you want the app to add
 `https://`. URLs delivered through other entry points need a scheme. HTTP(S),
 FTP(S), RTMP, and RTSP URLs also need a host name.
 
-### MPV starts but the launcher reports a failure
+### mpv starts but the launcher reports a failure
 
 MPV Launcher requires mpv's JSON IPC socket to observe whether a target loads.
 The app reports a failure if that socket never appears within five seconds, if
@@ -174,7 +174,7 @@ of mpv's startup output instead. These details may identify configuration,
 yt-dlp, network, format, or codec problems. If no diagnostic text appears,
 check your mpv configuration and try the same target directly with mpv.
 
-### Couldn’t Prepare MPV
+### Couldn’t prepare mpv
 
 The launcher automatically bypasses damaged bundle slots and, if necessary, tries
 `~/Library/Application Support/MPV Launcher Recovery Players/` after the normal
@@ -191,7 +191,7 @@ to damaged bundles may need repinning to the recovered player.
 Old slots and hidden staging folders left by a crash are not automatically deleted.
 They contain no media, history, or mpv configuration. For optional manual cleanup,
 quit all players first, then remove affected slots from either storage folder.
-Removing a slot can invalidate Dock pins. **MPV Couldn’t Start** instead identifies
+Removing a slot can invalidate Dock pins. **mpv couldn’t start** instead identifies
 an unusable executable or a failure to create the actual player process.
 
 ### Finder does not show the app

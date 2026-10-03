@@ -146,8 +146,8 @@ final class LauncherViewModel: ObservableObject {
             panel.allowsMultipleSelection = true
             panel.canChooseDirectories = true
             panel.canChooseFiles = true
-            panel.title = "Select Files or Folders for MPV"
-            panel.prompt = "Open in MPV"
+            panel.title = "Select Files or Folders for mpv"
+            panel.prompt = "Open in mpv"
             return panel.runModal() == .OK ? panel.urls : nil
         }
 
@@ -360,7 +360,7 @@ final class LauncherViewModel: ObservableObject {
 
         guard !validTargets.isEmpty else {
             let failure = skippedItems.first?.failure ?? MPVLaunchFailure(
-                title: "Nothing to Open",
+                title: "Nothing to open",
                 message: "Choose one or more media files.",
                 details: nil
             )
@@ -513,7 +513,7 @@ final class LauncherViewModel: ObservableObject {
                 targets: [],
                 description: "Clipboard",
                 error: MPVLaunchFailure(
-                    title: "No URL on Clipboard",
+                    title: "No URL on clipboard",
                     message: "Copy a URL, then try the clipboard button again.",
                     details: nil
                 )
@@ -568,7 +568,7 @@ final class LauncherViewModel: ObservableObject {
                             targets: [],
                             description: "Dropped items",
                             error: MPVLaunchFailure(
-                                title: "Couldn’t Read Dropped Items",
+                                title: "Couldn’t read dropped items",
                                 message: "MPV Launcher couldn’t obtain every file, URL, or text item from that drop.",
                                 details: result.errorDescription
                             )
@@ -639,7 +639,7 @@ final class LauncherViewModel: ObservableObject {
         case .copyURL(let text):
             if !dependencies.writeClipboard(text) {
                 recentActionError = RecentActionError(
-                    title: "Couldn't Copy URL",
+                    title: "Couldn't copy URL",
                     message: "The clipboard couldn't accept the URL. Try copying it again."
                 )
             }
@@ -651,7 +651,7 @@ final class LauncherViewModel: ObservableObject {
                 dependencies.revealInFinder(url)
             } else {
                 recentActionError = RecentActionError(
-                    title: "Couldn't Reveal Item",
+                    title: "Couldn't reveal item",
                     message: "The item no longer exists or is unavailable. Reconnect its disk or check its location, then try again."
                 )
             }
@@ -1064,7 +1064,7 @@ struct ContentView: View {
             )
         }
         .alert(
-            "Some Items Can’t Be Opened",
+            "Some items can’t be opened",
             isPresented: $viewModel.isShowingPartialValidationAlert
         ) {
             Button("Cancel", role: .cancel, action: viewModel.cancelPartialLaunch)
@@ -1073,7 +1073,7 @@ struct ContentView: View {
             Text(viewModel.partialValidationMessage)
         }
         .alert(
-            "MPV Config Folder Not Found",
+            "mpv config folder not found",
             isPresented: $viewModel.isShowingConfigCreationAlert
         ) {
             Button("Cancel", role: .cancel) {}
@@ -1082,7 +1082,7 @@ struct ContentView: View {
             Text("Would you like to create ~/.config/mpv and open it in Finder?")
         }
         .alert(
-            "Couldn’t Open MPV Config Folder",
+            "Couldn’t open mpv config folder",
             isPresented: $viewModel.isShowingConfigDirectoryError
         ) {
             Button("OK", role: .cancel) {}
@@ -1105,7 +1105,7 @@ struct ContentView: View {
     private var launcherContent: some View {
         VStack(spacing: 14) {
             Button(action: viewModel.openFilePicker) {
-                Label("Open File...", systemImage: "folder.fill")
+                Label("Open File…", systemImage: "folder.fill")
                     .font(.system(size: 14, weight: .semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
@@ -1114,11 +1114,11 @@ struct ContentView: View {
             .tint(.mpvPurple)
             .controlSize(.large)
             .keyboardShortcut("o", modifiers: .command)
-            .help("Choose one or more files or folders to open in MPV")
+            .help("Choose one or more files or folders to open in mpv")
 
             HStack(spacing: 10) {
                 Button(action: viewModel.showURLInput) {
-                    Label("Open URL...", systemImage: "link")
+                    Label("Open URL…", systemImage: "link")
                         .font(.system(size: 14, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
@@ -1126,7 +1126,7 @@ struct ContentView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.large)
                 .keyboardShortcut("o", modifiers: [.command, .shift])
-                .help("Enter a URL to open in MPV")
+                .help("Enter a URL to open in mpv")
 
                 Button(action: viewModel.launchURLFromClipboard) {
                     HStack(spacing: 5) {
@@ -1145,8 +1145,8 @@ struct ContentView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.large)
                 .keyboardShortcut("u", modifiers: .command)
-                .accessibilityLabel("Open Clipboard URL")
-                .help("Open URL from clipboard")
+                .accessibilityLabel("Open URL from Clipboard")
+                .help("Open a URL from the clipboard")
             }
 
             HStack(spacing: 8) {
@@ -1200,9 +1200,9 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Drop files, folders, or links to open them in MPV")
+            .accessibilityLabel("Drop files, folders, or links to open them in mpv")
             .accessibilityHint(
-                "Drop items here to validate and open them in MPV"
+                "Drop items here to validate and open them in mpv"
             )
             .onDrop(
                 of: [.fileURL, .url, .plainText],
@@ -1210,15 +1210,15 @@ struct ContentView: View {
             ) { providers in
                 viewModel.handleDrop(providers: providers)
             }
-            .help("Drop files, folders, or links to open them in MPV")
+            .help("Drop files, folders, or links to open them in mpv")
 
             Button(action: viewModel.openMPVConfigDirectory) {
-                Label("Open MPV Config Folder", systemImage: "folder.badge.gearshape")
+                Label("Open mpv Config Folder", systemImage: "folder.badge.gearshape")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
-            .help("Show the MPV config folder in Finder")
+            .help("Show the mpv config folder in Finder")
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 20)
@@ -1256,7 +1256,7 @@ private struct RecentlyOpenedPage: View {
                     Image(systemName: "clock.arrow.circlepath")
                         .font(.system(size: 28))
                         .foregroundStyle(.secondary)
-                    Text("No Recently Opened Items")
+                    Text("No recently opened items")
                         .font(.system(size: 13, weight: .medium))
                     Text("Recently opened items will appear here.")
                         .font(.system(size: 11))
@@ -1498,7 +1498,7 @@ private struct RecentLaunchRow: View {
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
         .contextMenu {
-            Button("Open in MPV", action: onOpen)
+            Button("Open in mpv", action: onOpen)
             ForEach(RecentTargetAction.menuItems(for: launch)) { item in
                 if launch.targets.count == 1 {
                     targetActionButton(item)
@@ -1619,7 +1619,7 @@ struct URLInputSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Open URL in MPV")
+            Text("Open URL in mpv")
                 .font(.system(size: 16, weight: .bold))
 
             TextField("example.com/video", text: $urlText)
@@ -1635,7 +1635,7 @@ struct URLInputSheet: View {
                         urlText = string.trimmingCharacters(in: .whitespacesAndNewlines)
                     }
                 }) {
-                    Label("Paste from clipboard", systemImage: "doc.on.clipboard")
+                    Label("Paste from Clipboard", systemImage: "doc.on.clipboard")
                 }
                 .buttonStyle(.borderless)
                 .font(.system(size: 12))
@@ -1653,7 +1653,7 @@ struct URLInputSheet: View {
                 .tint(.mpvPurple)
                 .keyboardShortcut(.defaultAction)
                 .disabled(urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .help("Open this URL in MPV")
+                .help("Open this URL in mpv")
             }
         }
         .padding(20)

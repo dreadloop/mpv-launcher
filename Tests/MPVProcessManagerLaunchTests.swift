@@ -18,7 +18,7 @@ struct MPVProcessManagerLaunchTests {
 
         #expect(session == nil)
         #expect(!didBecomeReady)
-        #expect(receivedFailure?.title == "Nothing to Open")
+        #expect(receivedFailure?.title == "Nothing to open")
     }
 
     @Test("A process-start error reports failure and preserves storage")
@@ -53,7 +53,7 @@ struct MPVProcessManagerLaunchTests {
 
         #expect(session == nil)
         #expect(!didBecomeReady)
-        #expect(receivedFailure?.title == "MPV Couldn’t Start")
+        #expect(receivedFailure?.title == "mpv couldn’t start")
         #expect(receivedFailure?.details?.isEmpty == false)
         #expect(persistence.recentLaunches.first?.targets == ["test:previous"])
     }
@@ -87,7 +87,7 @@ struct MPVProcessManagerLaunchTests {
             persistenceOverride: persistence, onReady: { ready = true }, onFailure: { failure = $0 })
         #expect(session == nil)
         #expect(!ready)
-        #expect(failure?.title == "Couldn’t Prepare MPV")
+        #expect(failure?.title == "Couldn’t prepare mpv")
         #expect(failure?.details?.contains(root.path) == true)
         #expect(persistence.recentLaunches.first?.targets == ["test:previous"])
         if accessDenied {

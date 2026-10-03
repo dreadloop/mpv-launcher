@@ -59,10 +59,10 @@ struct MPVStartupErrorTailTests {
             ) == """
             load failed
 
-            MPV diagnostics:
+            mpv diagnostics:
             [error] fixture
 
-            MPV startup output:
+            mpv startup output:
             unknown option
             """
         )
@@ -76,7 +76,7 @@ struct MPVStartupErrorTailTests {
                 diagnosticText: nil,
                 startupOutputTail: "dyld: library not loaded"
             ) == """
-            MPV startup output:
+            mpv startup output:
             dyld: library not loaded
             """
         )

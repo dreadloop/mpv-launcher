@@ -141,7 +141,7 @@ struct RecentTargetActionViewModelTests {
         let model = fixture.makeModel()
         model.showRecentLaunches()
         await model.performRecentTargetAction(for: fixture.launch, at: 0)
-        #expect(model.recentActionError?.title == "Couldn't Copy URL")
+        #expect(model.recentActionError?.title == "Couldn't copy URL")
         #expect(model.isShowingRecentLaunchesPage && model.recentLaunches == [fixture.launch])
         #expect(fixture.launchCount == 0 && fixture.mutationCount == 0)
         model.recentActionError = nil
@@ -209,7 +209,7 @@ struct RecentTargetActionViewModelTests {
         let model = fixture.makeModel()
         model.showRecentLaunches()
         await model.performRecentTargetAction(for: fixture.launch, at: 0)
-        #expect(model.recentActionError?.title == "Couldn't Reveal Item")
+        #expect(model.recentActionError?.title == "Couldn't reveal item")
         #expect(fixture.reveals.isEmpty && fixture.mutationCount == 0 && fixture.launchCount == 0)
         #expect(model.recentLaunches == [fixture.launch] && model.isShowingRecentLaunchesPage)
     }

@@ -51,7 +51,7 @@ struct TargetValidationTests {
         let failure = try #require(
             try failure(MPVProcessManager.validatedTarget(path))
         )
-        #expect(failure.title == "File Not Found")
+        #expect(failure.title == "File not found")
         #expect(failure.details == path)
     }
 
@@ -104,7 +104,7 @@ struct TargetValidationTests {
         let failure = try #require(
             try failure(MPVProcessManager.validatedTarget(" \n\t "))
         )
-        #expect(failure.title == "Nothing to Open")
+        #expect(failure.title == "Nothing to open")
     }
 
     @Test("Anchors existing relative targets without resolving symlinks")
@@ -119,7 +119,7 @@ struct TargetValidationTests {
         guard case .failure(let failure) = MPVProcessManager.validatedTarget(value) else {
             Issue.record("Accepted a null character"); return
         }
-        #expect(failure.title == "Invalid Target")
+        #expect(failure.title == "Invalid target")
     }
 
     @MainActor
