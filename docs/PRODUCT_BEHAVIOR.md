@@ -294,6 +294,9 @@ complete newest batch through that same path. **Recently Opened** and
 Shift-Command-R open the history page. This command is disabled during validation
 or process loading; Cancel remains available. From failure it navigates
 immediately, and from drop collection it abandons the drop before navigating.
+The history page's **Back** button has no visible background and returns to the
+launcher. Its padded area is clickable, including the gap between the arrow
+and text.
 An individual remove control forgets one batch; **Clear History**
 forgets all batches by removing the history key. It also deletes the obsolete
 `lastMPVLaunchTarget` and `lastMPVLaunchTargets` keys, which can contain private

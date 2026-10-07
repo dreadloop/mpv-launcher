@@ -1233,22 +1233,23 @@ private struct RecentlyOpenedPage: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Button(action: viewModel.dismissRecentLaunches) {
-                    Label("Back", systemImage: "chevron.left")
-                }
-                .buttonStyle(.plain)
-                .help("Return to the launcher")
-
-                Spacer()
-
+            ZStack {
                 Text("Recently Opened")
                     .font(.system(size: 15, weight: .semibold))
 
-                Spacer()
+                HStack {
+                    Button(action: viewModel.dismissRecentLaunches) {
+                        Label("Back", systemImage: "chevron.left")
+                            .font(.system(size: 13))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Return to the launcher")
 
-                Color.clear
-                    .frame(width: 42, height: 1)
+                    Spacer()
+                }
             }
 
             if viewModel.recentLaunches.isEmpty {
