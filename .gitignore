@@ -1,9 +1,13 @@
 # Swift / macOS build artifacts
 .build/
+dist/
 *.app/
 .DS_Store
 *.swp
 *.tmp
+
+# Local recovery copies
+.local-backups/
 
 # Local cross-agent audit reports (not repository docs)
 *AUDIT*.md

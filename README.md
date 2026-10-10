@@ -27,13 +27,34 @@ app.
 ## Requirements
 
 - macOS 14 or newer
-- Apple Silicon for the provided build script
+- Apple Silicon for the provided build and packaged app
 - [mpv](https://mpv.io/installation/) installed in one of these locations:
   `/opt/homebrew/bin/mpv`, `/usr/local/bin/mpv`, `/usr/bin/mpv`,
   `~/.homebrew/bin/mpv`, or a directory on `PATH`
 - mpv 0.40 or newer to open browser-style `mpv://https://…` links
-- Xcode Command Line Tools to build the app
-- A current full Xcode installation to run the Swift Testing-based test suite
+
+Building from source also requires Xcode Command Line Tools with a Swift 6
+compiler. Running the Swift Testing-based test suite requires a current full
+Xcode installation. Neither is needed to use a packaged app.
+
+## Install a packaged app
+
+1. Install mpv separately. The app ZIP does not include it.
+2. Download the app ZIP and its accompanying `SHA256SUMS` into the same folder.
+   In Terminal, change to that folder and verify the download:
+
+   ```sh
+   shasum -a 256 -c SHA256SUMS
+   ```
+
+3. Double-click the ZIP in Finder, then move `MPV Launcher.app` to
+   `/Applications` and open it.
+
+The packaged app is ad hoc signed, without a Developer ID certificate or
+notarization. macOS may block its first launch. If you trust the download,
+attempt to open it, then use **System Settings → Privacy & Security → Open
+Anyway** if that option appears. See
+[Apple's instructions](https://support.apple.com/en-us/102445).
 
 ## Build and install
 
@@ -55,7 +76,31 @@ The build is:
 - assembled directly with `swiftc`, rather than through an Xcode project; and
 - ad hoc linker-signed, with no Developer ID signature or notarization.
 
-It is therefore a local development build, not a distribution-ready release.
+For a ZIP with a signature covering the complete bundle, use the packaging
+command below.
+
+## Package a download
+
+From the repository root:
+
+```sh
+./package-release.sh
+```
+
+The command reads the version and build number from `Info.plist`, builds a fresh
+app, signs the complete bundle ad hoc, and verifies it after ZIP extraction.
+It produces a versioned ZIP and `SHA256SUMS` under Git-ignored `dist/`. For
+version `1.0`, the files are:
+
+```text
+dist/v1.0/MPV-Launcher-1.0-macos-arm64.zip
+dist/v1.0/SHA256SUMS
+```
+
+Packaging uses macOS's installed tools and does not register its temporary app
+with LaunchServices or upload anything. See
+[release packaging and checks](docs/DEVELOPMENT.md#release-packaging-and-checks)
+before sharing a download.
 
 ## Use
 

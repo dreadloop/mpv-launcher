@@ -8,7 +8,7 @@ component boundaries.
 ## Prerequisites
 
 - An Apple Silicon Mac running macOS 14 or newer
-- Xcode Command Line Tools for app compilation
+- Xcode Command Line Tools with a Swift 6 compiler for app compilation
 - A current full Xcode installation for the `Testing` framework used by the
   test target
 - mpv for end-to-end checks; version 0.40 or newer is required for
@@ -39,6 +39,7 @@ Xcode setup before testing.
 ├── Info.plist                 bundle metadata and LaunchServices declarations
 ├── Package.swift              package and test targets
 ├── build.sh                   local .app bundle build
+├── package-release.sh         verified app ZIP and checksums
 ├── Tests/                     Swift Testing suites
 ├── docs/                      behavior, architecture, and development docs
 └── AGENTS.md                  agent-specific repository rules
@@ -76,6 +77,11 @@ open "MPV Launcher.app"
 `swift build` can compile the package target, but it does not replace the bundle
 build: it does not assemble the production `Info.plist`, icon, or LaunchServices
 registration.
+
+For a staging build, use `./build.sh --output-dir DIR --no-register`. The output
+directory contains `MPV Launcher.app`; `--no-register` skips LaunchServices
+registration. The default command retains the repository-root bundle and local
+registration behavior.
 
 ### Adding or removing source files
 
@@ -321,21 +327,83 @@ removing them silently breaks that entry point. For `mpv://`, preserve the
 wrapper through the launcher and test it with mpv 0.40 or newer, which owns
 the safe-network translation.
 
-## Release hygiene
+## Release packaging and checks
 
-There is no automated release pipeline. For a distributable release, the
-current local build process would need explicit work for:
+Run from the repository root:
 
-- versioning `CFBundleShortVersionString` and `CFBundleVersion`;
-- a stable reverse-DNS bundle identifier owned by the publisher;
-- Developer ID signing;
-- hardened runtime and entitlements review;
-- notarization and stapling;
-- universal or architecture-specific packaging; and
-- installation and upgrade testing on a clean supported macOS system.
+```sh
+./package-release.sh
+```
 
-Do not describe a local `build.sh` output as Developer ID-signed, notarized, or
-production-ready.
+`Info.plist` is the version authority. Set `CFBundleShortVersionString` for the
+release version and increment `CFBundleVersion` for a new build. Packaging keeps
+the `com.user.mpvlauncher` bundle identifier, which preserves the app's existing
+preferences domain.
+
+The script builds in fresh temporary staging with
+`build.sh --output-dir DIR --no-register`, then signs the complete app ad hoc.
+Unlike the linker's executable-only signature in a local build, this signature
+covers the plist and icon too. It does not use a Developer ID certificate,
+notarize, or bundle mpv.
+
+The script creates a ZIP, extracts it into a separate temporary directory, and
+checks the signature, expected contents, file modes, architecture, versions,
+and checksum before publishing the generated files locally. For version `1.0`,
+the output is:
+
+```text
+dist/v1.0/MPV-Launcher-1.0-macos-arm64.zip
+dist/v1.0/SHA256SUMS
+```
+
+ZIP creation uses the system Info-ZIP tool with extra fields disabled and a
+fixed 1980-01-01 UTC file date. The system Perl verifier checks both local
+headers and the central directory for extra fields, comments, and build dates.
+This excludes local ownership IDs and Finder metadata from the archive.
+
+`dist/` is ignored by Git. A failed build or verification leaves previous
+downloads intact. Rebuilding the same version replaces its generated directory
+only after verification succeeds. Preserve any already-shared artifact before
+rebuilding, or increment the version/build as appropriate. The command does not
+commit, tag, create a GitHub release, or upload files.
+
+Run packaging regressions against a generated ZIP:
+
+```sh
+Tests/package-release-tests.sh dist/v1.0/MPV-Launcher-1.0-macos-arm64.zip
+```
+
+The checks use disposable directories and the compiled ZIP as a fixture. They
+exercise rebuilding, failed compilation and publication, mismatched metadata,
+unexpected bundle files, symlink destinations, and a competing run's lock.
+They also reject a valid ZIP with a local-only ownership field and an archive
+comment.
+They do not launch the app or use personal preferences or media.
+If packaging was forcibly stopped and reports an existing lock, confirm that
+no packaging run remains active before removing `dist/.package-release.lock`.
+
+Local recovery copies belong under Git-ignored `.local-backups/`. Upload only
+the intended branch and the two versioned release files, never recovery copies
+or a ZIP of the workspace or `.git` directory.
+
+Before sharing a package:
+
+1. Run the normal validation commands and the relevant manual smoke checks.
+2. Verify installation and upgrade using the extracted app and disposable media
+   with isolated preferences, managed player storage, and mpv configuration.
+   Check successful video handoff, failure diagnostics, cancellation while
+   loading, and Recently Opened.
+3. Test an actual downloaded ZIP for first-launch macOS security behavior.
+   Packaging and signature checks do not establish Gatekeeper acceptance.
+4. Review the exact final archive and all source/history that will be uploaded
+   for private paths, identities, credentials, and embedded metadata.
+5. After any upload, download the assets into a fresh directory and run
+   `shasum -a 256 -c SHA256SUMS` there before testing the extracted app.
+
+The deployment target is macOS 14, but targeting that version does not prove
+runtime compatibility. Record the macOS versions actually tested in release
+notes. Developer ID signing and notarization require separate work if adopted;
+neither local build nor packaging output should be described as having them.
 
 ## Documentation maintenance
 

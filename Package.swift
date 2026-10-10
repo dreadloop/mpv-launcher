@@ -16,6 +16,10 @@ let package = Package(
                 "README.md",
                 "Tests",
                 "build.sh",
+                "package-release.sh",
+                "dist",
+                ".local-backups",
+                "scripts",
                 "docs",
                 "icon.jpg",
                 "icon.png"
@@ -38,7 +42,7 @@ let package = Package(
             name: "MPVLauncherTests",
             dependencies: ["MPVLauncher", "FakeMPV"],
             path: "Tests",
-            exclude: ["FakeMPV"]
+            exclude: ["FakeMPV", "package-release-tests.sh"]
         )
     ]
 )

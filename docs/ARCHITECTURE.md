@@ -21,10 +21,18 @@ observable behavior. This document explains how the implementation produces it.
 | `Info.plist` | Bundle identity, deployment target, icon, document types, URL scheme |
 | `Package.swift` | Swift Package Manager targets used for compilation and tests |
 | `build.sh` | Optimized arm64 app-bundle assembly and LaunchServices registration |
-| `Tests/` | Swift Testing suites |
+| `package-release.sh` | Fresh staging build, complete-bundle ad hoc signing, ZIP verification, and local versioned downloads |
+| `scripts/verify-release-zip.pl` | Local and central ZIP header checks that reject ownership metadata, comments, and build dates |
+| `Tests/` | Swift Testing suites and release-packaging regressions |
 
 There is no Xcode project. Any production source added or removed must be kept
 in sync in both `Package.swift` and `build.sh`.
+
+Packaging reuses `build.sh` with an explicit output directory and registration
+disabled. It leaves the source bundle identity and launch pipeline intact;
+mpv remains separately installed. `Info.plist` supplies the release version and
+build number. See [release packaging and checks](DEVELOPMENT.md#release-packaging-and-checks)
+for the archive verification and local publication contract.
 
 ## End-to-end flow
 

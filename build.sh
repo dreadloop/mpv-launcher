@@ -1,8 +1,37 @@
 #!/bin/bash
-set -e
+set -euo pipefail
+
+SOURCE_DIR=$(cd "$(dirname "$0")" && pwd -P)
+OUTPUT_DIR="$SOURCE_DIR"
+REGISTER_APP=1
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --output-dir)
+            if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+                echo "--output-dir requires a directory." >&2
+                exit 2
+            fi
+            OUTPUT_DIR="$2"
+            shift 2
+            ;;
+        --no-register)
+            REGISTER_APP=0
+            shift
+            ;;
+        *)
+            echo "Usage: $0 [--output-dir DIR] [--no-register]" >&2
+            exit 2
+            ;;
+    esac
+done
+
+mkdir -p "$OUTPUT_DIR"
+OUTPUT_DIR=$(cd "$OUTPUT_DIR" && pwd -P)
+cd "$SOURCE_DIR"
 
 APP_NAME="MPV Launcher"
-BUNDLE_DIR="${APP_NAME}.app"
+BUNDLE_DIR="${OUTPUT_DIR}/${APP_NAME}.app"
 
 echo "🔨 Building ${APP_NAME}..."
 
@@ -22,10 +51,10 @@ if [ ! -f "AppIcon.icns" ]; then
     echo "❌ AppIcon.icns is missing."
     exit 1
 fi
-cp AppIcon.icns "${BUNDLE_DIR}/Contents/Resources/AppIcon.icns"
+cp -X AppIcon.icns "${BUNDLE_DIR}/Contents/Resources/AppIcon.icns"
 echo "🎨 Installed AppIcon.icns."
 
-cp Info.plist "${BUNDLE_DIR}/Contents/Info.plist"
+cp -X Info.plist "${BUNDLE_DIR}/Contents/Info.plist"
 
 SDK_PATH=$(xcrun --show-sdk-path)
 
@@ -45,6 +74,8 @@ swiftc -O -parse-as-library \
 
 # Touch bundle and notify LaunchServices to force Finder icon cache refresh
 touch "${BUNDLE_DIR}"
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "${BUNDLE_DIR}" > /dev/null 2>&1 || true
+if [ "$REGISTER_APP" -eq 1 ]; then
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "${BUNDLE_DIR}" > /dev/null 2>&1 || true
+fi
 
 echo "✅ Successfully built ${BUNDLE_DIR}"

@@ -485,8 +485,11 @@ wrapped launch is stored in its `mpv://…` form for **Recently Opened**.
 
 ## Current non-goals and limitations
 
-- The provided app build is Apple Silicon-only and only ad hoc linker-signed;
-  it has no Developer ID signature or notarization.
+- The provided build and package are Apple Silicon-only. The local build has
+  the linker's ad hoc signature; packaging signs the complete bundle ad hoc.
+  Neither has a Developer ID signature or notarization. mpv must be installed
+  separately. See [installation](../README.md#install-a-packaged-app) and
+  [packaging checks](DEVELOPMENT.md#release-packaging-and-checks).
 - There is no updater, installer, preferences UI, telemetry, or media playback
   engine.
 - Startup command-line arguments are deliberately not accepted as media
