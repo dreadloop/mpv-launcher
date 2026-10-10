@@ -221,13 +221,12 @@ struct LauncherViewModelTests {
         #expect(await TestSupport.waitUntil { !viewModel.isValidating })
 
         #expect(recorder.launches.isEmpty)
-        guard case .failure(let targets, let description, let failure) =
+        guard case .failure(let targets, let failure) =
                 viewModel.launchState else {
             Issue.record("Expected an empty-batch failure")
             return
         }
         #expect(targets.isEmpty)
-        #expect(description == "0 items")
         #expect(failure.title == "Nothing to open")
     }
 
@@ -245,7 +244,7 @@ struct LauncherViewModelTests {
         #expect(await TestSupport.waitUntil { !viewModel.isValidating })
 
         #expect(recorder.launches.isEmpty)
-        guard case .failure(_, _, let failure) = viewModel.launchState else {
+        guard case .failure(_, let failure) = viewModel.launchState else {
             Issue.record("Expected a validation failure")
             return
         }
@@ -384,7 +383,7 @@ struct LauncherViewModelTests {
         recorder.failLaunch(at: 0, with: failure)
 
         #expect(recorder.activationCount == 1)
-        guard case .failure(let targets, _, let received) =
+        guard case .failure(let targets, let received) =
                 viewModel.launchState else {
             Issue.record("Expected the failure state")
             return
@@ -578,7 +577,7 @@ struct LauncherViewModelTests {
         )
 
         viewModel.showRecentLaunches()
-        viewModel.clearLastLaunch()
+        viewModel.clearRecentLaunches()
 
         #expect(recorder.clearCount == 1)
         #expect(!viewModel.hasRecentLaunches)
@@ -655,6 +654,91 @@ struct LauncherViewModelTests {
         #expect(recorder.launches.map(\.targets) == [["test:first", "test:second"]])
     }
 
+    @Test("Duplicate drop callbacks wait for the other provider and launch once")
+    func duplicateDropCallbacks() async {
+        let recorder = LaunchRecorder()
+        let model = LauncherViewModel(dependencies: recorder.dependencies())
+        #expect(model.handleDrop(providers: [NSItemProvider(), NSItemProvider()]))
+        recorder.dropCallbacks[0]("test:first", nil)
+        recorder.dropCallbacks[0](nil, "Duplicate failure")
+        await drainMainQueue()
+        #expect(recorder.launches.isEmpty)
+        guard case .loading = model.launchState else {
+            Issue.record("Drop completed before the second provider"); return
+        }
+        recorder.dropCallbacks[1]("test:second", nil)
+        await drainMainQueue()
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+        #expect(recorder.launches.map(\.targets) == [["test:first", "test:second"]])
+        recorder.dropCallbacks[1]("test:late", nil)
+        await drainMainQueue()
+        #expect(recorder.launches.count == 1)
+    }
+
+    @Test("Submitting new input from history returns Cancel and failure Back to the launcher", arguments: ["failure", "cancel", "invalid", "clipboard", "drop"])
+    func submittedInputLeavesHistory(_ outcome: String) async {
+        let recorder = LaunchRecorder()
+        recorder.recentLaunches = [.init(targets: ["test:recent"])]
+        let model = LauncherViewModel(dependencies: recorder.dependencies())
+        model.showRecentLaunches()
+        model.showURLInput()
+        model.inputURL = "https://example.com/draft"
+        model.isShowingURLSheet = false
+        #expect(model.isShowingRecentLaunchesPage)
+        switch outcome {
+        case "clipboard": model.launchURLFromClipboard()
+        case "drop":
+            #expect(model.handleDrop(providers: [NSItemProvider()]))
+            recorder.dropCallbacks[0](nil, "Unreadable item")
+            await drainMainQueue()
+        default:
+            model.showURLInput()
+            model.inputURL = "https://example.com/draft"
+            model.launchURL(outcome == "invalid" ? "http://" : model.inputURL)
+            #expect(!model.isShowingURLSheet)
+            #expect(await TestSupport.waitUntil { !model.isValidating })
+            if outcome == "failure" {
+                recorder.failLaunch(at: 0, with: .init(title: "Failed", message: "fixture", details: nil))
+            } else if outcome == "cancel" {
+                model.cancelLaunch()
+            }
+        }
+        #expect(!model.isShowingRecentLaunchesPage)
+        if outcome != "cancel" {
+            guard case .failure = model.launchState else {
+                Issue.record("Expected input or session failure"); return
+            }
+            model.dismissFailure()
+        }
+        guard case .idle = model.launchState else {
+            Issue.record("Expected the launcher after Back or Cancel"); return
+        }
+        #expect(!model.isShowingRecentLaunchesPage)
+        #expect(model.recentLaunches == recorder.recentLaunches)
+    }
+
+    @Test("URL-sheet paste uses the injected clipboard and retains the underlying page")
+    func pastesURLDraft() {
+        let recorder = LaunchRecorder()
+        recorder.recentLaunches = [.init(targets: ["test:recent"])]
+        var dependencies = recorder.dependencies()
+        var clipboard: String? = "  example.com/video  \n"
+        dependencies.clipboardText = { clipboard }
+        let model = LauncherViewModel(dependencies: dependencies)
+        model.showRecentLaunches()
+        model.showURLInput()
+        model.pasteURLFromClipboard()
+        #expect(model.inputURL == "example.com/video")
+        #expect(model.isShowingURLSheet && model.isShowingRecentLaunchesPage)
+        #expect(recorder.launches.isEmpty)
+        clipboard = nil
+        model.pasteURLFromClipboard()
+        #expect(model.inputURL == "example.com/video")
+        clipboard = " \n "
+        model.pasteURLFromClipboard()
+        #expect(model.inputURL.isEmpty)
+    }
+
     @Test("Cancel, shutdown and opening URL input invalidate pending drops")
     func cancelsPendingDrops() async {
         for action in 0..<3 {
@@ -681,7 +765,7 @@ struct LauncherViewModelTests {
         #expect(await TestSupport.waitUntil { !model.isValidating })
         model.launchURLFromClipboard()
         #expect(recorder.sessions[0].cancellationCount == 1)
-        guard case .failure(let targets, _, _) = model.launchState else {
+        guard case .failure(let targets, _) = model.launchState else {
             Issue.record("Expected clipboard failure"); return
         }
         #expect(targets.isEmpty)
@@ -949,7 +1033,7 @@ private final class LaunchRecorder {
                 self?.removeCount += 1
                 self?.recentLaunches.removeAll { $0 == launch }
             },
-            clearLastLaunch: { [weak self] in
+            clearRecentLaunches: { [weak self] in
                 self?.clearCount += 1
                 self?.recentLaunches = []
             },

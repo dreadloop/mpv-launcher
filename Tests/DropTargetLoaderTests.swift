@@ -44,6 +44,29 @@ struct DropTargetLoaderTests {
         )
     }
 
+    @Test("Duplicate callbacks cannot complete a drop before every provider finishes")
+    @MainActor
+    func ignoresRepeatedProviderCallbacks() {
+        let accumulator = DropAccumulator(count: 2)
+        #expect(accumulator.record(target: "test:first", errorDescription: nil, at: 0)?.targets == nil)
+        #expect(accumulator.record(target: nil, errorDescription: "Duplicate error", at: 0)?.targets == nil)
+        let result = accumulator.record(target: "test:second", errorDescription: nil, at: 1)
+        #expect(result?.targets == ["test:first", "test:second"])
+        #expect(result?.errorDescription == nil)
+        #expect(accumulator.record(target: "test:late", errorDescription: nil, at: 1)?.targets == nil)
+    }
+
+    @Test("A repeated failure cannot replace the first result from a provider")
+    @MainActor
+    func retainsFirstProviderFailure() {
+        let accumulator = DropAccumulator(count: 2)
+        #expect(accumulator.record(target: nil, errorDescription: "Original error", at: 0)?.targets == nil)
+        #expect(accumulator.record(target: "test:replacement", errorDescription: nil, at: 0)?.targets == nil)
+        let result = accumulator.record(target: "test:second", errorDescription: nil, at: 1)
+        #expect(result?.targets == ["test:second"])
+        #expect(result?.errorDescription == "Original error")
+    }
+
     @Test("Loads a plain-text URL when no URL object is available")
     func loadsPlainTextURL() async {
         let expected = "https://example.com/watch?v=123"
@@ -70,15 +93,23 @@ struct DropTargetLoaderTests {
         #expect(result.errorDescription == nil)
     }
 
-    @Test("Converts a file URL object to a file-system path")
-    func convertsFileURLToPath() async {
+    @Test("Retains file URL authority for validation")
+    func preservesFileURL() async {
         let expected = URL(fileURLWithPath: "/tmp/example.mp4")
         let provider = NSItemProvider(object: expected as NSURL)
 
         let result = await loadTarget(from: provider)
 
-        #expect(result.target == expected.path)
+        #expect(result.target == expected.absoluteString)
         #expect(result.errorDescription == nil)
+    }
+
+    @Test("Dropped file URLs retain a nonlocal authority for rejection")
+    func preservesRemoteFileAuthority() async throws {
+        let expected = try #require(URL(string: "file://remote-host/tmp/example.mp4"))
+        let provider = NSItemProvider(object: expected as NSURL)
+        let result = await loadTarget(from: provider)
+        #expect(result.target == expected.absoluteString)
     }
 
     @Test("Does not add HTTPS to plain text")

@@ -8,7 +8,17 @@ if [ "$#" -ne 1 ]; then
 fi
 ARCHIVE=$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/mpv-package-tests.XXXXXX")
-trap 'rm -rf "$WORK_DIR"' EXIT
+cleanup() {
+    local result=$?
+    if [ "$result" -ne 0 ]; then
+        echo 'Packaging regression failed. Last packaging output:' >&2
+        if [ -f "$WORK_DIR/run.log" ]; then cat "$WORK_DIR/run.log" >&2; fi
+        if [ -f "$WORK_DIR/metadata.log" ]; then cat "$WORK_DIR/metadata.log" >&2; fi
+    fi
+    rm -rf "$WORK_DIR"
+    exit "$result"
+}
+trap cleanup EXIT
 TEST_ROOT="$WORK_DIR/source with spaces"
 mkdir "$TEST_ROOT" "$WORK_DIR/fixture"
 /usr/bin/perl "$SOURCE_DIR/scripts/verify-release-zip.pl" "$ARCHIVE"
@@ -126,6 +136,9 @@ cp "$FINAL_DIR/SHA256SUMS" "$WORK_DIR/previous-checksums"
 for failure in build version name executable extra symlink; do
     printf '%s\n' "$failure" > "$TEST_ROOT/failure"
     expect_failure
+    if [ "$failure" = version ]; then
+        grep -q 'Release verification failed: CFBundleShortVersionString' "$WORK_DIR/run.log"
+    fi
     check_unchanged
 done
 rm "$TEST_ROOT/failure"

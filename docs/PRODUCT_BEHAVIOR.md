@@ -34,7 +34,9 @@ Menus, buttons, page titles, and file-picker titles use title case, with short
 connecting words such as "in", "or", "for", and "from" lowercase.
 Alerts, launch-failure headings, empty-state messages, loading statuses, help
 text, and accessibility descriptions use sentence case. Accessibility labels
-that name a control match its title. Named controls and pages, such as
+that name a control match its title. Icon-only or abbreviated controls use a
+full action label, such as "Open URL from Clipboard" for the compact "URL"
+button. Named controls and pages, such as
 **Recently Opened**, retain their capitalization when referenced in prose.
 Open controls that require more input use the ellipsis character ("…") in both
 the window and the menu.
@@ -49,9 +51,9 @@ names, paths, preference keys, or code identifiers.
 | --- | --- | --- |
 | File picker | File-system paths | One batch |
 | Finder / LaunchServices files | File-system paths | One batch |
-| macOS open-URL event | File URL → path; other URL → absolute URL string | One batch |
+| macOS open-URL event | Absolute URL string, with file authority preserved | One batch |
 | Web link dropped on the Dock icon | Absolute URL string, delivered as a `kAEGetURL` Apple event | One batch per dropped link |
-| Drag and drop | File URL → path; other URL → absolute URL string; plain text → unchanged text | One batch after every provider loads |
+| Drag and drop | Absolute URL string, with file authority preserved; plain text → unchanged text | One batch after every provider loads |
 | URL sheet | Trimmed text, with `https://` added if no scheme exists | Single target |
 | Clipboard URL button | Trimmed clipboard text, with `https://` added if no scheme exists | Single target |
 | Reopen Most Recent | Newest stored resolved strings | One batch; moves to the front after success |
@@ -75,12 +77,16 @@ back to plain text when no URL object can be loaded. Plain text does not gain an
 entire drop is rejected. The failure includes the first useful provider error,
 or a generic explanation when the provider supplies no error details. If every
 provider produces a target but some targets fail validation, the normal
-mixed-batch prompt applies. While providers are loading, Cancel abandons that
+mixed-batch prompt applies. Only the first result from each provider counts;
+repeated callbacks cannot complete a batch early or launch it again.
+While providers are loading, Cancel abandons that
 drop. New input, opening URL entry/the picker/history, and app shutdown
 invalidate its callbacks so delayed results cannot override newer work.
 
 **Open URL…** works from every main-window screen. Canceling its sheet returns
 to the previous page or launch state; submitting a URL replaces pending work.
+Submitting new input leaves the history page, so a later failure or cancellation
+returns to the launcher rather than restoring that page.
 If validation finishes while a newer URL draft is open, its success, failure,
 or mixed-batch prompt waits until that sheet is canceled. Submitting the draft
 or canceling/replacing the original operation discards the deferred result.
@@ -102,10 +108,13 @@ Raw null characters, including decoded nulls in file URLs and shortcut values,
 are rejected before filesystem/process use. Other rules run in this order:
 
 1. Trim surrounding whitespace and newlines.
-2. Convert a valid `file://` string to a path.
+2. Convert a valid file URL to a path, accepting scheme capitalization and
+   requiring an absolute path with an empty or `localhost` host. Reject other
+   hosts, credentials, and ports rather than discarding them.
 3. Expand a leading `~/`.
 4. If the normalized value ends in `.webloc` (case-insensitive) and points to an
-   existing non-directory, resolve its `URL` property.
+   existing non-directory, resolve its `URL` property. Apply the same file-URL
+   authority and null checks to that value without resolving another shortcut.
 5. Reject an empty result.
 6. If the result exists on disk, require it to be readable and accept it. Anchor relative local paths to
    the current working directory without resolving symlinks.
@@ -127,7 +136,7 @@ An existing regular `.webloc` file:
 - must have a known size no larger than 1 MiB;
 - is opened with nonblocking flags and inspected through that same descriptor;
 - must be a regular file (a FIFO is rejected without waiting for a writer);
-- is read through a bounded file handle;
+- is read through a bounded file handle until EOF, including short reads;
 - must retain its size and modification/change timestamps while being read;
 - must contain a property-list dictionary with a nonempty string under `URL`;
   and
@@ -141,6 +150,8 @@ A directory whose name ends in `.webloc` is passed through as a directory.
 - All targets are validated before mpv starts.
 - If all targets are invalid, no process starts and the first validation failure
   is shown.
+- The mixed-batch prompt requires a deliberate choice. Opening the valid
+  remainder is not a Return-key default.
 - If valid and invalid targets are mixed, the app shows up to five invalid
   items, reports any additional count, and asks whether to open the valid
   remainder.
@@ -151,7 +162,7 @@ A directory whose name ends in `.webloc` is passed through as a directory.
 - A failed playlist entry is retained as a possible diagnostic while mpv is
   allowed to advance. Loading any later entry makes the launch successful.
 - Each stored recent launch is the entire validated, resolved playlist that was
-  submitted—not only the entry that loaded.
+  submitted, including entries that did not load.
 
 ## Launch lifecycle
 
@@ -175,7 +186,8 @@ status while mpv may advance to another entry.
 Starting a new launch cancels the currently observed launch first.
 While a launch is pending, the launcher prevents App Nap so socket connection,
 load observation, cancellation, and the five-second startup deadline continue
-to run when the app is not frontmost.
+to run when the app is not frontmost. Cancellation keeps a separate activity
+until the child exits or its termination grace task finishes.
 
 ### Success
 
@@ -231,7 +243,7 @@ structured failure reason in the selectable details area. They are hints for
 the user and are never parsed to determine launch success or failure.
 
 Failures that happen before IPC connects include a bounded tail of mpv's
-combined stdout/stderr — at most 16 KiB — under an “mpv startup output:” heading in
+combined stdout/stderr (at most 16 KiB) under an "mpv startup output:" heading in
 the same details area; this is how configuration parse errors, unknown
 options, and startup crashes become visible. Failures after the connection
 keep using only the warning and error log events, so the same text never
@@ -290,13 +302,17 @@ failure. If the user opens only a valid remainder, success stores that remainder
 as its own batch rather than replacing the original batch. The ten-batch limit
 still applies. The circular **Reopen Most Recent**
 control, matching File-menu command, and Command-R shortcut open the
-complete newest batch through that same path. **Recently Opened** and
+complete newest batch through that same path. Reopen Most Recent remains
+available during pending work and cancels that work before launching the batch.
+**Recently Opened** and
 Shift-Command-R open the history page. This command is disabled during validation
 or process loading; Cancel remains available. From failure it navigates
 immediately, and from drop collection it abandons the drop before navigating.
 The history page's **Back** button has no visible background and returns to the
 launcher. Its padded area is clickable, including the gap between the arrow
-and text.
+and text. Escape also returns to the launcher. Arrow keys select a batch,
+Return opens it, and Backspace removes it. Each row has a 26-point remove control
+that appears on hover or keyboard focus, with a descriptive accessibility label.
 An individual remove control forgets one batch; **Clear History**
 forgets all batches by removing the history key. It also deletes the obsolete
 `lastMPVLaunchTarget` and `lastMPVLaunchTargets` keys, which can contain private
@@ -313,7 +329,8 @@ A single-target row offers **Copy URL** for a non-file URL or **Reveal in Finder
 for a local file or folder. A batch offers numbered target submenus in submitted
 order, with the corresponding action inside each submenu. Menu labels retain
 the existing privacy redaction. Local actions require an absolute path or an
-absolute file URL. Relative paths, tilde paths, and values without a URL scheme
+absolute file URL with an empty or `localhost` host and no credentials or port.
+Relative paths, tilde paths, and values without a URL scheme
 have no target-specific action. Unsupported scheme-less values retain the
 generic "Recently opened item" label. Empty targets and malformed URLs also
 have no target-specific action.
@@ -350,7 +367,7 @@ less horizontal space. Input parsing still accepts hyphens and Unicode dashes.
 History uses a local title resolver:
 
 - Recognisable `S01E30` or `1x30` episode names become `Show Name - S01E30`.
-  Filename separators are normalised and the trailing release details omitted.
+  Filename separators are normalized and the trailing release details omitted.
   Repeated episode numbers and increasing episode ranges are retained, including
   `1x02x03` and same-season `1x02-1x04` ranges. A positive version suffix such as
   `S01E02v2` is omitted. Single-digit alternate forms such as `1x2` remain
@@ -410,7 +427,9 @@ fields are single-line text bounded at 1024 characters, show names at 200, and
 numeric fields at up to three digits. Structured labels accept seasons 0 through
 99 and episodes 0 through 999.
 Only recognised metadata fields are retained, never arbitrary comments or tags.
-Final titles remain limited to 200 characters.
+Final titles remain limited to 200 characters. For episode labels, a long show
+name is shortened before the episode code, so the code remains visible within
+that limit.
 
 The stored optional source fields allow labels to be recomputed as formatting
 rules evolve. Records contain targets and optional `titleSources`; the old
@@ -468,9 +487,9 @@ pipeline as a window drop.
 The Dock accepts a browser link dragged onto the icon only because the bundle
 claims the link's scheme. Document-type declarations alone never make the Dock
 offer non-file URL or text drags; browsers accept them through their own
-scheme claims. A dropped link arrives as a raw `kAEGetURL` Apple event — on
-current macOS it is not routed through the open-URL delegate callback — and is
-forwarded unchanged into normal validation, which still requires a host for
+scheme claims. A dropped link arrives as a raw `kAEGetURL` Apple event. On
+current macOS it is not routed through the open-URL delegate callback. The app
+forwards it unchanged into normal validation, which still requires a host for
 HTTP(S). Claiming `http`/`https` adds the launcher as a candidate handler for
 web links; it does not by itself make it the default browser.
 

@@ -19,6 +19,8 @@ struct RecentTargetActionTests {
         ("/tmp/Private Folder/映画.mkv", "/tmp/Private Folder/映画.mkv"),
         ("file:///tmp/Private%20Folder/%E6%98%A0%E7%94%BB.mkv", "/tmp/Private Folder/映画.mkv"),
         ("FILE:///tmp/movie.mkv", "/tmp/movie.mkv"),
+        ("file://localhost/tmp/movie.mkv", "/tmp/movie.mkv"),
+        ("FiLe://LOCALHOST/tmp/movie.mkv", "/tmp/movie.mkv"),
         ("/missing/movie.mkv", "/missing/movie.mkv"),
         ("/tmp/shortcut.webloc", "/tmp/shortcut.webloc"),
         ("/tmp/Folder.webloc", "/tmp/Folder.webloc")
@@ -33,6 +35,8 @@ struct RecentTargetActionTests {
 
     @Test("Invalid targets have no copy or reveal action", arguments: [
         "", " \n ", "/tmp/null\0.mkv", "file:///tmp/null%00.mkv", "file://",
+        "file://remote-host/tmp/movie.mkv", "file://user@localhost/tmp/movie.mkv",
+        "file://localhost:123/tmp/movie.mkv", "file://user:password@localhost/tmp/movie.mkv",
         "https://", "http:///movie", "https://[broken", "://bad",
         "~/Movies/movie.mkv", "./movie.mkv", "../movie.mkv", "movie.mkv",
         "My Movie.mkv", "movie[final].mkv", "1:movie.mkv", "file:movie.mkv"
@@ -245,7 +249,7 @@ struct RecentTargetActionViewModelTests {
             fixture.history = [fixture.launch]
             model.showRecentLaunches()
         case .clearing:
-            model.clearLastLaunch()
+            model.clearRecentLaunches()
             fixture.history = [fixture.launch]
             model.showRecentLaunches()
         case .shutdown:
@@ -265,7 +269,8 @@ struct RecentTargetActionViewModelTests {
     }
 
     @Test("Unresolved stored paths do not invoke the filesystem or clipboard", arguments: [
-        "My Movie.mkv", "./movie.mkv", "../movie.mkv", "~/Movies/movie.mkv"
+        "My Movie.mkv", "./movie.mkv", "../movie.mkv", "~/Movies/movie.mkv",
+        "file://remote-host/tmp/movie.mkv", "file://user@localhost/tmp/movie.mkv"
     ])
     func unresolvedStoredPath(_ target: String) async {
         let fixture = Fixture(targets: [target])
@@ -318,7 +323,7 @@ struct RecentTargetActionViewModelTests {
                     self.mutationCount += 1
                     self.history.removeAll { $0.targets == launch.targets }
                 },
-                clearLastLaunch: { self.mutationCount += 1; self.history = [] },
+                clearRecentLaunches: { self.mutationCount += 1; self.history = [] },
                 terminateApplication: { self.terminationCount += 1 },
                 activateApplication: {},
                 clipboardText: { nil },

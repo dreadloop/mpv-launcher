@@ -21,7 +21,7 @@ app.
   and readable movie filename or show/episode labels when available.
 - Reopen the most recent launch directly.
 - Open, or offer to create, `~/.config/mpv`.
-- Report startup and load failures with recent mpv diagnostics — including
+- Report startup and load failures with recent mpv diagnostics, including
   mpv's own startup output when a launch fails before diagnostics connect.
 
 ## Requirements
@@ -143,7 +143,8 @@ stages last long enough to show. It does not estimate playback progress or
 remaining time. Cancel stays responsive during validation and loading.
 
 **Recently Opened** is disabled during validation or pending playback; cancel
-the launch first to browse history.
+the launch first to browse history. **Reopen Most Recent** (Command-R) remains
+available and replaces the pending launch with the newest batch.
 
 ### Accepted input
 
@@ -251,13 +252,13 @@ that registration; mpv still determines whether a resolved target is playable.
 
 ## Project documentation
 
-- [Product behavior](docs/PRODUCT_BEHAVIOR.md) — the user-visible contract and
+- [Product behavior](docs/PRODUCT_BEHAVIOR.md) covers the user-visible contract and
   regression checklist
-- [Architecture](docs/ARCHITECTURE.md) — launch flow, component boundaries,
+- [Architecture](docs/ARCHITECTURE.md) explains launch flow, component boundaries,
   lifecycle, security, and persistence
-- [Development](docs/DEVELOPMENT.md) — setup, build/test commands, manual
+- [Development](docs/DEVELOPMENT.md) lists setup, build/test commands, manual
   checks, and release hygiene
-- [AGENTS.md](AGENTS.md) — repository-specific operating instructions for
+- [AGENTS.md](AGENTS.md) contains repository-specific operating instructions for
   coding agents
 
 The implementation is the final authority. If behavior changes, update the

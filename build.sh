@@ -8,7 +8,7 @@ REGISTER_APP=1
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --output-dir)
-            if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+            if [ "$#" -lt 2 ] || [ -z "$2" ] || [[ "$2" = --* ]]; then
                 echo "--output-dir requires a directory." >&2
                 exit 2
             fi
@@ -33,31 +33,84 @@ cd "$SOURCE_DIR"
 APP_NAME="mpv Launcher"
 BUNDLE_DIR="${OUTPUT_DIR}/${APP_NAME}.app"
 
-# Case-insensitive volumes retain existing directory-entry spelling. Rename
-# only an old spelling that aliases this output, leaving distinct bundles alone.
-LEGACY_BUNDLE_DIR="${OUTPUT_DIR}/MPV Launcher.app"
-if [ ! -L "$LEGACY_BUNDLE_DIR" ] && [ -d "$LEGACY_BUNDLE_DIR" ] &&
-   [ "$LEGACY_BUNDLE_DIR" -ef "$BUNDLE_DIR" ]; then
-    /bin/mv "$LEGACY_BUNDLE_DIR" "$BUNDLE_DIR"
+# Rebuild only a recognizable generated bundle. Unknown files and symlinks may
+# belong to the user; never remove them while replacing a build.
+check_previous_bundle() {
+    if [ -L "$BUNDLE_DIR" ] || { [ -e "$BUNDLE_DIR" ] && [ ! -d "$BUNDLE_DIR" ]; }; then
+        echo "The app destination must be a real directory." >&2
+        return 1
+    fi
+    if [ -d "$BUNDLE_DIR" ]; then
+        local entry relative entries
+        if ! entries=$(find "$BUNDLE_DIR" -mindepth 1 -print); then
+            echo "Cannot inspect the app destination; leave it untouched." >&2
+            return 1
+        fi
+        while IFS= read -r entry; do
+            relative=${entry#"$BUNDLE_DIR"/}
+            case "$relative" in
+                Contents|Contents/MacOS|Contents/Resources|Contents/_CodeSignature)
+                    if [ ! -d "$entry" ] || [ -L "$entry" ]; then
+                        echo "The app destination contains an unexpected directory type; leave it untouched." >&2
+                        return 1
+                    fi ;;
+                Contents/Info.plist|Contents/MacOS/'mpv Launcher'|Contents/MacOS/'MPV Launcher'|Contents/Resources/AppIcon.icns|Contents/_CodeSignature/CodeResources)
+                    if [ ! -f "$entry" ] || [ -L "$entry" ]; then
+                        echo "The app destination contains an unexpected file type; leave it untouched." >&2
+                        return 1
+                    fi ;;
+                *) echo "The app destination contains unexpected files; leave it untouched." >&2; return 1 ;;
+            esac
+        done <<< "$entries"
+        if [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$BUNDLE_DIR/Contents/Info.plist" 2>/dev/null)" != \
+             "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$SOURCE_DIR/Info.plist")" ]; then
+            echo "The app destination has an unexpected bundle identity; leave it untouched." >&2
+            return 1
+        fi
+    fi
+}
+check_previous_bundle
+/usr/bin/perl "$SOURCE_DIR/scripts/check-build-sources.pl" "$SOURCE_DIR"
+
+LOCK_DIR="$OUTPUT_DIR/.mpv-launcher-build.lock"
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+    echo "Another build may be active. If none is running, remove .mpv-launcher-build.lock from the output directory." >&2
+    exit 1
 fi
+WORK_DIR=""
+PREVIOUS_BUNDLE=""
+PUBLISHED=0
+cleanup() {
+    local result=$?
+    trap - EXIT
+    trap '' INT TERM
+    if [ -n "$PREVIOUS_BUNDLE" ] && [ "$PUBLISHED" -eq 0 ]; then
+        if [ -e "$BUNDLE_DIR" ] || [ -L "$BUNDLE_DIR" ] ||
+           ! mv "$PREVIOUS_BUNDLE" "$BUNDLE_DIR"; then
+            echo "Previous app retained at $PREVIOUS_BUNDLE." >&2
+            WORK_DIR=""
+            result=1
+        fi
+    fi
+    if [ -n "$WORK_DIR" ]; then rm -rf "$WORK_DIR"; fi
+    rmdir "$LOCK_DIR"
+    exit "$result"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+WORK_DIR=$(mktemp -d "$OUTPUT_DIR/.mpv-launcher-build.XXXXXX")
+STAGED_BUNDLE="$WORK_DIR/$APP_NAME.app"
 
 echo "🔨 Building ${APP_NAME}..."
 
-mkdir -p "${BUNDLE_DIR}/Contents/MacOS"
-mkdir -p "${BUNDLE_DIR}/Contents/Resources"
-
-LEGACY_EXECUTABLE="${BUNDLE_DIR}/Contents/MacOS/MPV Launcher"
-EXECUTABLE="${BUNDLE_DIR}/Contents/MacOS/${APP_NAME}"
-if [ ! -L "$LEGACY_EXECUTABLE" ] && [ -f "$LEGACY_EXECUTABLE" ] &&
-   [ "$LEGACY_EXECUTABLE" -ef "$EXECUTABLE" ]; then
-    /bin/mv "$LEGACY_EXECUTABLE" "$EXECUTABLE"
-fi
+mkdir -p "${STAGED_BUNDLE}/Contents/MacOS" "${STAGED_BUNDLE}/Contents/Resources"
 
 # Keep compiler modules outside the project path. macOS paths are
 # case-insensitive, but Swift's module cache records path spelling; sharing a
 # relative cache between `Documents` and `documents` can load duplicate modules
 # and crash the compiler.
-MODULE_CACHE_DIR="${TMPDIR:-/tmp}/mpv-launcher-swift-module-cache"
+MODULE_CACHE_DIR="${TMPDIR:-/tmp}/mpv-launcher-swift-module-cache-$(id -u)"
 mkdir -p "${MODULE_CACHE_DIR}"
 
 # AppIcon.icns is the canonical, known-good app icon. Copying it avoids the
@@ -66,10 +119,10 @@ if [ ! -f "AppIcon.icns" ]; then
     echo "❌ AppIcon.icns is missing."
     exit 1
 fi
-cp -X AppIcon.icns "${BUNDLE_DIR}/Contents/Resources/AppIcon.icns"
+cp -X AppIcon.icns "${STAGED_BUNDLE}/Contents/Resources/AppIcon.icns"
 echo "🎨 Installed AppIcon.icns."
 
-cp -X Info.plist "${BUNDLE_DIR}/Contents/Info.plist"
+cp -X Info.plist "${STAGED_BUNDLE}/Contents/Info.plist"
 
 SDK_PATH=$(xcrun --show-sdk-path)
 
@@ -85,7 +138,16 @@ swiftc -O -parse-as-library \
   AppDelegate.swift \
   ContentView.swift \
   MPVLauncherApp.swift \
-  -o "${BUNDLE_DIR}/Contents/MacOS/${APP_NAME}"
+  -o "${STAGED_BUNDLE}/Contents/MacOS/${APP_NAME}"
+
+check_previous_bundle
+if [ -d "$BUNDLE_DIR" ]; then
+    PREVIOUS_BUNDLE="$WORK_DIR/previous.app"
+    mv "$BUNDLE_DIR" "$PREVIOUS_BUNDLE"
+fi
+# Replacing the directory also updates a legacy case-only spelling on APFS.
+mv "$STAGED_BUNDLE" "$BUNDLE_DIR"
+PUBLISHED=1
 
 # Touch bundle and notify LaunchServices to force Finder icon cache refresh
 touch "${BUNDLE_DIR}"

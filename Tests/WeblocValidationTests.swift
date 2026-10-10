@@ -106,7 +106,7 @@ struct WeblocValidationTests {
 
         let failure = try #require(validationFailure(for: file))
         #expect(failure.title == "Internet shortcut is too large")
-        #expect(failure.details == "mpv Launcher accepts .webloc files up to 1 MB.")
+        #expect(failure.details == "mpv Launcher accepts .webloc files up to 1 MiB.")
     }
 
     @Test("Rejects a shortcut FIFO without waiting for a writer")
@@ -131,6 +131,76 @@ struct WeblocValidationTests {
         try TestSupport.writeWebloc(urlString: "https://example.com/video", to: file)
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
         #expect(try MPVProcessManager.validatedTarget(link.path).get().resolved == "https://example.com/video")
+    }
+
+    @Test("Shortcut file URLs use local authority and decoded-null validation",
+          arguments: ["file://remote.example/tmp/video", "FILE:///tmp/a%00b"])
+    func rejectsUnsafeShortcutFileURL(_ input: String) throws {
+        let root = try TestSupport.temporaryDirectory()
+        defer { TestSupport.removeTemporaryItem(root) }
+        let file = root.appendingPathComponent("unsafe.webloc")
+        try TestSupport.writeWebloc(urlString: input, to: file)
+        guard case .failure(let failure) = MPVProcessManager.validatedTarget(file.path) else {
+            Issue.record("Accepted an unsafe shortcut file URL")
+            return
+        }
+        #expect(failure.title == (input.contains("%00") ? "Invalid target" : "Invalid file URL"))
+    }
+
+    @Test("Shortcut file URLs accept a local mixed-case URL with spaces")
+    func resolvesLocalShortcutFileURL() throws {
+        let root = try TestSupport.temporaryDirectory()
+        defer { TestSupport.removeTemporaryItem(root) }
+        let media = root.appendingPathComponent("a file.mp4")
+        try Data().write(to: media)
+        let shortcut = root.appendingPathComponent("local.webloc")
+        try TestSupport.writeWebloc(urlString: "FILE://localhost\(media.path)", to: shortcut)
+        let target = try MPVProcessManager.validatedTarget(shortcut.path).get()
+        #expect(target.resolved == media.path)
+    }
+
+    @Test("Bounded shortcut reads continue through stable short reads")
+    func boundedShortReads() throws {
+        let chunks = [Data("ab".utf8), Data("cd".utf8), Data("ef".utf8), Data()]
+        var next = 0
+        var requests: [Int] = []
+        let data = try MPVProcessManager.readBoundedShortcut(maximumSize: 6) { count in
+            requests.append(count)
+            defer { next += 1 }
+            return chunks[next]
+        }
+        #expect(data == Data("abcdef".utf8))
+        #expect(requests == [7, 5, 3, 1])
+    }
+
+    @Test("Bounded shortcut reads stop after the extra growth-detection byte")
+    func boundedGrowthRead() throws {
+        var calls = 0
+        let data = try MPVProcessManager.readBoundedShortcut(maximumSize: 6) { count in
+            calls += 1
+            return Data(repeating: 65, count: min(count, 2))
+        }
+        #expect(data.count == 7)
+        #expect(calls == 4)
+    }
+
+    @Test("Shortcut stability rejects changed size, timestamps, and incomplete data")
+    func rejectsChangedShortcutSnapshot() {
+        var before = stat()
+        before.st_size = 6
+        before.st_mtimespec = timespec(tv_sec: 100, tv_nsec: 200)
+        before.st_ctimespec = timespec(tv_sec: 300, tv_nsec: 400)
+        #expect(MPVProcessManager.isUnchangedShortcut(before: before, after: before, readByteCount: 6))
+        #expect(!MPVProcessManager.isUnchangedShortcut(before: before, after: before, readByteCount: 5))
+        var changed = before
+        changed.st_size += 1
+        #expect(!MPVProcessManager.isUnchangedShortcut(before: before, after: changed, readByteCount: 6))
+        changed = before
+        changed.st_mtimespec.tv_nsec += 1
+        #expect(!MPVProcessManager.isUnchangedShortcut(before: before, after: changed, readByteCount: 6))
+        changed = before
+        changed.st_ctimespec.tv_sec += 1
+        #expect(!MPVProcessManager.isUnchangedShortcut(before: before, after: changed, readByteCount: 6))
     }
 
     @MainActor

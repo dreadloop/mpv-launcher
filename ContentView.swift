@@ -19,6 +19,7 @@ final class DropAccumulator {
 
     private var targets: [String?]
     private var remainingCount: Int
+    private var completedIndices: Set<Int> = []
     private var firstErrorDescription: String?
 
     init(count: Int) {
@@ -31,6 +32,8 @@ final class DropAccumulator {
         errorDescription: String?,
         at index: Int
     ) -> (targets: [String], errorDescription: String?)? {
+        guard targets.indices.contains(index),
+              completedIndices.insert(index).inserted else { return nil }
         targets[index] = target
         if target == nil,
            firstErrorDescription == nil,
@@ -70,7 +73,7 @@ enum DropTargetLoader {
         ) { url, urlError in
             if let url {
                 completion(
-                    url.isFileURL ? url.path : url.absoluteString,
+                    MPVProcessManager.inputTarget(from: url),
                     nil
                 )
                 return
@@ -117,7 +120,7 @@ final class LauncherViewModel: ObservableObject {
         var removeRecentLaunch: @MainActor (
             MPVLaunchPersistence.RecentLaunch
         ) -> Void
-        var clearLastLaunch: @MainActor () -> Void
+        var clearRecentLaunches: @MainActor () -> Void
         var terminateApplication: @MainActor () -> Void
         var activateApplication: @MainActor () -> Void
         var loadDropTarget: @MainActor (
@@ -169,7 +172,7 @@ final class LauncherViewModel: ObservableObject {
                 },
                 recentLaunches: { MPVProcessManager.recentLaunches },
                 removeRecentLaunch: MPVProcessManager.removeRecentLaunch,
-                clearLastLaunch: MPVProcessManager.clearLastLaunch,
+                clearRecentLaunches: MPVProcessManager.clearRecentLaunches,
                 terminateApplication: { NSApp.terminate(nil) },
                 activateApplication: {
                     NSApp.activate(ignoringOtherApps: true)
@@ -208,11 +211,7 @@ final class LauncherViewModel: ObservableObject {
     enum LaunchState {
         case idle
         case loading(targets: [String], description: String, status: LoadingStatus)
-        case failure(
-            targets: [String],
-            description: String,
-            error: MPVLaunchFailure
-        )
+        case failure(targets: [String], error: MPVLaunchFailure)
     }
 
     @Published var isShowingURLSheet = false {
@@ -366,7 +365,6 @@ final class LauncherViewModel: ObservableObject {
             )
             launchState = .failure(
                 targets: targets,
-                description: targets.count == 1 ? targets[0] : "\(targets.count) items",
                 error: failure
             )
             return
@@ -437,7 +435,6 @@ final class LauncherViewModel: ObservableObject {
                 self.sessionID = UUID()
                 self.launchState = .failure(
                     targets: retryTargets,
-                    description: displayTarget,
                     error: failure
                 )
                 self.reloadRecentLaunches()
@@ -471,7 +468,7 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func retryLaunch() {
-        guard case .failure(let targets, _, _) = launchState,
+        guard case .failure(let targets, _) = launchState,
               !targets.isEmpty else {
             return
         }
@@ -511,7 +508,6 @@ final class LauncherViewModel: ObservableObject {
             beginInput()
             launchState = .failure(
                 targets: [],
-                description: "Clipboard",
                 error: MPVLaunchFailure(
                     title: "No URL on clipboard",
                     message: "Copy a URL, then try the clipboard button again.",
@@ -522,6 +518,11 @@ final class LauncherViewModel: ObservableObject {
         }
 
         launchURL(target)
+    }
+
+    func pasteURLFromClipboard() {
+        guard let text = dependencies.clipboardText() else { return }
+        inputURL = text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func handleDrop(providers: [NSItemProvider]) -> Bool {
@@ -566,7 +567,6 @@ final class LauncherViewModel: ObservableObject {
                         self.cancelLoadingStatusUpdate()
                         self.launchState = .failure(
                             targets: [],
-                            description: "Dropped items",
                             error: MPVLaunchFailure(
                                 title: "Couldn’t read dropped items",
                                 message: "mpv Launcher couldn’t obtain every file, URL, or text item from that drop.",
@@ -618,9 +618,9 @@ final class LauncherViewModel: ObservableObject {
         reloadRecentLaunches()
     }
 
-    func clearLastLaunch() {
+    func clearRecentLaunches() {
         invalidateRecentAction()
-        dependencies.clearLastLaunch()
+        dependencies.clearRecentLaunches()
         reloadRecentLaunches()
     }
 
@@ -731,6 +731,7 @@ final class LauncherViewModel: ObservableObject {
         cancelActiveLaunch()
         clearPendingPartialLaunch()
         isShowingURLSheet = false
+        isShowingRecentLaunchesPage = false
         isShowingConfigCreationAlert = false
         isShowingConfigDirectoryError = false
         retryHistoryMode = .record
@@ -936,7 +937,8 @@ enum RecentTargetAction: Equatable, Sendable {
               let scheme = components.scheme,
               let url = URL(string: value) else { return nil }
         if url.isFileURL {
-            guard value.removingPercentEncoding?.contains("\0") != true,
+            guard MPVProcessManager.isLocalFileURL(url),
+                  value.removingPercentEncoding?.contains("\0") != true,
                   url.path.hasPrefix("/"), !url.path.contains("\0") else { return nil }
             return .reveal(URL(fileURLWithPath: url.path, isDirectory: false))
         }
@@ -1041,7 +1043,7 @@ struct ContentView: View {
                     status: status,
                     onCancel: viewModel.cancelLaunch
                 )
-            case .failure(let targets, _, let error):
+            case .failure(let targets, let error):
                 LaunchFailureView(
                     error: error,
                     onRetry: targets.isEmpty
@@ -1055,6 +1057,7 @@ struct ContentView: View {
         .sheet(isPresented: $viewModel.isShowingURLSheet) {
             URLInputSheet(
                 urlText: $viewModel.inputURL,
+                onPaste: viewModel.pasteURLFromClipboard,
                 onPlay: { target in
                     viewModel.launchURL(target)
                 },
@@ -1159,7 +1162,7 @@ struct ContentView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.large)
                 .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(!viewModel.hasRecentLaunches)
+                .disabled(!viewModel.canShowRecentLaunches)
                 .help("View and manage Recently Opened")
 
                 Button(action: viewModel.reopenMostRecentLaunch) {
@@ -1259,9 +1262,6 @@ private struct RecentlyOpenedPage: View {
                         .foregroundStyle(.secondary)
                     Text("No recently opened items")
                         .font(.system(size: 13, weight: .medium))
-                    Text("Recently opened items will appear here.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -1300,7 +1300,7 @@ private struct RecentlyOpenedPage: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
 
-            Button(role: .destructive, action: viewModel.clearLastLaunch) {
+            Button(role: .destructive, action: viewModel.clearRecentLaunches) {
                 Label("Clear History", systemImage: "trash")
                     .frame(maxWidth: .infinity)
             }
@@ -1314,10 +1314,12 @@ private struct RecentlyOpenedPage: View {
                 focusToken: keyboardFocusToken,
                 onMove: moveSelection,
                 onOpen: openSelection,
-                onRemove: removeSelection
+                onRemove: removeSelection,
+                onBack: viewModel.dismissRecentLaunches
             )
             .frame(width: 0, height: 0)
         )
+        .onExitCommand(perform: viewModel.dismissRecentLaunches)
         .onAppear {
             selectedLaunch = viewModel.recentLaunches.first
         }
@@ -1371,15 +1373,12 @@ private struct RecentLaunchKeyCapture: NSViewRepresentable {
     let onMove: (MoveCommandDirection) -> Void
     let onOpen: () -> Void
     let onRemove: () -> Void
+    let onBack: () -> Void
 
     func makeNSView(context: Context) -> KeyCaptureView {
         let view = KeyCaptureView()
         view.focusRingType = .none
         update(view)
-        DispatchQueue.main.async { [weak view] in
-            guard let view else { return }
-            view.window?.makeFirstResponder(view)
-        }
         return view
     }
 
@@ -1387,16 +1386,14 @@ private struct RecentLaunchKeyCapture: NSViewRepresentable {
         update(view)
         guard view.lastFocusToken != focusToken else { return }
         view.lastFocusToken = focusToken
-        DispatchQueue.main.async { [weak view] in
-            guard let view else { return }
-            view.window?.makeFirstResponder(view)
-        }
+        view.requestKeyboardFocus()
     }
 
     private func update(_ view: KeyCaptureView) {
         view.onMove = onMove
         view.onOpen = onOpen
         view.onRemove = onRemove
+        view.onBack = onBack
     }
 
     final class KeyCaptureView: NSView {
@@ -1404,6 +1401,21 @@ private struct RecentLaunchKeyCapture: NSViewRepresentable {
         var onMove: ((MoveCommandDirection) -> Void)?
         var onOpen: (() -> Void)?
         var onRemove: (() -> Void)?
+        var onBack: (() -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            requestKeyboardFocus()
+        }
+
+        func requestKeyboardFocus() {
+            guard let attachedWindow = window else { return }
+            DispatchQueue.main.async { [weak self, weak attachedWindow] in
+                guard let self, let attachedWindow,
+                      self.window === attachedWindow else { return }
+                attachedWindow.makeFirstResponder(self)
+            }
+        }
 
         override var acceptsFirstResponder: Bool { true }
 
@@ -1426,6 +1438,8 @@ private struct RecentLaunchKeyCapture: NSViewRepresentable {
                 onOpen?()
             case 51:
                 onRemove?()
+            case 53:
+                onBack?()
             default:
                 super.keyDown(with: event)
             }
@@ -1460,6 +1474,8 @@ private struct RecentLaunchRow: View {
                         Text(subtitle)
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                     }
                 }
                 .font(.system(size: 11.5))
@@ -1476,12 +1492,13 @@ private struct RecentLaunchRow: View {
             Button(action: onRemove) {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .bold))
-                    .frame(width: 18, height: 18)
+                    .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .focused($focusedControl, equals: .remove)
             .opacity(isHovered || focusedControl != nil ? 1 : 0)
+            .allowsHitTesting(isHovered || focusedControl != nil)
             .accessibilityLabel("Remove \(description.title)")
             .help("Remove from Recently Opened")
             .padding(.trailing, 8)
@@ -1531,6 +1548,8 @@ private struct LoadingView: View {
         VStack(spacing: 18) {
             ProgressView()
                 .controlSize(.large)
+                .accessibilityLabel("Opening")
+                .accessibilityValue(status.message)
 
             Text("Opening…")
                 .font(.system(size: 18, weight: .semibold))
@@ -1613,8 +1632,10 @@ private struct LaunchFailureView: View {
     }
 }
 
-struct URLInputSheet: View {
+private struct URLInputSheet: View {
     @Binding var urlText: String
+    @FocusState private var isURLFieldFocused: Bool
+    var onPaste: () -> Void
     var onPlay: (String) -> Void
     var onCancel: () -> Void
 
@@ -1626,15 +1647,15 @@ struct URLInputSheet: View {
             TextField("example.com/video", text: $urlText)
                 .textFieldStyle(.roundedBorder)
                 .font(.system(size: 13, design: .monospaced))
+                .focused($isURLFieldFocused)
                 .onSubmit {
                     playIfValid()
                 }
 
             HStack {
                 Button(action: {
-                    if let string = NSPasteboard.general.string(forType: .string) {
-                        urlText = string.trimmingCharacters(in: .whitespacesAndNewlines)
-                    }
+                    onPaste()
+                    isURLFieldFocused = true
                 }) {
                     Label("Paste from Clipboard", systemImage: "doc.on.clipboard")
                 }
@@ -1659,6 +1680,7 @@ struct URLInputSheet: View {
         }
         .padding(20)
         .frame(width: 400)
+        .onAppear { isURLFieldFocused = true }
     }
 
     private func playIfValid() {

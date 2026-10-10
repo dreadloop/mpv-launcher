@@ -70,6 +70,19 @@ struct MPVDiagnosticLogTests {
         #expect(log.renderedText == "defgh")
     }
 
+    @Test("Multibyte diagnostic suffixes stay within bounds without replacement characters")
+    func boundsMultibyteSuffix() {
+        var log = MPVDiagnosticLogBuffer(maximumLineCount: 3, maximumByteCount: 5)
+        log.append(prefix: nil, level: nil, text: "漢漢漢")
+        #expect(log.renderedText == "漢")
+        #expect(log.renderedText?.contains("\u{FFFD}") == false)
+        log.append(prefix: nil, level: nil, text: "ok")
+        #expect(log.renderedText == "ok")
+        log.removeAll()
+        log.append(prefix: nil, level: nil, text: "first\nlast")
+        #expect(log.renderedText == "last")
+    }
+
     @Test("Ignores blank diagnostic lines")
     func ignoresBlankLines() {
         var log = MPVDiagnosticLogBuffer()
@@ -89,7 +102,9 @@ struct MPVDiagnosticLogTests {
         )
 
         #expect(
-            log.failureDetails(reason: "loading failed")
+            MPVLaunchSession.composedFailureDetails(
+                reason: "loading failed", diagnosticText: log.renderedText, startupOutputTail: nil
+            )
                 == """
                 loading failed
 
@@ -104,7 +119,9 @@ struct MPVDiagnosticLogTests {
         let log = MPVDiagnosticLogBuffer()
 
         #expect(
-            log.failureDetails(reason: "loading failed")
+            MPVLaunchSession.composedFailureDetails(
+                reason: "loading failed", diagnosticText: log.renderedText, startupOutputTail: nil
+            )
                 == "loading failed"
         )
     }
@@ -113,6 +130,8 @@ struct MPVDiagnosticLogTests {
     func emptyDetailsAreNil() {
         let log = MPVDiagnosticLogBuffer()
 
-        #expect(log.failureDetails(reason: nil) == nil)
+        #expect(MPVLaunchSession.composedFailureDetails(
+                reason: nil, diagnosticText: log.renderedText, startupOutputTail: nil
+            ) == nil)
     }
 }

@@ -21,6 +21,39 @@ struct TargetValidationTests {
         #expect(target.displayName == "a file.mp4")
     }
 
+    @Test("Accepts local file URL schemes and authorities without losing spaces",
+          arguments: ["file", "FILE", "FiLe"])
+    func localFileURLVariants(_ scheme: String) throws {
+        let directory = try TestSupport.temporaryDirectory()
+        defer { TestSupport.removeTemporaryItem(directory) }
+        let file = directory.appendingPathComponent("a file.mp4")
+        try Data().write(to: file)
+        for host in ["", "localhost", "LOCALHOST"] {
+            let input = "\(scheme)://\(host)\(file.path)"
+            let target = try MPVProcessManager.validatedTarget(input).get()
+            #expect(target.resolved == file.path)
+            #expect(target.original == input)
+        }
+    }
+
+    @Test("Rejects file URL authorities that cannot name a local file",
+          arguments: ["file://remote.example/tmp/video", "FILE://remote.example/tmp/video",
+                      "file://user@localhost/tmp/video", "file://localhost:80/tmp/video", "file:relative"])
+    func rejectsNonlocalFileURLs(_ input: String) {
+        guard case .failure(let failure) = MPVProcessManager.validatedTarget(input) else {
+            Issue.record("Accepted a nonlocal or malformed file URL")
+            return
+        }
+        #expect(failure.title == "Invalid file URL")
+    }
+
+    @Test("URL entry points retain file authority for validation")
+    func preservesURLAuthority() throws {
+        let input = try #require(URL(string: "file://remote.example/tmp/video"))
+        #expect(MPVProcessManager.inputTarget(from: input) == input.absoluteString)
+        #expect(MPVProcessManager.normalizedTarget(input.absoluteString) == input.absoluteString)
+    }
+
     @Test("Expands a leading tilde")
     @MainActor
     func expandsTilde() {
@@ -114,7 +147,7 @@ struct TargetValidationTests {
         #expect(target.resolved == FileManager.default.currentDirectoryPath + "/./README.md")
     }
 
-    @Test("Rejects raw and decoded null characters", arguments: ["https://example.com/a\0b", "file:///tmp/a%00b", "/tmp/a\0b"])
+    @Test("Rejects raw and decoded null characters", arguments: ["https://example.com/a\0b", "file:///tmp/a%00b", "FILE:///tmp/a%00b", "/tmp/a\0b"])
     func rejectsNulls(_ value: String) {
         guard case .failure(let failure) = MPVProcessManager.validatedTarget(value) else {
             Issue.record("Accepted a null character"); return

@@ -6,6 +6,60 @@ import Testing
 @Suite("MPV launch session integration", .serialized)
 @MainActor
 struct MPVLaunchSessionIntegrationTests {
+    @Test("Discarding an unstarted session removes its prepared IPC directory")
+    func discardedPreparedSession() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let ipcPath: String
+        do {
+            let session = try MPVLaunchSession(
+                executableURL: fixture.executableURL, targets: ["integration://wait"],
+                environment: fixture.environment, onReady: { _ in }, onFailure: { _ in }
+            )
+            ipcPath = session.ipcDirectoryPath
+            #expect(FileManager.default.fileExists(atPath: ipcPath))
+        }
+        #expect(!FileManager.default.fileExists(atPath: ipcPath))
+    }
+
+    @Test("Cancel retains an activity until a stubborn child exits after escalation")
+    func cancellationActivityLifetime() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var activities: [ObjectIdentifier: String] = [:]
+        var signals: [Int32] = []
+        var connected = false
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL, targets: ["integration://wait"],
+            environment: fixture.environment,
+            signalChild: { identity, signal in
+                signals.append(signal)
+                // Keep the fixture alive through the grace period.
+                return signal == SIGTERM ? .sent : identity.send(signal)
+            },
+            beginActivity: { reason in
+                let token = NSObject()
+                activities[ObjectIdentifier(token)] = reason
+                return token
+            },
+            endActivity: { token in activities.removeValue(forKey: ObjectIdentifier(token)) },
+            onProgress: { if $0 == .connected { connected = true } },
+            onReady: { _ in Issue.record("Unexpected ready") }, onFailure: { _ in Issue.record("Unexpected failure") }
+        )
+        try session.start()
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(activities.values.contains("Observing mpv launch"))
+        // Let the fixture finish binding and receive its monitoring requests.
+        // Removing the IPC directory earlier makes it exit before escalation.
+        #expect(await TestSupport.waitUntil { connected })
+        session.cancel()
+        #expect(Array(activities.values) == ["Stopping pending mpv"])
+        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
+        #expect(await TestSupport.waitUntil { signals.contains(SIGKILL) && activities.isEmpty })
+        #expect(await TestSupport.waitUntil { !session.isProcessRunning })
+    }
+
     @Test("A later playlist load remembers the entire batch, including failed entries",
           arguments: ["partial-success", "partial-success-exit"])
     func managerStoresCompletePartialSuccess(_ scenario: String) async throws {
@@ -452,6 +506,40 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
+    @Test("A resolved shortcut batch launches and persists without rereading after approval")
+    func launchesResolvedShortcutBatch() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let shortcut = fixture.directoryURL.appendingPathComponent("video.webloc")
+        try TestSupport.writeWebloc(urlString: "integration://success", to: shortcut)
+        let missing = fixture.directoryURL.appendingPathComponent("missing.mp4")
+        let accepted = ["integration://success", "test:second"]
+        var handoff = false
+        var launchCount = 0
+        var launchedSession: MPVLaunchSession?
+        let model = LauncherViewModel(dependencies: historyDependencies(
+            fixture: fixture,
+            onLaunch: { launchedSession = $0; launchCount += 1 },
+            onHandoff: { handoff = true }
+        ))
+        model.launch([shortcut.path, missing.path, accepted[1]])
+        #expect(await TestSupport.waitUntil { model.isShowingPartialValidationAlert })
+        #expect(launchedSession == nil && launchCount == 0)
+        // Replacing the shortcut after validation must not replace the resolved
+        // accepted target or trigger another read when the user approves.
+        try TestSupport.writeWebloc(urlString: "integration://failure", to: shortcut)
+        model.openRemainingItems()
+        let session = try #require(launchedSession)
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(launchCount == 1)
+        #expect(Array(session.launchArguments.dropFirst()) == ["--"] + accepted)
+        #expect(fixture.persistence.recentLaunches.isEmpty)
+        #expect(await TestSupport.waitUntil { handoff })
+        #expect(fixture.persistence.recentLaunches.map(\.targets) == [accepted])
+        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
+    }
+
     @Test("History reopening promotes only after success and preserves stored title evidence",
           arguments: ["success", "episode-filename", "episode-failed-first", "failure", "wait"])
     func reopensHistory(_ scenario: String) async throws {
@@ -603,7 +691,7 @@ struct MPVLaunchSessionIntegrationTests {
             },
             recentLaunches: { fixture.persistence.recentLaunches },
             removeRecentLaunch: { fixture.persistence.remove($0) },
-            clearLastLaunch: { fixture.persistence.clear() },
+            clearRecentLaunches: { fixture.persistence.clear() },
             terminateApplication: onHandoff,
             activateApplication: {}
         )

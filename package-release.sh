@@ -107,6 +107,13 @@ chmod 644 "$APP/Contents/Info.plist" "$APP/Contents/Resources/AppIcon.icns"
 chmod 755 "$APP/Contents/_CodeSignature"
 chmod 644 "$APP/Contents/_CodeSignature/CodeResources"
 
+expect_value() {
+    local label="$1" actual="$2" expected="$3"
+    if [ "$actual" != "$expected" ]; then
+        echo "Release verification failed: $label (expected $expected)." >&2
+        return 1
+    fi
+}
 verify_bundle() {
     local bundle="$1" actual expected
     actual=$(cd "$bundle" && find . -print | LC_ALL=C sort)
@@ -124,25 +131,31 @@ verify_bundle() {
     done
     local directory
     for directory in . Contents Contents/MacOS Contents/Resources Contents/_CodeSignature; do
-        [ "$(stat -f '%Lp' "$bundle/$directory")" = 755 ]
+        expect_value "directory mode for $directory" "$(stat -f '%Lp' "$bundle/$directory")" 755 || return 1
     done
-    [ "$(stat -f '%Lp' "$bundle/Contents/MacOS/mpv Launcher")" = 755 ]
+    expect_value 'executable mode' "$(stat -f '%Lp' "$bundle/Contents/MacOS/mpv Launcher")" 755 || return 1
     for file in Contents/Info.plist Contents/Resources/AppIcon.icns Contents/_CodeSignature/CodeResources; do
-        [ "$(stat -f '%Lp' "$bundle/$file")" = 644 ]
+        expect_value "file mode for $file" "$(stat -f '%Lp' "$bundle/$file")" 644 || return 1
     done
-    /usr/bin/plutil -lint "$bundle/Contents/Info.plist"
-    [ "$(plist_value CFBundleName "$bundle/Contents/Info.plist")" = "mpv Launcher" ]
-    [ "$(plist_value CFBundleExecutable "$bundle/Contents/Info.plist")" = "mpv Launcher" ]
-    [ "$(plist_value CFBundleShortVersionString "$bundle/Contents/Info.plist")" = "$VERSION" ]
-    [ "$(plist_value CFBundleVersion "$bundle/Contents/Info.plist")" = "$BUILD_NUMBER" ]
-    [ "$(plist_value CFBundleIdentifier "$bundle/Contents/Info.plist")" = "$BUNDLE_ID" ]
-    [ "$(plist_value LSMinimumSystemVersion "$bundle/Contents/Info.plist")" = "$MINIMUM_MACOS" ]
-    [ "$(/usr/bin/lipo -archs "$bundle/Contents/MacOS/mpv Launcher")" = "arm64" ]
-    [ "$(/usr/bin/otool -l "$bundle/Contents/MacOS/mpv Launcher" |
-        awk '/cmd LC_BUILD_VERSION/ { build=1; next } build && $1 == "minos" { minimum=$2; build=0 } END { print minimum }')" = "$MINIMUM_MACOS" ]
-    [ -x "$bundle/Contents/MacOS/mpv Launcher" ]
-    /usr/bin/codesign --verify --deep --strict "$bundle"
-    /usr/bin/codesign --display --verbose=2 "$bundle" 2>&1 | grep -x 'Signature=adhoc' > /dev/null
+    /usr/bin/plutil -lint "$bundle/Contents/Info.plist" || return 1
+    expect_value CFBundleName "$(plist_value CFBundleName "$bundle/Contents/Info.plist")" "mpv Launcher" || return 1
+    expect_value CFBundleExecutable "$(plist_value CFBundleExecutable "$bundle/Contents/Info.plist")" "mpv Launcher" || return 1
+    expect_value CFBundleShortVersionString "$(plist_value CFBundleShortVersionString "$bundle/Contents/Info.plist")" "$VERSION" || return 1
+    expect_value CFBundleVersion "$(plist_value CFBundleVersion "$bundle/Contents/Info.plist")" "$BUILD_NUMBER" || return 1
+    expect_value CFBundleIdentifier "$(plist_value CFBundleIdentifier "$bundle/Contents/Info.plist")" "$BUNDLE_ID" || return 1
+    expect_value LSMinimumSystemVersion "$(plist_value LSMinimumSystemVersion "$bundle/Contents/Info.plist")" "$MINIMUM_MACOS" || return 1
+    expect_value architecture "$(/usr/bin/lipo -archs "$bundle/Contents/MacOS/mpv Launcher")" arm64 || return 1
+    expect_value 'Mach-O minimum macOS' "$(/usr/bin/otool -l "$bundle/Contents/MacOS/mpv Launcher" |
+        awk '/cmd LC_BUILD_VERSION/ { build=1; next } build && $1 == "minos" { minimum=$2; build=0 } END { print minimum }')" "$MINIMUM_MACOS" || return 1
+    if [ ! -x "$bundle/Contents/MacOS/mpv Launcher" ]; then
+        echo 'Release verification failed: executable is not runnable.' >&2
+        return 1
+    fi
+    /usr/bin/codesign --verify --deep --strict "$bundle" || return 1
+    if ! /usr/bin/codesign --display --verbose=2 "$bundle" 2>&1 | grep -x 'Signature=adhoc' > /dev/null; then
+        echo 'Release verification failed: signature must be ad hoc.' >&2
+        return 1
+    fi
 }
 verify_bundle "$APP"
 
@@ -156,12 +169,12 @@ TZ=UTC find "$APP" -exec /usr/bin/touch -t 198001010000 {} +
     /usr/bin/shasum -a 256 -c SHA256SUMS)
 /usr/bin/ditto -x -k "$PAYLOAD_DIR/$ARCHIVE_NAME" "$EXTRACT_DIR"
 EXTRACTED_APP="$EXTRACT_DIR/$APP_NAME"
-[ "$(find "$EXTRACT_DIR" -mindepth 1 -maxdepth 1 -print)" = "$EXTRACTED_APP" ]
+expect_value 'extracted top-level contents' "$(find "$EXTRACT_DIR" -mindepth 1 -maxdepth 1 -print)" "$EXTRACTED_APP"
 verify_bundle "$EXTRACTED_APP"
 for file in Contents/Info.plist 'Contents/MacOS/mpv Launcher' \
     Contents/Resources/AppIcon.icns Contents/_CodeSignature/CodeResources; do
     cmp "$APP/$file" "$EXTRACTED_APP/$file"
-    [ "$(stat -f '%Lp' "$APP/$file")" = "$(stat -f '%Lp' "$EXTRACTED_APP/$file")" ]
+    expect_value "extracted mode for $file" "$(stat -f '%Lp' "$EXTRACTED_APP/$file")" "$(stat -f '%Lp' "$APP/$file")"
 done
 chmod 755 "$PAYLOAD_DIR"
 chmod 644 "$PAYLOAD_DIR/$ARCHIVE_NAME" "$PAYLOAD_DIR/SHA256SUMS"

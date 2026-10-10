@@ -49,6 +49,24 @@ struct MPVStartupErrorTailTests {
         #expect(capture.snapshot() == nil)
     }
 
+    @Test("Repeated writer close and teardown preserve a newly opened descriptor")
+    func repeatedClosePreservesDescriptor() throws {
+        var capture: MPVStartupOutputCapture? = try MPVStartupOutputCapture()
+        let writerDescriptor = try #require(capture?.writer.fileDescriptor)
+        #expect(writerDescriptor >= 0)
+        capture?.closeParentWriter()
+        // The next open can reuse the just-released writer number. Never use
+        // dup2 to force reuse: unrelated concurrent tests own their descriptors.
+        let replacement = Darwin.open("/dev/null", O_RDONLY | O_CLOEXEC)
+        #expect(replacement >= 0)
+        defer { if replacement >= 0 { Darwin.close(replacement) } }
+        capture?.closeParentWriter()
+        capture?.stop()
+        capture?.stop()
+        capture = nil
+        #expect(fcntl(replacement, F_GETFD) >= 0)
+    }
+
     @Test("Composes reason, diagnostics, and startup output in order")
     func composesAllSections() {
         #expect(

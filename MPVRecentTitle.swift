@@ -120,20 +120,20 @@ enum MPVRecentTitle {
 
         if let titleEpisode {
             if let show = titleEpisode.show {
-                return sanitized("\(show) - \(titleEpisode.code)")
+                return episodeLabel(show: show, code: titleEpisode.code)
             }
             // Never graft the show from a conflicting filename onto a tag.
             if let fileEpisode, fileEpisode.code == titleEpisode.code,
                let show = fileEpisode.show {
-                return sanitized("\(show) - \(titleEpisode.code)")
+                return episodeLabel(show: show, code: titleEpisode.code)
             }
             if let metadataEpisode = sources.metadataTitle.flatMap(parseEpisode),
                metadataEpisode.code == titleEpisode.code, let show = metadataEpisode.show {
-                return sanitized("\(show) - \(titleEpisode.code)")
+                return episodeLabel(show: show, code: titleEpisode.code)
             }
             if let show = sources.showName,
                titleEpisode.agrees(with: sources) {
-                return sanitized("\(show) - \(titleEpisode.code)")
+                return episodeLabel(show: show, code: titleEpisode.code)
             }
             return sanitized(titleEpisode.code)
         }
@@ -142,7 +142,7 @@ enum MPVRecentTitle {
         // Structured TV tags are stronger evidence when the title is merely
         // the episode name; require both explicit season and episode numbers.
         if let show = sources.showName, let code = metadataCode(sources) {
-            return sanitized("\(show) - \(code)")
+            return episodeLabel(show: show, code: code)
         }
         if let mediaTitle = sources.mediaTitle, let filename = sources.filename,
            let movieTitle = filenameDerivedMovieTitle(mediaTitle, filename: filename, currentYear: currentYear) {
@@ -161,7 +161,7 @@ enum MPVRecentTitle {
         }
         if let title { return movieFilenameTitle(title, currentYear: currentYear) ?? sanitized(title) }
         if let fileEpisode, let show = fileEpisode.show {
-            return sanitized("\(show) - \(fileEpisode.code)")
+            return episodeLabel(show: show, code: fileEpisode.code)
         }
         return sources.filename.flatMap { movieFilenameTitle($0, currentYear: currentYear) } ?? sanitized(sources.filename)
     }
@@ -182,6 +182,20 @@ enum MPVRecentTitle {
         }
         guard hasMediaExtension(name) else { return nil }
         return safeText(name, limit: 1024)
+    }
+
+    private static func episodeLabel(show: String, code: String) -> String? {
+        guard let safeShow = sanitized(show), let safeCode = sanitized(code) else { return nil }
+        // Reserve room for the episode identity before clipping a long show name.
+        let showLimit = 200 - safeCode.count - 3
+        guard showLimit > 0 else { return safeCode }
+        let name: String
+        if safeShow.count > showLimit {
+            name = String(safeShow.prefix(showLimit - 1)).trimmingCharacters(in: .whitespaces) + "…"
+        } else {
+            name = safeShow
+        }
+        return "\(name) - \(safeCode)"
     }
 
     private static func metadataCode(_ sources: Sources) -> String? {

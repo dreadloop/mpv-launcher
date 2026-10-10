@@ -248,6 +248,25 @@ struct MPVRecentTitleTests {
         #expect(MPVRecentTitle.Sources(mediaTitle: String(repeating: "a", count: 2000) + "?secret=1").mediaTitle == nil)
     }
 
+    @Test("Long show names retain their episode identity within the title bound")
+    func longShowKeepsEpisode() throws {
+        let show = String(repeating: "漢", count: 200)
+        for sources in [
+            MPVRecentTitle.Sources(showName: show, season: "1", episode: "2"),
+            .init(mediaTitle: "\(show).S01E02.mkv"),
+            .init(filename: "\(show).S01E02.mkv"),
+            .init(mediaTitle: "S01E02", showName: show)
+        ] {
+            let title = try #require(resolve(sources))
+            #expect(title.count == 200)
+            #expect(title.hasSuffix("… - S01E02"))
+            #expect(!title.contains("\n"))
+        }
+        let ranged = try #require(resolve(.init(filename: "\(show).S01E01E02-E04.mkv")))
+        #expect(ranged.count == 200)
+        #expect(ranged.hasSuffix("… - S01E01E02-04"))
+    }
+
     @Test("Target evidence extracts only a media basename")
     func targetEvidence() {
         #expect(MPVRecentTitle.filename(fromTarget: "https://user:pass@example.com/Show.S01E01.mkv?secret=1") == "Show.S01E01.mkv")

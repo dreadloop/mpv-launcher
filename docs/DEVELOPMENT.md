@@ -40,7 +40,8 @@ Xcode setup before testing.
 ├── Package.swift              package and test targets
 ├── build.sh                   local .app bundle build
 ├── package-release.sh         verified app ZIP and checksums
-├── Tests/                     Swift Testing suites
+├── scripts/                   source-list and ZIP metadata verifiers
+├── Tests/                     Swift Testing suites and build/packaging regressions
 ├── docs/                      behavior, architecture, and development docs
 └── AGENTS.md                  agent-specific repository rules
 ```
@@ -58,11 +59,13 @@ Build the actual app bundle:
 
 This command:
 
-1. creates `mpv Launcher.app/Contents/MacOS` and `Contents/Resources`;
+1. checks that production sources match `Package.swift` and `build.sh`, then
+   creates a fresh temporary bundle in the output directory;
 2. copies `Info.plist` and the canonical `AppIcon.icns`;
 3. compiles the seven production Swift sources with optimization, Swift 6, the
-   active macOS SDK, and an `arm64-apple-macosx14.0` target; and
-4. asks LaunchServices to refresh the local app registration.
+   active macOS SDK, and an `arm64-apple-macosx14.0` target;
+4. replaces the previous recognized bundle only after compilation succeeds; and
+5. asks LaunchServices to refresh the local app registration.
 
 The result is ignored by Git and has only the linker's ad hoc signature. The
 build does not apply a Developer ID signature, notarize, package, or produce a
@@ -81,7 +84,16 @@ registration.
 For a staging build, use `./build.sh --output-dir DIR --no-register`. The output
 directory contains `mpv Launcher.app`; `--no-register` skips LaunchServices
 registration. The default command retains the repository-root bundle and local
-registration behavior.
+registration behavior. Compilation or publication failure preserves the previous
+app. Existing destinations with unexpected contents, types, symlinks, or bundle
+identity are refused without replacement. Fresh staging removes stale signature
+files and legacy executable capitalization. An output-directory lock prevents
+competing builds. If a run is forcibly stopped, confirm no build remains active
+before removing `.mpv-launcher-build.lock`. If restoration fails, the command
+prints the retained previous app's recovery path.
+
+`AppIcon.icns` is the packaged icon. `icon.png` and `icon.jpg` are reference
+artwork and are not included in the app.
 
 ### Adding or removing source files
 
@@ -91,7 +103,20 @@ Production sources are listed independently in:
 - `build.sh` in the `swiftc` invocation.
 
 Update both lists in the same change. A successful package build alone does not
-prove that the app-bundle build contains a new source.
+prove that the app-bundle build contains a new source. The bundle build runs
+`scripts/check-build-sources.pl` and rejects disagreement between both lists and
+root production Swift files. Run the checker directly with
+`perl scripts/check-build-sources.pl "$PWD"`.
+
+Build-script regressions use disposable directories and compiler/SDK stubs:
+
+```sh
+Tests/build-script-tests.sh
+```
+
+They exercise option parsing, source drift, occupied destinations, fresh assembly,
+locks, and preservation/rollback on failure. They do not compile or launch Swift;
+run the real build separately.
 
 ## Automated tests
 
@@ -158,17 +183,16 @@ implementation details or a numeric coverage target.
 
 ### Local Xcode selection
 
-The primary development machine has full Xcode installed as `Xcode-beta.app`,
-while `xcode-select` may still point to the standalone Command Line Tools. In
-that configuration, run the suite explicitly with:
+If `xcode-select` points to standalone Command Line Tools, select a full Xcode
+installation for Swift Testing. Alternatively, set `DEVELOPER_DIR` for that
+command, using the actual installed application path. For example:
 
 ```sh
-DEVELOPER_DIR=/Applications/Xcode-beta.app/Contents/Developer swift test
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ```
 
-The full suite has been verified with that toolchain. If Xcode is later selected
-globally or installed under another name, use the corresponding developer path
-or the normal `swift test` command.
+An installation with another name needs its corresponding developer path.
+When full Xcode is selected globally, use the normal `swift test` command.
 
 ## Manual smoke tests
 
@@ -211,6 +235,9 @@ Use the rows related to the code you changed:
 | Clipboard | Use an empty clipboard value while a launch is pending | The pending child is canceled; **No URL on clipboard** appears with no Retry button |
 | Cross-screen URL input | Use Open URL from history, loading, and failure; cancel the sheet | The sheet opens immediately; Cancel preserves the underlying page or launch |
 | Delayed drop | Begin a slow drop, then cancel or submit newer input | The stale callback cannot launch anything or replace the current screen |
+| URL field focus | Open the sheet, type without clicking the field, paste, then use Return or Escape | Initial focus and Paste return to the field; Return submits and Escape cancels |
+| History input replacement | Open URL from history, submit an invalid target, then use Back; repeat with a canceled launch | Returns to the launcher; canceling the sheet alone preserves history |
+| File URL authority | Submit mixed-case local/localhost file URLs and a nonlocal-host file URL, including shortcut values | Local files resolve; nonlocal authority is rejected rather than dropped |
 | Text editing | In the URL sheet field, use ⌘A, ⌘C, ⌘X, ⌘V, ⌘Z, ⇧⌘Z | Standard editing behavior applies; File-menu shortcuts and sheet Esc cancel still work |
 | Drag and drop | Drop several readable files | Provider order is preserved and the batch launches once |
 | Drop accessibility | Inspect the drop area with VoiceOver or Accessibility Inspector | One element is announced as “Drop files, folders, or links to open them in mpv,” with an explanatory hint and no button role |
@@ -226,7 +253,9 @@ Use the rows related to the code you changed:
 | Network extractor failure | Open a URL that produces a known yt-dlp error | Failure details include mpv's relevant warning or error without saving it |
 | Diagnostic success cleanup | Open a valid item after mpv emits an unrelated startup warning | Successful handoff is unchanged; launcher exits and leaves mpv running |
 | Reopen most recent | Accept a multi-item launch, accept an older launch, then use ⌘R and **File → Reopen Most Recent** | The complete newest batch reopens in order and remains at the top without a duplicate |
-| Recent history | Accept more than one launch, then use ⇧⌘R from the window and File menu | The in-window page opens newest-first; arrow keys move selection, Return opens, and Backspace removes the highlighted batch |
+| Recent history | Accept more than one launch, then use ⇧⌘R from the window and File menu | The in-window page opens newest-first; arrow keys work immediately after mounting; Return opens, Backspace removes, and Escape returns |
+| History row layout | Inspect long titles and subtitles, then focus/hover the remove control in light and dark appearance | Subtitle stays on one line; remove control has a 26-point target and descriptive accessibility label |
+| Loading accessibility | Inspect the loading spinner through accessibility while a slow target is pending | The spinner has an Opening label and the current status as its value; check announcements separately with VoiceOver |
 | History Back button | Click the arrow, the gap before the text, the text, and the button's padding in light and dark appearance, including after clearing history | The button has no visible background; its entire padded area returns to the launcher; the title stays centered and the header fits the fixed window |
 | Recent removal | Hover or keyboard-focus a recent row, remove it, then clear all | The × removes only that batch; **Clear History** leaves the page in its empty state |
 | Recent context menus | Right-click and Control-click single-target and mixed-batch rows, including a row other than the keyboard selection | The menu acts on the clicked row; batches have numbered target submenus in submitted order; dismissing the menu does not launch media |

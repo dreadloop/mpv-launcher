@@ -24,7 +24,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // before the application receives its first event. In particular, a
         // URL that caused a cold launch must not race handler registration.
         installURLEventHandler()
-        MPVTemporaryResourceReaper.reapStaleResources()
+        // Stale cleanup need not delay the first window. The reaper verifies
+        // age and ownership, so concurrent launches' fresh resources stay intact.
+        Task.detached(priority: .utility) {
+            MPVTemporaryResourceReaper.reapStaleResources()
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -45,9 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func application(_ application: NSApplication, open urls: [URL]) {
         guard !urls.isEmpty else { return }
         showLauncherWindow()
-        let targets = urls.map { url in
-            url.isFileURL ? url.path : url.absoluteString
-        }
+        let targets = urls.map(MPVProcessManager.inputTarget(from:))
         viewModel.launch(targets)
     }
 

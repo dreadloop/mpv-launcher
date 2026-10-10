@@ -22,11 +22,13 @@ observable behavior. This document explains how the implementation produces it.
 | `Package.swift` | Swift Package Manager targets used for compilation and tests |
 | `build.sh` | Optimized arm64 app-bundle assembly and LaunchServices registration |
 | `package-release.sh` | Fresh staging build, complete-bundle ad hoc signing, ZIP verification, and local versioned downloads |
+| `scripts/check-build-sources.pl` | Checks production source lists against each other and root Swift files |
 | `scripts/verify-release-zip.pl` | Local and central ZIP header checks that reject ownership metadata, comments, and build dates |
 | `Tests/` | Swift Testing suites and release-packaging regressions |
 
 There is no Xcode project. Any production source added or removed must be kept
-in sync in both `Package.swift` and `build.sh`.
+in sync in both `Package.swift` and `build.sh`. The bundle build runs the
+source-list checker before compilation.
 
 Packaging reuses `build.sh` with an explicit output directory and registration
 disabled. It leaves the source bundle identity and launch pipeline intact;
@@ -80,8 +82,9 @@ as the window button. **Reopen Most Recent** and the adjacent circular window
 button reopen the newest stored batch.
 **Open mpv Config Folder** remains in the **mpv Launcher** application menu.
 Both recent-launch controls are disabled when no accepted launch is stored.
-History navigation is additionally disabled during validation/process loading;
-it navigates directly from failure. See the product contract for drop behavior.
+Opening the history page is additionally disabled during validation/process
+loading; it navigates directly from failure. Reopen Most Recent remains enabled
+and replaces pending work. See the product contract for drop behavior.
 
 Finder file events and URL events reuse the same view model and batch pipeline.
 The delegate does not launch one process per target.
@@ -136,16 +139,20 @@ starts the existing startup timeout before any file loads.
 Retry retains the original history mode, including validation failures
 and mixed batches. The URL sheet is attached to the stable root view so File
 menu commands work from history, loading, and failure. Canceling URL entry
-preserves the underlying launch or page. Validation completion is deferred while
+preserves the underlying launch or page. Submitted input clears the history-page
+flag before validation, so later failure/cancellation returns to the launcher.
+Validation completion is deferred while
 a newer URL sheet is open, so it cannot dismiss the draft, start a process, or
 present a competing mixed-batch prompt. Sheet cancellation applies the retained
 result with its original session ID and history mode; new input/shutdown
 clears it before dismissing the sheet.
 
 Drag providers load asynchronously. `DropTargetLoader` first requests a URL
-object, converts file URLs to paths, and falls back to plain text when needed.
+object, preserves its absolute string and authority, and falls back to plain
+text when needed.
 `DropAccumulator` preserves provider order by recording each result at its
-original index and launches only after all providers finish. The resulting
+original index and launches only after all providers finish. It accepts each
+index once, so repeated callbacks cannot decrement the outstanding count twice. The resulting
 strings use general target normalization, so a plain-text drop does not gain an
 implicit web scheme.
 
@@ -352,14 +359,14 @@ structured reason; on success or cancellation it is discarded. Because the
 text may repeat private paths or URLs supplied to mpv, it is never persisted.
 
 Failures that occur before the IPC connection is established additionally
-include a bounded tail of mpv's captured stdout/stderr — at most 16 KiB,
-decoded without splitting multi-byte characters — under an “mpv startup
-output:” heading. This is what makes configuration parse errors, unknown
+include a bounded tail of mpv's captured stdout/stderr (at most 16 KiB,
+decoded without splitting multi-byte characters) under an "mpv startup
+output:" heading. This is what makes configuration parse errors, unknown
 options, and startup crashes visible. Failures after connection use only the
 warning and error log events so the same text never appears twice; mpv echoes
 those events on its terminal streams too. Captured bytes are discarded on completion.
 A crash can leave the IPC directory behind, so the next launcher startup
-best-effort removes verified `mpvl-<uid>-<UUID>` directories whose newest
+best-effort removes, on a detached utility task, verified `mpvl-<uid>-<UUID>` directories whose newest
 directory or expected-child timestamp is more than 24 hours old. The only
 expected child is `ipc.sock`; directories containing other entries remain
 untouched.
@@ -426,7 +433,7 @@ protocol limit still applies to every received frame, including a pathological
 individual title or display-tag value.
 
 `MPVRecentTitle.Sources` retains only media title, filename, metadata title, show
-name, season number, and episode number. Construction and decoding sanitise and
+name, season number, and episode number. Construction and decoding sanitize and
 bound each optional field independently; malformed metadata cannot invalidate a
 required target batch. The pure resolver distinguishes absent, invalid, and
 parsed episode evidence. It validates complete tokens before formatting their
@@ -441,7 +448,7 @@ token. The resolver accepts an injectable `currentYear` for deterministic tests;
 production uses the current calendar year.
 Independent descriptive media titles retain precedence over filename evidence.
 For a movie title with a recognised release suffix, the resolver compares its
-separator-normalised stem with the filename. Only matching stems that produce
+separator-normalized stem with the filename. Only matching stems that produce
 the same cleaned movie title can prefer an embedded metadata title or the cleaned
 filename. Spaced release-name parsing is limited to this comparison and embedded
 metadata that resolves to the same movie title and year as the filename. Other
@@ -500,7 +507,11 @@ do not supply an acknowledgement that Finder displayed the item.
   `@MainActor`.
 - Each observing launch holds a user-initiated `ProcessInfo` activity so App Nap
   cannot suspend the five-second IPC deadline or delay load observation. Every
-  terminal path ends that activity.
+  terminal path ends that activity. A separate activity belongs to the pending
+  child's termination grace task. It ends when child exit cancels the task or
+  escalation finishes.
+- Stale-resource reaping runs off the main actor so filesystem enumeration
+  cannot delay the first window.
 - The blocking Unix-socket read loop lives in a detached task.
 - Cross-actor queries and IPC events use `await`.
 - Process termination callbacks hop explicitly back to `MainActor`.

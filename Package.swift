@@ -42,7 +42,7 @@ let package = Package(
             name: "MPVLauncherTests",
             dependencies: ["MPVLauncher", "FakeMPV"],
             path: "Tests",
-            exclude: ["FakeMPV", "package-release-tests.sh"]
+            exclude: ["FakeMPV", "package-release-tests.sh", "build-script-tests.sh"]
         )
     ]
 )
