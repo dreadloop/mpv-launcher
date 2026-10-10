@@ -569,7 +569,7 @@ final class LauncherViewModel: ObservableObject {
                             description: "Dropped items",
                             error: MPVLaunchFailure(
                                 title: "Couldn’t read dropped items",
-                                message: "MPV Launcher couldn’t obtain every file, URL, or text item from that drop.",
+                                message: "mpv Launcher couldn’t obtain every file, URL, or text item from that drop.",
                                 details: result.errorDescription
                             )
                         )
@@ -693,7 +693,7 @@ final class LauncherViewModel: ObservableObject {
             )
         } catch {
             showConfigDirectoryError(
-                "MPV Launcher couldn’t create “\(mpvConfigDirectory.path)”.\n\n\(error.localizedDescription)"
+                "mpv Launcher couldn’t create “\(mpvConfigDirectory.path)”.\n\n\(error.localizedDescription)"
             )
             return
         }

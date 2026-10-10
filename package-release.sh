@@ -9,7 +9,7 @@ fi
 
 SOURCE_DIR=$(cd "$(dirname "$0")" && pwd -P)
 DIST_DIR="$SOURCE_DIR/dist"
-APP_NAME="MPV Launcher.app"
+APP_NAME="mpv Launcher.app"
 PLIST="$SOURCE_DIR/Info.plist"
 plist_value() { /usr/libexec/PlistBuddy -c "Print :$1" "$2"; }
 VERSION=$(plist_value CFBundleShortVersionString "$PLIST")
@@ -69,7 +69,8 @@ PAYLOAD_DIR="$WORK_DIR/downloads"
 STAGING_DIR="$WORK_DIR/build"
 EXTRACT_DIR="$WORK_DIR/extracted with spaces"
 mkdir "$PAYLOAD_DIR" "$STAGING_DIR" "$EXTRACT_DIR"
-ARCHIVE_NAME="MPV-Launcher-$VERSION-macos-arm64.zip"
+ARCHIVE_NAME="mpv-launcher-$VERSION-macos-arm64.zip"
+LEGACY_ARCHIVE_NAME="MPV-Launcher-$VERSION-macos-arm64.zip"
 
 # An occupied destination must contain only this command's two generated files.
 # This prevents a rebuild from removing unrelated work or following symlinks.
@@ -79,22 +80,28 @@ check_previous_downloads() {
         return 1
     fi
     if [ -d "$FINAL_DIR" ]; then
-        local actual expected
+        local actual expected previous_archive="$ARCHIVE_NAME"
         actual=$(cd "$FINAL_DIR" && find . -print | LC_ALL=C sort)
         expected=$(printf '%s\n' . "./$ARCHIVE_NAME" ./SHA256SUMS | LC_ALL=C sort)
+        # A draft from before the name change is still this command's output.
+        # Accept it only before replacement; the final download must use the new name.
+        if [ "${1:-}" = allow-legacy ] && [ "$actual" != "$expected" ]; then
+            previous_archive="$LEGACY_ARCHIVE_NAME"
+            expected=$(printf '%s\n' . "./$previous_archive" ./SHA256SUMS | LC_ALL=C sort)
+        fi
         if [ "$actual" != "$expected" ] ||
-           [ -L "$FINAL_DIR/$ARCHIVE_NAME" ] || [ ! -f "$FINAL_DIR/$ARCHIVE_NAME" ] ||
+           [ -L "$FINAL_DIR/$previous_archive" ] || [ ! -f "$FINAL_DIR/$previous_archive" ] ||
            [ -L "$FINAL_DIR/SHA256SUMS" ] || [ ! -f "$FINAL_DIR/SHA256SUMS" ]; then
             echo "The release destination contains unexpected files; leave it untouched." >&2
             return 1
         fi
     fi
 }
-check_previous_downloads
+check_previous_downloads allow-legacy
 
 "$SOURCE_DIR/build.sh" --output-dir "$STAGING_DIR" --no-register
 APP="$STAGING_DIR/$APP_NAME"
-chmod 755 "$APP" "$APP/Contents" "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/MacOS/MPV Launcher"
+chmod 755 "$APP" "$APP/Contents" "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/MacOS/mpv Launcher"
 chmod 644 "$APP/Contents/Info.plist" "$APP/Contents/Resources/AppIcon.icns"
 /usr/bin/codesign --force --sign - --timestamp=none "$APP"
 chmod 755 "$APP/Contents/_CodeSignature"
@@ -104,14 +111,14 @@ verify_bundle() {
     local bundle="$1" actual expected
     actual=$(cd "$bundle" && find . -print | LC_ALL=C sort)
     expected=$(printf '%s\n' . ./Contents ./Contents/Info.plist ./Contents/MacOS \
-        './Contents/MacOS/MPV Launcher' ./Contents/Resources ./Contents/Resources/AppIcon.icns \
+        './Contents/MacOS/mpv Launcher' ./Contents/Resources ./Contents/Resources/AppIcon.icns \
         ./Contents/_CodeSignature ./Contents/_CodeSignature/CodeResources | LC_ALL=C sort)
     if [ "$actual" != "$expected" ] || [ -n "$(find "$bundle" -type l -print)" ]; then
         echo "Unexpected release bundle contents." >&2
         return 1
     fi
     local file
-    for file in Contents/Info.plist 'Contents/MacOS/MPV Launcher' \
+    for file in Contents/Info.plist 'Contents/MacOS/mpv Launcher' \
         Contents/Resources/AppIcon.icns Contents/_CodeSignature/CodeResources; do
         if [ ! -f "$bundle/$file" ]; then echo "Missing bundle file: $file" >&2; return 1; fi
     done
@@ -119,19 +126,21 @@ verify_bundle() {
     for directory in . Contents Contents/MacOS Contents/Resources Contents/_CodeSignature; do
         [ "$(stat -f '%Lp' "$bundle/$directory")" = 755 ]
     done
-    [ "$(stat -f '%Lp' "$bundle/Contents/MacOS/MPV Launcher")" = 755 ]
+    [ "$(stat -f '%Lp' "$bundle/Contents/MacOS/mpv Launcher")" = 755 ]
     for file in Contents/Info.plist Contents/Resources/AppIcon.icns Contents/_CodeSignature/CodeResources; do
         [ "$(stat -f '%Lp' "$bundle/$file")" = 644 ]
     done
     /usr/bin/plutil -lint "$bundle/Contents/Info.plist"
+    [ "$(plist_value CFBundleName "$bundle/Contents/Info.plist")" = "mpv Launcher" ]
+    [ "$(plist_value CFBundleExecutable "$bundle/Contents/Info.plist")" = "mpv Launcher" ]
     [ "$(plist_value CFBundleShortVersionString "$bundle/Contents/Info.plist")" = "$VERSION" ]
     [ "$(plist_value CFBundleVersion "$bundle/Contents/Info.plist")" = "$BUILD_NUMBER" ]
     [ "$(plist_value CFBundleIdentifier "$bundle/Contents/Info.plist")" = "$BUNDLE_ID" ]
     [ "$(plist_value LSMinimumSystemVersion "$bundle/Contents/Info.plist")" = "$MINIMUM_MACOS" ]
-    [ "$(/usr/bin/lipo -archs "$bundle/Contents/MacOS/MPV Launcher")" = "arm64" ]
-    [ "$(/usr/bin/otool -l "$bundle/Contents/MacOS/MPV Launcher" |
+    [ "$(/usr/bin/lipo -archs "$bundle/Contents/MacOS/mpv Launcher")" = "arm64" ]
+    [ "$(/usr/bin/otool -l "$bundle/Contents/MacOS/mpv Launcher" |
         awk '/cmd LC_BUILD_VERSION/ { build=1; next } build && $1 == "minos" { minimum=$2; build=0 } END { print minimum }')" = "$MINIMUM_MACOS" ]
-    [ -x "$bundle/Contents/MacOS/MPV Launcher" ]
+    [ -x "$bundle/Contents/MacOS/mpv Launcher" ]
     /usr/bin/codesign --verify --deep --strict "$bundle"
     /usr/bin/codesign --display --verbose=2 "$bundle" 2>&1 | grep -x 'Signature=adhoc' > /dev/null
 }
@@ -149,7 +158,7 @@ TZ=UTC find "$APP" -exec /usr/bin/touch -t 198001010000 {} +
 EXTRACTED_APP="$EXTRACT_DIR/$APP_NAME"
 [ "$(find "$EXTRACT_DIR" -mindepth 1 -maxdepth 1 -print)" = "$EXTRACTED_APP" ]
 verify_bundle "$EXTRACTED_APP"
-for file in Contents/Info.plist 'Contents/MacOS/MPV Launcher' \
+for file in Contents/Info.plist 'Contents/MacOS/mpv Launcher' \
     Contents/Resources/AppIcon.icns Contents/_CodeSignature/CodeResources; do
     cmp "$APP/$file" "$EXTRACTED_APP/$file"
     [ "$(stat -f '%Lp' "$APP/$file")" = "$(stat -f '%Lp' "$EXTRACTED_APP/$file")" ]
@@ -157,7 +166,7 @@ done
 chmod 755 "$PAYLOAD_DIR"
 chmod 644 "$PAYLOAD_DIR/$ARCHIVE_NAME" "$PAYLOAD_DIR/SHA256SUMS"
 
-check_previous_downloads
+check_previous_downloads allow-legacy
 if [ -d "$FINAL_DIR" ]; then
     PREVIOUS_DIR="$WORK_DIR/previous"
     mv "$FINAL_DIR" "$PREVIOUS_DIR"

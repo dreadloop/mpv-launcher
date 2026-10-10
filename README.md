@@ -1,6 +1,6 @@
-# MPV Launcher
+# mpv Launcher
 
-MPV Launcher is a small native macOS front end for opening files, folders,
+mpv Launcher is a small native macOS front end for opening files, folders,
 playlists, and network URLs in [mpv](https://mpv.io/). It validates the input,
 starts mpv, waits until mpv has accepted at least one target, and then gets out
 of the way.
@@ -47,7 +47,7 @@ Xcode installation. Neither is needed to use a packaged app.
    shasum -a 256 -c SHA256SUMS
    ```
 
-3. Double-click the ZIP in Finder, then move `MPV Launcher.app` to
+3. Double-click the ZIP in Finder, then move `mpv Launcher.app` to
    `/Applications` and open it.
 
 The packaged app is ad hoc signed, without a Developer ID certificate or
@@ -62,10 +62,10 @@ From the repository root:
 
 ```sh
 ./build.sh
-open "MPV Launcher.app"
+open "mpv Launcher.app"
 ```
 
-The script creates `MPV Launcher.app` in the repository. Move that bundle to
+The script creates `mpv Launcher.app` in the repository. Move that bundle to
 `/Applications` if you want it available system-wide or in Finder's **Open
 With** menu.
 
@@ -93,7 +93,7 @@ It produces a versioned ZIP and `SHA256SUMS` under Git-ignored `dist/`. For
 version `1.0`, the files are:
 
 ```text
-dist/v1.0/MPV-Launcher-1.0-macos-arm64.zip
+dist/v1.0/mpv-launcher-1.0-macos-arm64.zip
 dist/v1.0/SHA256SUMS
 ```
 
@@ -117,7 +117,7 @@ before sharing a download.
 You can also:
 
 - drop files, folders, or links onto the drop area;
-- use **Open With → MPV Launcher** in Finder;
+- use **Open With → mpv Launcher** in Finder;
 - drag a link from a browser address bar onto the launcher's Dock icon; or
 - click **Open mpv Config Folder** to reveal `~/.config/mpv`. If the directory
   does not exist, the app asks before creating it.
@@ -147,7 +147,7 @@ the launch first to browse history.
 
 ### Accepted input
 
-MPV Launcher checks that local paths exist and are readable. It does not decide
+mpv Launcher checks that local paths exist and are readable. It does not decide
 whether mpv supports a particular file, directory layout, playlist, codec, or
 URL service; mpv remains the authority on media compatibility.
 
@@ -175,7 +175,7 @@ macOS a separate player identity while retaining monitored startup and Cancel.
 
 ## Privacy
 
-MPV Launcher contains no telemetry and makes no network requests itself.
+mpv Launcher contains no telemetry and makes no network requests itself.
 Network access and playback are performed by the separate mpv process.
 
 After mpv accepts a launch, the app stores up to ten complete resolved target
@@ -188,7 +188,7 @@ use **Clear History** there to remove the entire history. Labels use captured
 title sources when available, otherwise a filename or redacted target label.
 Older title-only metadata is ignored.
 
-While a launch is pending, MPV Launcher keeps a small in-memory tail of mpv
+While a launch is pending, mpv Launcher keeps a small in-memory tail of mpv
 warning and error messages. It displays that text only if the launch fails and
 does not save it. Startup stdout/stderr also use bounded in-memory capture; unusually
 large bursts can lose diagnostic output. Diagnostic text can still contain
@@ -212,7 +212,7 @@ FTP(S), RTMP, and RTSP URLs also need a host name.
 
 ### mpv starts but the launcher reports a failure
 
-MPV Launcher requires mpv's JSON IPC socket to observe whether a target loads.
+mpv Launcher requires mpv's JSON IPC socket to observe whether a target loads.
 The app reports a failure if that socket never appears within five seconds, if
 a lost connection cannot be restored within five seconds before acceptance,
 if every playlist entry fails, or if mpv exits before accepting a target. When
@@ -246,7 +246,7 @@ an unusable executable or a failure to create the actual player process.
 
 Move the built bundle to `/Applications`, launch it once, or rebuild it so the
 build script can register it with LaunchServices. The document registration is
-broad, and `.webloc` shortcuts appear under **Open With → MPV Launcher** after
+broad, and `.webloc` shortcuts appear under **Open With → mpv Launcher** after
 that registration; mpv still determines whether a resolved target is playable.
 
 ## Project documentation

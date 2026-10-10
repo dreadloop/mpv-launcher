@@ -17,7 +17,23 @@ struct MainMenuTests {
         let delegate = AppDelegate()
         let menu = MPVLauncherApp.makeMainMenu(target: delegate)
         let titles = menu.items.compactMap { $0.submenu?.title }
-        #expect(titles == ["MPV Launcher", "File", "Edit"])
+        #expect(titles == ["mpv Launcher", "File", "Edit"])
+    }
+
+    @Test("App menu names the launcher and preserves standard About and Quit actions")
+    func applicationMenuActions() throws {
+        let delegate = AppDelegate()
+        let menu = MPVLauncherApp.makeMainMenu(target: delegate)
+        let applicationMenu = try #require(menu.items.first?.submenu)
+        let items = applicationMenu.items.filter { !$0.isSeparatorItem }
+        #expect(items.map(\.title) == [
+            "About mpv Launcher", "Open mpv Config Folder", "Quit mpv Launcher"
+        ])
+        #expect(items.first?.action == #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
+        let quit = try #require(items.last)
+        #expect(quit.action == #selector(NSApplication.terminate(_:)))
+        #expect(quit.keyEquivalent == "q")
+        #expect(quit.keyEquivalentModifierMask == [.command])
     }
 
     @Test("File menu keeps its launcher actions")

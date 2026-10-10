@@ -13,14 +13,14 @@ TEST_ROOT="$WORK_DIR/source with spaces"
 mkdir "$TEST_ROOT" "$WORK_DIR/fixture"
 /usr/bin/perl "$SOURCE_DIR/scripts/verify-release-zip.pl" "$ARCHIVE"
 /usr/bin/ditto -x -k "$ARCHIVE" "$WORK_DIR/fixture"
-export MPV_PACKAGE_TEST_APP="$WORK_DIR/fixture/MPV Launcher.app"
+export MPV_PACKAGE_TEST_APP="$WORK_DIR/fixture/mpv Launcher.app"
 /usr/bin/codesign --verify --deep --strict "$MPV_PACKAGE_TEST_APP"
 cp -X "$SOURCE_DIR/package-release.sh" "$TEST_ROOT/"
 mkdir "$TEST_ROOT/scripts"
 cp -X "$SOURCE_DIR/scripts/verify-release-zip.pl" "$TEST_ROOT/scripts/"
 cp -X "$MPV_PACKAGE_TEST_APP/Contents/Info.plist" "$TEST_ROOT/Info.plist"
 VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$TEST_ROOT/Info.plist")
-ARCHIVE_NAME="MPV-Launcher-$VERSION-macos-arm64.zip"
+ARCHIVE_NAME="mpv-launcher-$VERSION-macos-arm64.zip"
 FINAL_DIR="$TEST_ROOT/dist/v$VERSION"
 
 # Substitute only compilation. Signing, archiving, extraction, validation, and
@@ -32,13 +32,19 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")" && pwd -P)
 failure=$(cat "$root/failure" 2>/dev/null || true)
 if [ "$failure" = build ]; then exit 1; fi
-app="$2/MPV Launcher.app"
+app="$2/mpv Launcher.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp -X "$MPV_PACKAGE_TEST_APP/Contents/MacOS/MPV Launcher" "$app/Contents/MacOS/"
+cp -X "$MPV_PACKAGE_TEST_APP/Contents/MacOS/mpv Launcher" "$app/Contents/MacOS/"
 cp -X "$MPV_PACKAGE_TEST_APP/Contents/Resources/AppIcon.icns" "$app/Contents/Resources/"
 cp -X "$root/Info.plist" "$app/Contents/Info.plist"
 if [ "$failure" = version ]; then
     /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 999' "$app/Contents/Info.plist"
+fi
+if [ "$failure" = name ]; then
+    /usr/libexec/PlistBuddy -c 'Set :CFBundleName Incorrect Name' "$app/Contents/Info.plist"
+fi
+if [ "$failure" = executable ]; then
+    /usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable Missing Executable' "$app/Contents/Info.plist"
 fi
 if [ "$failure" = extra ]; then printf 'unexpected' > "$app/Contents/extra.txt"; fi
 if [ "$failure" = symlink ]; then
@@ -106,11 +112,18 @@ fi
 
 run_package
 (cd "$FINAL_DIR" && /usr/bin/shasum -a 256 -c SHA256SUMS)
+# A previous local draft with the old archive spelling migrates on rebuild.
+LEGACY_ARCHIVE_NAME="MPV-Launcher-$VERSION-macos-arm64.zip"
+/bin/mv "$FINAL_DIR/$ARCHIVE_NAME" "$FINAL_DIR/$LEGACY_ARCHIVE_NAME"
+(cd "$FINAL_DIR" && /usr/bin/shasum -a 256 "$LEGACY_ARCHIVE_NAME" > SHA256SUMS)
+run_package
+[ "$(find "$FINAL_DIR" -maxdepth 1 -name '*.zip' -exec basename {} \;)" = "$ARCHIVE_NAME" ]
+(cd "$FINAL_DIR" && /usr/bin/shasum -a 256 -c SHA256SUMS)
 # Rebuilding the same version is an ordinary local-draft operation.
 run_package
 cp "$FINAL_DIR/$ARCHIVE_NAME" "$WORK_DIR/previous.zip"
 cp "$FINAL_DIR/SHA256SUMS" "$WORK_DIR/previous-checksums"
-for failure in build version extra symlink; do
+for failure in build version name executable extra symlink; do
     printf '%s\n' "$failure" > "$TEST_ROOT/failure"
     expect_failure
     check_unchanged

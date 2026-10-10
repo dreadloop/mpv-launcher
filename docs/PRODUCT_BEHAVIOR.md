@@ -1,6 +1,6 @@
 # Product behavior
 
-This document is the behavioral contract for MPV Launcher. It describes what
+This document is the behavioral contract for mpv Launcher. It describes what
 the current implementation does, including edge cases that are easy to lose
 during a refactor. It is not a roadmap.
 
@@ -9,7 +9,7 @@ steps, see [Development](DEVELOPMENT.md).
 
 ## Core contract
 
-Given one or more candidate targets, MPV Launcher:
+Given one or more candidate targets, mpv Launcher:
 
 1. normalizes input according to its entry point;
 2. resolves `.webloc` files;
@@ -20,12 +20,12 @@ Given one or more candidate targets, MPV Launcher:
 7. closes only after mpv loads at least one target; and
 8. otherwise remains open and presents an actionable error.
 
-MPV Launcher validates the shape and accessibility of a target. mpv decides
+mpv Launcher validates the shape and accessibility of a target. mpv decides
 whether the media itself is supported.
 
 ## UI copy conventions
 
-The app's name is **MPV Launcher**. References to the separate player use
+The app's name is **mpv Launcher**. References to the separate player use
 **mpv**, including at the start of a sentence and in headings or controls.
 Names such as Finder and macOS, and acronyms such as URL and IPC, retain their
 standard spelling.
@@ -190,12 +190,12 @@ a target. After that:
   if an earlier playlist entry failed but a later one loaded.
 
 On success, observers and the temporary IPC resources are removed, the target
-list is stored when appropriate, and MPV Launcher terminates. The mpv process is
+list is stored when appropriate, and mpv Launcher terminates. The mpv process is
 left running.
 
 The player is identified as **mpv**. Dock **Show in Finder** reveals its managed
 `mpv.app` under `~/Library/Application Support/MPV Launcher Players/`, rather
-than `MPV Launcher.app`; automatic recovery can use the sibling
+than `mpv Launcher.app`; automatic recovery can use the sibling
 `MPV Launcher Recovery Players` folder. This small bundle links to the installed mpv executable;
 it contains no second copy of mpv and does not change mpv's configuration.
 
@@ -462,7 +462,7 @@ makes the app appear in **Open With**, Dock-icon drops, and drag-to-Dock.
 Both identifiers are declared because system versions differ on which one they
 assign to `.webloc`; unknown identifiers are ignored. The rank stays
 **Alternate** so double-clicking a `.webloc` still opens it in the default
-browser, while **Open With → MPV Launcher** resolves the URL through the same
+browser, while **Open With → mpv Launcher** resolves the URL through the same
 pipeline as a window drop.
 
 The Dock accepts a browser link dragged onto the icon only because the bundle

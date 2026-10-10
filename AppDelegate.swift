@@ -134,7 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let contentController = NSHostingController(rootView: ContentView(viewModel: viewModel))
         let window = NSWindow(contentViewController: contentController)
-        window.title = "MPV Launcher"
+        window.title = "mpv Launcher"
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true

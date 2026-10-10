@@ -12,7 +12,7 @@ let package = Package(
                 "AppIcon.icns",
                 "AGENTS.md",
                 "Info.plist",
-                "MPV Launcher.app",
+                "mpv Launcher.app",
                 "README.md",
                 "Tests",
                 "build.sh",

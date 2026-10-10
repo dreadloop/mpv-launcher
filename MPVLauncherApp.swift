@@ -14,10 +14,10 @@ enum MPVLauncherApp {
     static func makeMainMenu(target: AppDelegate) -> NSMenu {
         let mainMenu = NSMenu()
         let applicationMenuItem = NSMenuItem()
-        let applicationMenu = NSMenu(title: "MPV Launcher")
+        let applicationMenu = NSMenu(title: "mpv Launcher")
 
         applicationMenu.addItem(
-            withTitle: "About MPV Launcher",
+            withTitle: "About mpv Launcher",
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: ""
         )
@@ -32,7 +32,7 @@ enum MPVLauncherApp {
         )
         applicationMenu.addItem(.separator())
         applicationMenu.addItem(
-            withTitle: "Quit MPV Launcher",
+            withTitle: "Quit mpv Launcher",
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         )

@@ -1,6 +1,6 @@
 # Development
 
-This guide covers the working loop for changing MPV Launcher. Read
+This guide covers the working loop for changing mpv Launcher. Read
 [Product behavior](PRODUCT_BEHAVIOR.md) before modifying launch, validation,
 persistence, or lifecycle code, and use [Architecture](ARCHITECTURE.md) for the
 component boundaries.
@@ -58,7 +58,7 @@ Build the actual app bundle:
 
 This command:
 
-1. creates `MPV Launcher.app/Contents/MacOS` and `Contents/Resources`;
+1. creates `mpv Launcher.app/Contents/MacOS` and `Contents/Resources`;
 2. copies `Info.plist` and the canonical `AppIcon.icns`;
 3. compiles the seven production Swift sources with optimization, Swift 6, the
    active macOS SDK, and an `arm64-apple-macosx14.0` target; and
@@ -71,7 +71,7 @@ universal binary.
 Run it with:
 
 ```sh
-open "MPV Launcher.app"
+open "mpv Launcher.app"
 ```
 
 `swift build` can compile the package target, but it does not replace the bundle
@@ -79,7 +79,7 @@ build: it does not assemble the production `Info.plist`, icon, or LaunchServices
 registration.
 
 For a staging build, use `./build.sh --output-dir DIR --no-register`. The output
-directory contains `MPV Launcher.app`; `--no-register` skips LaunchServices
+directory contains `mpv Launcher.app`; `--no-register` skips LaunchServices
 registration. The default command retains the repository-root bundle and local
 registration behavior.
 
@@ -256,7 +256,7 @@ Use the rows related to the code you changed:
 | Finder integration | Use **Open With** on a media file | Existing/new launcher window handles the file |
 | Bundle recovery | With isolated storage/history, damage a slot, then separately block the primary root | Verified recovery and secondary bundles retain mpv identity and Finder location; reuse adds no further slots; failed recovery preserves history |
 | Player identity | Open a video through the built launcher, then inspect mpv's Dock name and **Options → Show in Finder** | mpv is named **mpv**; Finder reveals the managed `mpv.app`, whose executable links to the discovered mpv; launcher exits and player remains alive |
-| `.webloc` via Finder | Right-click an internet shortcut and choose **Open With → MPV Launcher** (app must be in `/Applications` or freshly rebuilt) | The app is listed; opening it resolves the URL, sends it to mpv, and stores the resolved value |
+| `.webloc` via Finder | Right-click an internet shortcut and choose **Open With → mpv Launcher** (app must be in `/Applications` or freshly rebuilt) | The app is listed; opening it resolves the URL, sends it to mpv, and stores the resolved value |
 | `.webloc` via Dock | Drag a `.webloc` file onto the launcher's Dock icon | Same resolution and storage as the window drop |
 | `.webloc` default unchanged | Double-click a `.webloc` in Finder | It still opens in the default browser; the launcher never takes over the default handler |
 | App shutdown | Close the launcher while a target is pending | Pending child is terminated and IPC temp files are removed |
@@ -352,7 +352,7 @@ and checksum before publishing the generated files locally. For version `1.0`,
 the output is:
 
 ```text
-dist/v1.0/MPV-Launcher-1.0-macos-arm64.zip
+dist/v1.0/mpv-launcher-1.0-macos-arm64.zip
 dist/v1.0/SHA256SUMS
 ```
 
@@ -370,7 +370,7 @@ commit, tag, create a GitHub release, or upload files.
 Run packaging regressions against a generated ZIP:
 
 ```sh
-Tests/package-release-tests.sh dist/v1.0/MPV-Launcher-1.0-macos-arm64.zip
+Tests/package-release-tests.sh dist/v1.0/mpv-launcher-1.0-macos-arm64.zip
 ```
 
 The checks use disposable directories and the compiled ZIP as a fixture. They

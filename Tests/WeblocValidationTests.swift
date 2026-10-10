@@ -106,7 +106,7 @@ struct WeblocValidationTests {
 
         let failure = try #require(validationFailure(for: file))
         #expect(failure.title == "Internet shortcut is too large")
-        #expect(failure.details == "MPV Launcher accepts .webloc files up to 1 MB.")
+        #expect(failure.details == "mpv Launcher accepts .webloc files up to 1 MB.")
     }
 
     @Test("Rejects a shortcut FIFO without waiting for a writer")

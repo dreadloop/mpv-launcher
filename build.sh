@@ -30,13 +30,28 @@ mkdir -p "$OUTPUT_DIR"
 OUTPUT_DIR=$(cd "$OUTPUT_DIR" && pwd -P)
 cd "$SOURCE_DIR"
 
-APP_NAME="MPV Launcher"
+APP_NAME="mpv Launcher"
 BUNDLE_DIR="${OUTPUT_DIR}/${APP_NAME}.app"
+
+# Case-insensitive volumes retain existing directory-entry spelling. Rename
+# only an old spelling that aliases this output, leaving distinct bundles alone.
+LEGACY_BUNDLE_DIR="${OUTPUT_DIR}/MPV Launcher.app"
+if [ ! -L "$LEGACY_BUNDLE_DIR" ] && [ -d "$LEGACY_BUNDLE_DIR" ] &&
+   [ "$LEGACY_BUNDLE_DIR" -ef "$BUNDLE_DIR" ]; then
+    /bin/mv "$LEGACY_BUNDLE_DIR" "$BUNDLE_DIR"
+fi
 
 echo "🔨 Building ${APP_NAME}..."
 
 mkdir -p "${BUNDLE_DIR}/Contents/MacOS"
 mkdir -p "${BUNDLE_DIR}/Contents/Resources"
+
+LEGACY_EXECUTABLE="${BUNDLE_DIR}/Contents/MacOS/MPV Launcher"
+EXECUTABLE="${BUNDLE_DIR}/Contents/MacOS/${APP_NAME}"
+if [ ! -L "$LEGACY_EXECUTABLE" ] && [ -f "$LEGACY_EXECUTABLE" ] &&
+   [ "$LEGACY_EXECUTABLE" -ef "$EXECUTABLE" ]; then
+    /bin/mv "$LEGACY_EXECUTABLE" "$EXECUTABLE"
+fi
 
 # Keep compiler modules outside the project path. macOS paths are
 # case-insensitive, but Swift's module cache records path spelling; sharing a

@@ -5,7 +5,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleExecutable</key>
-    <string>MPV Launcher</string>
+    <string>mpv Launcher</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
@@ -13,7 +13,7 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>MPV Launcher</string>
+    <string>mpv Launcher</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -75,7 +75,7 @@
     <array>
         <dict>
             <key>CFBundleURLName</key>
-            <string>MPV Launcher Web URL</string>
+            <string>mpv Launcher Web URL</string>
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>mpv</string>
@@ -84,7 +84,7 @@
 
         <dict>
             <key>CFBundleURLName</key>
-            <string>MPV Launcher Web Link</string>
+            <string>mpv Launcher Web Link</string>
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>http</string>

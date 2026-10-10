@@ -1,6 +1,6 @@
 # Architecture
 
-MPV Launcher is a Swift 6, SwiftUI/AppKit macOS app with no third-party
+mpv Launcher is a Swift 6, SwiftUI/AppKit macOS app with no third-party
 dependencies. It builds a conventional `.app` bundle with a small SwiftUI
 surface and launches mpv as a separate child process.
 
@@ -66,7 +66,7 @@ user left it; only first creation centers it on the main screen.
 Closing the last window terminates the app. Because the entry point does not
 declare a SwiftUI `Settings` scene, the app has neither a blank Settings window
 nor a Settings command. It installs a minimal native application menu with
-About and the standard **Quit MPV Launcher** (**Command-Q**) command. A
+About and the standard **Quit mpv Launcher** (**Command-Q**) command. A
 standard **Edit** menu follows **File**; its nil-target Undo, Redo, Cut,
 Copy, Paste, Delete, and Select All items resolve through the responder
 chain so standard keyboard text editing works in SwiftUI text fields and
@@ -78,7 +78,7 @@ and **Reopen Most Recent** (**Command-R**).
 **Recently Opened** opens the same in-window history page
 as the window button. **Reopen Most Recent** and the adjacent circular window
 button reopen the newest stored batch.
-**Open mpv Config Folder** remains in the **MPV Launcher** application menu.
+**Open mpv Config Folder** remains in the **mpv Launcher** application menu.
 Both recent-launch controls are disabled when no accepted launch is stored.
 History navigation is additionally disabled during validation/process loading;
 it navigates directly from failure. See the product contract for drop behavior.
@@ -228,6 +228,10 @@ structured path/cause diagnostics. Displayed details summarize exhausted roots
 with three examples and an omitted count, retaining every underlying cause in
 memory and displaying relevant recovery guidance once. There is no
 raw-executable fallback.
+
+The storage folders retain their original names after the app's rename to
+mpv Launcher so existing bundles and Dock pins remain usable. Bundle identifiers
+and preference keys also remain unchanged.
 
 The launch session also removes inherited `__CFBundleIdentifier` and
 `XPC_SERVICE_NAME` hints. Playback/configuration/proxy settings remain intact.

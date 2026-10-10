@@ -735,7 +735,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         let result = identity.map { signalChild($0, SIGTERM) }
         if result != .sent, result != .exitedOrReplaced {
             if let result { Self.reportSignalFailure(result) }
-            else { NSLog("MPV Launcher: child identity capture failed; force-stop is disabled.") }
+            else { NSLog("mpv Launcher: child identity capture failed; force-stop is disabled.") }
             // Foundation owns its immediate signaling/reaping synchronization.
             // Never substitute a delayed raw-PID kill for identity-safe signaling.
             process.terminate()
@@ -763,9 +763,9 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         switch result {
         case .sent, .exitedOrReplaced: break
         case .unavailable:
-            NSLog("MPV Launcher: identity-safe forced termination is unavailable on this macOS version.")
+            NSLog("mpv Launcher: identity-safe forced termination is unavailable on this macOS version.")
         case .failed(let code):
-            NSLog("MPV Launcher: child signal failed with error %d.", code)
+            NSLog("mpv Launcher: child signal failed with error %d.", code)
         }
     }
 
@@ -1673,7 +1673,7 @@ enum MPVProcessManager {
         guard fileManager.isReadableFile(atPath: normalized) else {
             return .failure(MPVLaunchFailure(
                 title: "Internet shortcut isn’t readable",
-                message: "MPV Launcher doesn’t have permission to read this .webloc file.",
+                message: "mpv Launcher doesn’t have permission to read this .webloc file.",
                 details: normalized
             ))
         }
@@ -1684,7 +1684,7 @@ enum MPVProcessManager {
         guard descriptor >= 0 else {
             return .failure(MPVLaunchFailure(
                 title: "Couldn’t read internet shortcut",
-                message: "MPV Launcher couldn’t read this .webloc file.",
+                message: "mpv Launcher couldn’t read this .webloc file.",
                 details: String(cString: strerror(errno))
             ))
         }
@@ -1703,7 +1703,7 @@ enum MPVProcessManager {
             return .failure(MPVLaunchFailure(
                 title: "Internet shortcut is too large",
                 message: "This .webloc file is unusually large and wasn’t opened.",
-                details: "MPV Launcher accepts .webloc files up to 1 MB."
+                details: "mpv Launcher accepts .webloc files up to 1 MB."
             ))
         }
 
@@ -1713,7 +1713,7 @@ enum MPVProcessManager {
         } catch {
             return .failure(MPVLaunchFailure(
                 title: "Couldn’t read internet shortcut",
-                message: "MPV Launcher couldn’t read this .webloc file.",
+                message: "mpv Launcher couldn’t read this .webloc file.",
                 details: error.localizedDescription
             ))
         }
@@ -1727,7 +1727,7 @@ enum MPVProcessManager {
               after.st_ctimespec.tv_nsec == before.st_ctimespec.tv_nsec else {
             return .failure(MPVLaunchFailure(
                 title: "Internet shortcut changed while opening",
-                message: "This .webloc file changed while MPV Launcher was reading it.",
+                message: "This .webloc file changed while mpv Launcher was reading it.",
                 details: "Try opening the shortcut again."
             ))
         }
@@ -1792,7 +1792,7 @@ enum MPVProcessManager {
             guard fileManager.isReadableFile(atPath: resolved) else {
                 return .failure(MPVLaunchFailure(
                     title: "File isn’t readable",
-                    message: "MPV Launcher doesn’t have permission to read “\(resolved)”.",
+                    message: "mpv Launcher doesn’t have permission to read “\(resolved)”.",
                     details: "Check the file’s permissions and try again."
                 ))
             }
@@ -1870,7 +1870,7 @@ enum MPVProcessManager {
         guard let mpvURL = executableURL ?? findMPVURL() else {
             onFailure(MPVLaunchFailure(
                 title: "mpv not found",
-                message: "MPV Launcher couldn’t find the mpv executable.",
+                message: "mpv Launcher couldn’t find the mpv executable.",
                 details: "Install mpv in /opt/homebrew/bin or /usr/local/bin, or add it to PATH."
             ))
             return nil
