@@ -10,8 +10,11 @@ let package = Package(
             path: ".",
             exclude: [
                 "AppIcon.icns",
+                "AppIcon.icon",
+                "Assets.car",
                 "AGENTS.md",
                 "Info.plist",
+                "LICENSE",
                 "mpv Launcher.app",
                 "README.md",
                 "Tests",
@@ -21,7 +24,6 @@ let package = Package(
                 ".local-backups",
                 "scripts",
                 "docs",
-                "icon.jpg",
                 "icon.png"
             ],
             sources: [

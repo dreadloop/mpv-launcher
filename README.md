@@ -90,11 +90,11 @@ From the repository root:
 The command reads the version and build number from `Info.plist`, builds a fresh
 app, signs the complete bundle ad hoc, and verifies it after ZIP extraction.
 It produces a versioned ZIP and `SHA256SUMS` under Git-ignored `dist/`. For
-version `1.0`, the files are:
+version `1.0.0`, the files are:
 
 ```text
-dist/v1.0/mpv-launcher-1.0-macos-arm64.zip
-dist/v1.0/SHA256SUMS
+dist/v1.0.0/mpv-launcher-1.0.0-macos-arm64.zip
+dist/v1.0.0/SHA256SUMS
 ```
 
 Packaging uses macOS's installed tools and does not register its temporary app
@@ -249,6 +249,12 @@ Move the built bundle to `/Applications`, launch it once, or rebuild it so the
 build script can register it with LaunchServices. The document registration is
 broad, and `.webloc` shortcuts appear under **Open With → mpv Launcher** after
 that registration; mpv still determines whether a resolved target is playable.
+
+## License
+
+mpv Launcher is available under the [MIT license](LICENSE). Built apps include
+the same license in `Contents/Resources/LICENSE`. mpv is installed separately
+and retains its own license.
 
 ## Project documentation
 

@@ -54,7 +54,7 @@ check_previous_bundle() {
                         echo "The app destination contains an unexpected directory type; leave it untouched." >&2
                         return 1
                     fi ;;
-                Contents/Info.plist|Contents/MacOS/'mpv Launcher'|Contents/MacOS/'MPV Launcher'|Contents/Resources/AppIcon.icns|Contents/_CodeSignature/CodeResources)
+                Contents/Info.plist|Contents/MacOS/'mpv Launcher'|Contents/MacOS/'MPV Launcher'|Contents/Resources/AppIcon.icns|Contents/Resources/Assets.car|Contents/Resources/LICENSE|Contents/_CodeSignature/CodeResources)
                     if [ ! -f "$entry" ] || [ -L "$entry" ]; then
                         echo "The app destination contains an unexpected file type; leave it untouched." >&2
                         return 1
@@ -113,14 +113,22 @@ mkdir -p "${STAGED_BUNDLE}/Contents/MacOS" "${STAGED_BUNDLE}/Contents/Resources"
 MODULE_CACHE_DIR="${TMPDIR:-/tmp}/mpv-launcher-swift-module-cache-$(id -u)"
 mkdir -p "${MODULE_CACHE_DIR}"
 
-# AppIcon.icns is the canonical, known-good app icon. Copying it avoids the
-# unreliable iconset conversion in the current macOS command-line tools.
-if [ ! -f "AppIcon.icns" ]; then
-    echo "❌ AppIcon.icns is missing."
+# The native icon stack and older-system fallback are generated together from
+# AppIcon.icon. Copy checked-in resources so normal builds need no asset compiler.
+for resource in AppIcon.icns Assets.car; do
+    if [ ! -f "$resource" ]; then
+        echo "Missing app icon resource: $resource" >&2
+        exit 1
+    fi
+    cp -X "$resource" "${STAGED_BUNDLE}/Contents/Resources/$resource"
+done
+echo "🎨 Installed app icon resources."
+
+if [ ! -f "$SOURCE_DIR/LICENSE" ] || [ ! -s "$SOURCE_DIR/LICENSE" ] || [ -L "$SOURCE_DIR/LICENSE" ]; then
+    echo "LICENSE must be a nonempty regular file." >&2
     exit 1
 fi
-cp -X AppIcon.icns "${STAGED_BUNDLE}/Contents/Resources/AppIcon.icns"
-echo "🎨 Installed AppIcon.icns."
+cp -X "$SOURCE_DIR/LICENSE" "${STAGED_BUNDLE}/Contents/Resources/LICENSE"
 
 cp -X Info.plist "${STAGED_BUNDLE}/Contents/Info.plist"
 

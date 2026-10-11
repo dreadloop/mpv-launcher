@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="silver" x1="210" y1="280" x2="630" y2="820" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#e6e8f0"/>
+      <stop offset="0.46" stop-color="#bec3d0"/>
+      <stop offset="1" stop-color="#8d92a2"/>
+    </linearGradient>
+    <linearGradient id="face" x1="330" y1="230" x2="510" y2="850" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f0f1f6"/>
+      <stop offset="0.48" stop-color="#dce0e9"/>
+      <stop offset="1" stop-color="#a7aebf"/>
+    </linearGradient>
+    <linearGradient id="inner" x1="540" y1="190" x2="400" y2="735" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#959ba9"/>
+      <stop offset="0.42" stop-color="#747b8c"/>
+      <stop offset="1" stop-color="#c1c6d2"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#silver)" d="M589 123 C651 119 690 148 698 210 C709 283 675 359 625 427 L596 408 C630 358 652 300 645 263 C641 238 624 225 601 229 C550 237 481 302 427 387 C367 481 336 586 340 657 C342 710 363 749 400 764 C451 786 523 755 584 706 C610 685 630 695 639 694 C650 693 650 707 642 721 C609 787 539 853 464 878 C382 906 310 878 255 814 C199 749 174 674 179 591 C184 490 226 391 285 311 C371 192 488 128 589 123 Z"/>
+  <path fill="url(#inner)" d="M698 210 C699 177 655 173 618 186 C535 214 452 299 397 394 C346 483 316 588 320 658 C322 721 344 764 384 784 C447 814 526 776 592 721 C614 703 627 698 639 694 C630 690 612 684 584 706 C523 755 451 786 400 764 C363 749 342 710 340 657 C336 586 367 481 427 387 C481 302 550 237 601 229 C624 225 641 238 645 263 C652 300 630 358 596 408 L625 427 C675 359 709 283 698 210 Z"/>
+  <path fill="url(#face)" d="M589 123 C651 119 684 148 695 191 C675 174 650 175 618 186 C535 214 452 299 397 394 C346 483 316 588 320 658 C322 721 344 764 384 784 C447 814 526 776 592 721 C614 703 627 698 639 694 C614 733 586 765 550 792 C476 848 400 847 343 816 C282 783 242 720 230 650 C216 569 236 479 279 398 C347 268 462 158 565 128 C573 126 581 124 589 123 Z"/>
+</svg>

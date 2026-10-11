@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="violet-to-plum" x1="650" y1="303" x2="650" y2="742" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#bd81d2"/>
+      <stop offset="0.5" stop-color="#a05ab3"/>
+      <stop offset="1" stop-color="#762a73"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#violet-to-plum)" d="M469 343 C469 309 493 292 523 309 L875 487 C904 502 904 525 875 541 L524 731 C495 748 469 730 469 700 Z"/>
+</svg>

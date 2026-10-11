@@ -37,10 +37,11 @@ Xcode setup before testing.
 ├── MPVPlayerBundle.swift      separate player application identity
 ├── MPVStartupOutputCapture.swift bounded in-memory startup capture
 ├── Info.plist                 bundle metadata and LaunchServices declarations
+├── LICENSE                    MIT license included in every built app
 ├── Package.swift              package and test targets
 ├── build.sh                   local .app bundle build
 ├── package-release.sh         verified app ZIP and checksums
-├── scripts/                   source-list and ZIP metadata verifiers
+├── scripts/                   icon generator, source-list and ZIP metadata verifiers
 ├── Tests/                     Swift Testing suites and build/packaging regressions
 ├── docs/                      behavior, architecture, and development docs
 └── AGENTS.md                  agent-specific repository rules
@@ -61,7 +62,8 @@ This command:
 
 1. checks that production sources match `Package.swift` and `build.sh`, then
    creates a fresh temporary bundle in the output directory;
-2. copies `Info.plist` and the canonical `AppIcon.icns`;
+2. copies `Info.plist`, the checked-in `Assets.car` and `AppIcon.icns`, and
+   `LICENSE` into the bundle;
 3. compiles the seven production Swift sources with optimization, Swift 6, the
    active macOS SDK, and an `arm64-apple-macosx14.0` target;
 4. replaces the previous recognized bundle only after compilation succeeds; and
@@ -92,8 +94,37 @@ competing builds. If a run is forcibly stopped, confirm no build remains active
 before removing `.mpv-launcher-build.lock`. If restoration fails, the command
 prints the retained previous app's recovery path.
 
-`AppIcon.icns` is the packaged icon. `icon.png` and `icon.jpg` are reference
-artwork and are not included in the app.
+### App icon
+
+`AppIcon.icon` is the editable Icon Composer source for the Violet to Plum
+icon. Its two SVG foreground layers contain the satin silver portal and the
+violet-to-plum play triangle on 1024-pixel canvases. The graphite background is
+defined separately in `icon.json`. Do not add a rounded tile, outer mask, or
+background shadow to the foreground artwork. macOS supplies the final shape
+and edge treatment. The foreground glass effects are disabled to preserve the
+satin finish. Mono variants use contrasting silver and white fills.
+
+After editing the source in Icon Composer or changing the SVG artwork,
+regenerate the packaged resources using full Xcode with Icon Composer:
+
+```sh
+scripts/generate-icon.sh
+./build.sh
+```
+
+Apple's asset compiler generates `Assets.car` with the native icon stack and
+appearance variants, plus raster fallback images for the macOS 14 deployment
+target. `AppIcon.icns` contains all standalone sizes through 1024 pixels.
+`CFBundleIconName` selects the native catalog; `CFBundleIconFile` names the
+fallback. Keep both resources and plist keys together. The generator also
+exports `icon.png` as a reference preview. This PNG is not the source artwork.
+Normal builds copy the checked-in compiled resources and need no asset
+compiler. The editable source, reference PNG, and generator are not packaged.
+
+After regeneration, check default, dark, tinted, and clear previews, inspect
+16-, 32-, and 64-pixel sizes, then inspect the rebuilt app in Finder and the
+Dock. Inspect the system-rendered icon, not only the standalone PNG or ICNS.
+The artwork must fill a single system container without a nested tile.
 
 ### Adding or removing source files
 
@@ -375,14 +406,18 @@ Unlike the linker's executable-only signature in a local build, this signature
 covers the plist and icon too. It does not use a Developer ID certificate,
 notarize, or bundle mpv.
 
+Every built app includes the root MIT license at `Contents/Resources/LICENSE`.
+Packaging requires that copy to match the source license exactly and includes
+it in the complete-bundle signature.
+
 The script creates a ZIP, extracts it into a separate temporary directory, and
-checks the signature, expected contents, file modes, architecture, versions,
-and checksum before publishing the generated files locally. For version `1.0`,
-the output is:
+checks the signature, expected contents, license, file modes, architecture,
+versions, and checksum before publishing the generated files locally. For
+version `1.0.0`, the output is:
 
 ```text
-dist/v1.0/mpv-launcher-1.0-macos-arm64.zip
-dist/v1.0/SHA256SUMS
+dist/v1.0.0/mpv-launcher-1.0.0-macos-arm64.zip
+dist/v1.0.0/SHA256SUMS
 ```
 
 ZIP creation uses the system Info-ZIP tool with extra fields disabled and a
@@ -399,7 +434,7 @@ commit, tag, create a GitHub release, or upload files.
 Run packaging regressions against a generated ZIP:
 
 ```sh
-Tests/package-release-tests.sh dist/v1.0/mpv-launcher-1.0-macos-arm64.zip
+Tests/package-release-tests.sh dist/v1.0.0/mpv-launcher-1.0.0-macos-arm64.zip
 ```
 
 The checks use disposable directories and the compiled ZIP as a fixture. They

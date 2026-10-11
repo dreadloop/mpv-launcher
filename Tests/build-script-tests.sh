@@ -16,7 +16,7 @@ trap cleanup EXIT
 TEST_ROOT="$WORK_DIR/source with spaces"
 OUTPUT_DIR="$WORK_DIR/output with spaces"
 mkdir -p "$TEST_ROOT/scripts" "$WORK_DIR/bin" "$WORK_DIR/tmp" "$OUTPUT_DIR"
-cp -X "$SOURCE_DIR/build.sh" "$SOURCE_DIR/Info.plist" "$SOURCE_DIR/AppIcon.icns" "$TEST_ROOT/"
+cp -X "$SOURCE_DIR/build.sh" "$SOURCE_DIR/Info.plist" "$SOURCE_DIR/AppIcon.icns" "$SOURCE_DIR/Assets.car" "$SOURCE_DIR/LICENSE" "$TEST_ROOT/"
 cp -X "$SOURCE_DIR"/*.swift "$TEST_ROOT/"
 cp -X "$SOURCE_DIR/scripts/check-build-sources.pl" "$TEST_ROOT/scripts/"
 
@@ -81,6 +81,8 @@ check_unchanged() {
     cmp "$WORK_DIR/previous-executable" "$APP/Contents/MacOS/mpv Launcher"
     cmp "$WORK_DIR/previous-plist" "$APP/Contents/Info.plist"
     cmp "$WORK_DIR/previous-icon" "$APP/Contents/Resources/AppIcon.icns"
+    cmp "$WORK_DIR/previous-assets" "$APP/Contents/Resources/Assets.car"
+    cmp "$WORK_DIR/previous-license" "$APP/Contents/Resources/LICENSE"
     check_clean
 }
 
@@ -95,6 +97,36 @@ run_build --output-dir "$OUTPUT_DIR" --no-register
 cp -X "$APP/Contents/MacOS/mpv Launcher" "$WORK_DIR/previous-executable"
 cp -X "$APP/Contents/Info.plist" "$WORK_DIR/previous-plist"
 cp -X "$APP/Contents/Resources/AppIcon.icns" "$WORK_DIR/previous-icon"
+cp -X "$APP/Contents/Resources/Assets.car" "$WORK_DIR/previous-assets"
+cmp "$TEST_ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
+cp -X "$APP/Contents/Resources/LICENSE" "$WORK_DIR/previous-license"
+
+# Existing builds made before license packaging remain safe to replace.
+rm "$APP/Contents/Resources/LICENSE"
+run_build --output-dir "$OUTPUT_DIR" --no-register
+check_unchanged
+
+mv "$TEST_ROOT/LICENSE" "$WORK_DIR/source-license"
+expect_failure --output-dir "$OUTPUT_DIR" --no-register
+grep -q 'LICENSE must be a nonempty regular file' "$WORK_DIR/run.log"
+check_unchanged
+touch "$TEST_ROOT/LICENSE"
+expect_failure --output-dir "$OUTPUT_DIR" --no-register
+check_unchanged
+rm "$TEST_ROOT/LICENSE"
+ln -s "$WORK_DIR/source-license" "$TEST_ROOT/LICENSE"
+expect_failure --output-dir "$OUTPUT_DIR" --no-register
+check_unchanged
+rm "$TEST_ROOT/LICENSE"
+mv "$WORK_DIR/source-license" "$TEST_ROOT/LICENSE"
+
+# A missing native icon catalog must not replace a working bundle with a
+# legacy-only build that macOS may wrap in a second container.
+mv "$TEST_ROOT/Assets.car" "$WORK_DIR/source-assets"
+expect_failure --output-dir "$OUTPUT_DIR" --no-register
+grep -q 'Missing app icon resource: Assets.car' "$WORK_DIR/run.log"
+mv "$WORK_DIR/source-assets" "$TEST_ROOT/Assets.car"
+check_unchanged
 touch "$TEST_ROOT/fail-compilation"
 expect_failure --output-dir "$OUTPUT_DIR" --no-register
 grep -q 'Disposable compiler failure' "$WORK_DIR/run.log"
@@ -139,6 +171,26 @@ expect_failure --output-dir "$OUTPUT_DIR" --no-register
 [ -L "$APP/Contents/Resources/AppIcon.icns" ]
 rm "$APP/Contents/Resources/AppIcon.icns"
 mv "$WORK_DIR/original-icon" "$APP/Contents/Resources/AppIcon.icns"
+check_unchanged
+
+mv "$APP/Contents/Resources/Assets.car" "$WORK_DIR/original-assets"
+ln -s "$WORK_DIR/original-assets" "$APP/Contents/Resources/Assets.car"
+expect_failure --output-dir "$OUTPUT_DIR" --no-register
+[ -L "$APP/Contents/Resources/Assets.car" ]
+rm "$APP/Contents/Resources/Assets.car"
+mv "$WORK_DIR/original-assets" "$APP/Contents/Resources/Assets.car"
+check_unchanged
+
+mv "$APP/Contents/Resources/LICENSE" "$WORK_DIR/original-license"
+ln -s "$WORK_DIR/original-license" "$APP/Contents/Resources/LICENSE"
+expect_failure --output-dir "$OUTPUT_DIR" --no-register
+[ -L "$APP/Contents/Resources/LICENSE" ]
+rm "$APP/Contents/Resources/LICENSE"
+mkdir "$APP/Contents/Resources/LICENSE"
+expect_failure --output-dir "$OUTPUT_DIR" --no-register
+[ -d "$APP/Contents/Resources/LICENSE" ]
+rmdir "$APP/Contents/Resources/LICENSE"
+mv "$WORK_DIR/original-license" "$APP/Contents/Resources/LICENSE"
 check_unchanged
 
 mv "$APP" "$WORK_DIR/previous-app"

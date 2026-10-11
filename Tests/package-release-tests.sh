@@ -26,6 +26,8 @@ mkdir "$TEST_ROOT" "$WORK_DIR/fixture"
 export MPV_PACKAGE_TEST_APP="$WORK_DIR/fixture/mpv Launcher.app"
 /usr/bin/codesign --verify --deep --strict "$MPV_PACKAGE_TEST_APP"
 cp -X "$SOURCE_DIR/package-release.sh" "$TEST_ROOT/"
+cp -X "$SOURCE_DIR/LICENSE" "$TEST_ROOT/"
+cmp "$TEST_ROOT/LICENSE" "$MPV_PACKAGE_TEST_APP/Contents/Resources/LICENSE"
 mkdir "$TEST_ROOT/scripts"
 cp -X "$SOURCE_DIR/scripts/verify-release-zip.pl" "$TEST_ROOT/scripts/"
 cp -X "$MPV_PACKAGE_TEST_APP/Contents/Info.plist" "$TEST_ROOT/Info.plist"
@@ -46,6 +48,8 @@ app="$2/mpv Launcher.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp -X "$MPV_PACKAGE_TEST_APP/Contents/MacOS/mpv Launcher" "$app/Contents/MacOS/"
 cp -X "$MPV_PACKAGE_TEST_APP/Contents/Resources/AppIcon.icns" "$app/Contents/Resources/"
+cp -X "$MPV_PACKAGE_TEST_APP/Contents/Resources/Assets.car" "$app/Contents/Resources/"
+cp -X "$root/LICENSE" "$app/Contents/Resources/"
 cp -X "$root/Info.plist" "$app/Contents/Info.plist"
 if [ "$failure" = version ]; then
     /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 999' "$app/Contents/Info.plist"
@@ -56,10 +60,25 @@ fi
 if [ "$failure" = executable ]; then
     /usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable Missing Executable' "$app/Contents/Info.plist"
 fi
+if [ "$failure" = icon-name ]; then
+    /usr/libexec/PlistBuddy -c 'Set :CFBundleIconName Incorrect' "$app/Contents/Info.plist"
+fi
+if [ "$failure" = missing-assets ]; then rm "$app/Contents/Resources/Assets.car"; fi
+if [ "$failure" = missing-license ]; then rm "$app/Contents/Resources/LICENSE"; fi
+if [ "$failure" = altered-license ]; then printf 'Incorrect license\n' > "$app/Contents/Resources/LICENSE"; fi
+if [ "$failure" = empty-license ]; then : > "$app/Contents/Resources/LICENSE"; fi
+if [ "$failure" = symlink-license ]; then
+    rm "$app/Contents/Resources/LICENSE"
+    ln -s "$root/LICENSE" "$app/Contents/Resources/LICENSE"
+fi
 if [ "$failure" = extra ]; then printf 'unexpected' > "$app/Contents/extra.txt"; fi
 if [ "$failure" = symlink ]; then
     rm "$app/Contents/Resources/AppIcon.icns"
     ln -s "$MPV_PACKAGE_TEST_APP/Contents/Resources/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
+fi
+if [ "$failure" = symlink-assets ]; then
+    rm "$app/Contents/Resources/Assets.car"
+    ln -s "$MPV_PACKAGE_TEST_APP/Contents/Resources/Assets.car" "$app/Contents/Resources/Assets.car"
 fi
 BUILD
 chmod +x "$TEST_ROOT/build.sh"
@@ -122,6 +141,9 @@ fi
 
 run_package
 (cd "$FINAL_DIR" && /usr/bin/shasum -a 256 -c SHA256SUMS)
+/usr/bin/ditto -x -k "$FINAL_DIR/$ARCHIVE_NAME" "$WORK_DIR/license-check"
+cmp "$TEST_ROOT/LICENSE" "$WORK_DIR/license-check/mpv Launcher.app/Contents/Resources/LICENSE"
+[ "$(stat -f '%Lp' "$WORK_DIR/license-check/mpv Launcher.app/Contents/Resources/LICENSE")" = 644 ]
 # A previous local draft with the old archive spelling migrates on rebuild.
 LEGACY_ARCHIVE_NAME="MPV-Launcher-$VERSION-macos-arm64.zip"
 /bin/mv "$FINAL_DIR/$ARCHIVE_NAME" "$FINAL_DIR/$LEGACY_ARCHIVE_NAME"
@@ -133,15 +155,32 @@ run_package
 run_package
 cp "$FINAL_DIR/$ARCHIVE_NAME" "$WORK_DIR/previous.zip"
 cp "$FINAL_DIR/SHA256SUMS" "$WORK_DIR/previous-checksums"
-for failure in build version name executable extra symlink; do
+for failure in build version name executable icon-name missing-assets missing-license altered-license empty-license symlink-license extra symlink symlink-assets; do
     printf '%s\n' "$failure" > "$TEST_ROOT/failure"
     expect_failure
     if [ "$failure" = version ]; then
         grep -q 'Release verification failed: CFBundleShortVersionString' "$WORK_DIR/run.log"
     fi
+    case "$failure" in
+        *license) grep -q 'bundled LICENSE must match the source LICENSE' "$WORK_DIR/run.log" ;;
+    esac
     check_unchanged
 done
 rm "$TEST_ROOT/failure"
+
+mv "$TEST_ROOT/LICENSE" "$WORK_DIR/source-license"
+expect_failure
+grep -q 'LICENSE must be a nonempty regular file' "$WORK_DIR/run.log"
+check_unchanged
+touch "$TEST_ROOT/LICENSE"
+expect_failure
+check_unchanged
+rm "$TEST_ROOT/LICENSE"
+ln -s "$WORK_DIR/source-license" "$TEST_ROOT/LICENSE"
+expect_failure
+check_unchanged
+rm "$TEST_ROOT/LICENSE"
+mv "$WORK_DIR/source-license" "$TEST_ROOT/LICENSE"
 
 printf 'preserve me' > "$FINAL_DIR/unrelated.txt"
 expect_failure

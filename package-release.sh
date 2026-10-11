@@ -16,6 +16,10 @@ VERSION=$(plist_value CFBundleShortVersionString "$PLIST")
 BUILD_NUMBER=$(plist_value CFBundleVersion "$PLIST")
 BUNDLE_ID=$(plist_value CFBundleIdentifier "$PLIST")
 MINIMUM_MACOS=$(plist_value LSMinimumSystemVersion "$PLIST")
+if [ ! -f "$SOURCE_DIR/LICENSE" ] || [ ! -s "$SOURCE_DIR/LICENSE" ] || [ -L "$SOURCE_DIR/LICENSE" ]; then
+    echo "LICENSE must be a nonempty regular file." >&2
+    exit 1
+fi
 
 # Versions become filenames. Reject separators and option-like values before
 # creating output directories or invoking archive tools.
@@ -101,8 +105,17 @@ check_previous_downloads allow-legacy
 
 "$SOURCE_DIR/build.sh" --output-dir "$STAGING_DIR" --no-register
 APP="$STAGING_DIR/$APP_NAME"
+verify_license() {
+    local license="$1/Contents/Resources/LICENSE"
+    if [ ! -f "$license" ] || [ ! -s "$license" ] || [ -L "$license" ] ||
+       ! cmp -s "$SOURCE_DIR/LICENSE" "$license"; then
+        echo "Release verification failed: bundled LICENSE must match the source LICENSE." >&2
+        return 1
+    fi
+}
+verify_license "$APP"
 chmod 755 "$APP" "$APP/Contents" "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/MacOS/mpv Launcher"
-chmod 644 "$APP/Contents/Info.plist" "$APP/Contents/Resources/AppIcon.icns"
+chmod 644 "$APP/Contents/Info.plist" "$APP/Contents/Resources/AppIcon.icns" "$APP/Contents/Resources/Assets.car" "$APP/Contents/Resources/LICENSE"
 /usr/bin/codesign --force --sign - --timestamp=none "$APP"
 chmod 755 "$APP/Contents/_CodeSignature"
 chmod 644 "$APP/Contents/_CodeSignature/CodeResources"
@@ -118,7 +131,7 @@ verify_bundle() {
     local bundle="$1" actual expected
     actual=$(cd "$bundle" && find . -print | LC_ALL=C sort)
     expected=$(printf '%s\n' . ./Contents ./Contents/Info.plist ./Contents/MacOS \
-        './Contents/MacOS/mpv Launcher' ./Contents/Resources ./Contents/Resources/AppIcon.icns \
+        './Contents/MacOS/mpv Launcher' ./Contents/Resources ./Contents/Resources/AppIcon.icns ./Contents/Resources/Assets.car ./Contents/Resources/LICENSE \
         ./Contents/_CodeSignature ./Contents/_CodeSignature/CodeResources | LC_ALL=C sort)
     if [ "$actual" != "$expected" ] || [ -n "$(find "$bundle" -type l -print)" ]; then
         echo "Unexpected release bundle contents." >&2
@@ -126,7 +139,7 @@ verify_bundle() {
     fi
     local file
     for file in Contents/Info.plist 'Contents/MacOS/mpv Launcher' \
-        Contents/Resources/AppIcon.icns Contents/_CodeSignature/CodeResources; do
+        Contents/Resources/AppIcon.icns Contents/Resources/Assets.car Contents/Resources/LICENSE Contents/_CodeSignature/CodeResources; do
         if [ ! -f "$bundle/$file" ]; then echo "Missing bundle file: $file" >&2; return 1; fi
     done
     local directory
@@ -134,15 +147,17 @@ verify_bundle() {
         expect_value "directory mode for $directory" "$(stat -f '%Lp' "$bundle/$directory")" 755 || return 1
     done
     expect_value 'executable mode' "$(stat -f '%Lp' "$bundle/Contents/MacOS/mpv Launcher")" 755 || return 1
-    for file in Contents/Info.plist Contents/Resources/AppIcon.icns Contents/_CodeSignature/CodeResources; do
+    for file in Contents/Info.plist Contents/Resources/AppIcon.icns Contents/Resources/Assets.car Contents/Resources/LICENSE Contents/_CodeSignature/CodeResources; do
         expect_value "file mode for $file" "$(stat -f '%Lp' "$bundle/$file")" 644 || return 1
     done
+    verify_license "$bundle" || return 1
     /usr/bin/plutil -lint "$bundle/Contents/Info.plist" || return 1
     expect_value CFBundleName "$(plist_value CFBundleName "$bundle/Contents/Info.plist")" "mpv Launcher" || return 1
     expect_value CFBundleExecutable "$(plist_value CFBundleExecutable "$bundle/Contents/Info.plist")" "mpv Launcher" || return 1
     expect_value CFBundleShortVersionString "$(plist_value CFBundleShortVersionString "$bundle/Contents/Info.plist")" "$VERSION" || return 1
     expect_value CFBundleVersion "$(plist_value CFBundleVersion "$bundle/Contents/Info.plist")" "$BUILD_NUMBER" || return 1
     expect_value CFBundleIdentifier "$(plist_value CFBundleIdentifier "$bundle/Contents/Info.plist")" "$BUNDLE_ID" || return 1
+    expect_value CFBundleIconName "$(plist_value CFBundleIconName "$bundle/Contents/Info.plist")" "AppIcon" || return 1
     expect_value LSMinimumSystemVersion "$(plist_value LSMinimumSystemVersion "$bundle/Contents/Info.plist")" "$MINIMUM_MACOS" || return 1
     expect_value architecture "$(/usr/bin/lipo -archs "$bundle/Contents/MacOS/mpv Launcher")" arm64 || return 1
     expect_value 'Mach-O minimum macOS' "$(/usr/bin/otool -l "$bundle/Contents/MacOS/mpv Launcher" |
@@ -172,7 +187,7 @@ EXTRACTED_APP="$EXTRACT_DIR/$APP_NAME"
 expect_value 'extracted top-level contents' "$(find "$EXTRACT_DIR" -mindepth 1 -maxdepth 1 -print)" "$EXTRACTED_APP"
 verify_bundle "$EXTRACTED_APP"
 for file in Contents/Info.plist 'Contents/MacOS/mpv Launcher' \
-    Contents/Resources/AppIcon.icns Contents/_CodeSignature/CodeResources; do
+    Contents/Resources/AppIcon.icns Contents/Resources/Assets.car Contents/Resources/LICENSE Contents/_CodeSignature/CodeResources; do
     cmp "$APP/$file" "$EXTRACTED_APP/$file"
     expect_value "extracted mode for $file" "$(stat -f '%Lp' "$EXTRACTED_APP/$file")" "$(stat -f '%Lp' "$APP/$file")"
 done
