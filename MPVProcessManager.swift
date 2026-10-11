@@ -736,7 +736,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private func terminateChild() {
         guard process.isRunning, terminationTask == nil else { return }
         let identity = childIdentity
-        let result = identity.map { signalChild($0, SIGTERM) }
+        let result = identity.map { self.signalChild($0, SIGTERM) }
         if result != .sent, result != .exitedOrReplaced {
             if let result { Self.reportSignalFailure(result) }
             else { NSLog("mpv Launcher: child identity capture failed; force-stop is disabled.") }
