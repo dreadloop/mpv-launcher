@@ -354,6 +354,24 @@ Also review the diff for:
 - new pure logic without tests; and
 - stale bundle versions or deployment claims.
 
+## GitHub checks
+
+[CI](../.github/workflows/ci.yml) runs on pushes to `master`, pull requests
+targeting `master`, and manual runs from GitHub's Actions tab. It uses an
+Apple Silicon `macos-15` runner with full Xcode 16.4 and the checked-in icon
+resources.
+
+The workflow runs the Swift tests, builds the app without LaunchServices
+registration, packages a fresh release ZIP, and runs the build and packaging
+regressions. It checks plist and script syntax, the bundled MIT license,
+signature, archive metadata, checksums, and that generated files leave the
+tracked source unchanged. The packaging script owns the release checks.
+
+CI has read-only repository access and does not publish downloads or releases.
+Its automated checks do not replace the manual smoke checks or the privacy
+review before sharing source or downloads. When changing the runner or Xcode
+version, confirm that Swift Testing and the macOS 14 build target still work.
+
 ## Common change paths
 
 ### Adding a UI control
