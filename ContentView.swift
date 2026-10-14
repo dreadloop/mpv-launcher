@@ -5,11 +5,20 @@ import UniformTypeIdentifiers
 import Darwin
 
 private extension Color {
+    /// Fills and tints, including white-text prominent buttons.
     static let mpvPurple = Color(
         red: 0.56,
         green: 0.33,
         blue: 0.71
     )
+
+    /// Purple text and glyphs. Dark mode lightens the brand purple so small
+    /// text stays readable on dark backgrounds.
+    static let mpvPurpleText = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(red: 0.76, green: 0.60, blue: 0.91, alpha: 1)
+            : NSColor(red: 0.56, green: 0.33, blue: 0.71, alpha: 1)
+    })
 }
 
 @MainActor
@@ -217,7 +226,9 @@ final class LauncherViewModel: ObservableObject {
 
     enum LaunchState {
         case idle
-        case loading(targets: [String], description: String, status: LoadingStatus)
+        // Retry uses `targets`; the screen shows `displayTargets`, which hold
+        // resolved values once validation succeeds.
+        case loading(targets: [String], displayTargets: [String], status: LoadingStatus)
         case failure(targets: [String], error: MPVLaunchFailure)
     }
 
@@ -236,9 +247,11 @@ final class LauncherViewModel: ObservableObject {
         didSet {
             if !isShowingRecentLaunchesPage {
                 invalidateRecentAction()
+                isShowingClearRecentConfirmation = false
             }
         }
     }
+    @Published var isShowingClearRecentConfirmation = false
     struct RecentActionError {
         let title: String
         let message: String
@@ -314,7 +327,7 @@ final class LauncherViewModel: ObservableObject {
         isValidating = true
         launchState = .loading(
             targets: targets,
-            description: targets.count == 1 ? targets[0] : "\(targets.count) items",
+            displayTargets: targets,
             status: initialStatus
         )
         requestLoadingStatus(.checkingItems, for: operationID)
@@ -412,7 +425,6 @@ final class LauncherViewModel: ObservableObject {
         historyMode: MPVLaunchPersistence.HistoryMode
     ) {
         let retryTargets = targets.map(\.original)
-        let displayTarget = displayDescription(for: targets)
         let displayedStatus: LoadingStatus
         if case .loading(_, _, let status) = launchState {
             displayedStatus = status
@@ -421,7 +433,7 @@ final class LauncherViewModel: ObservableObject {
         }
         launchState = .loading(
             targets: retryTargets,
-            description: displayTarget,
+            displayTargets: targets.map(\.resolved),
             status: displayedStatus
         )
 
@@ -518,6 +530,7 @@ final class LauncherViewModel: ObservableObject {
         clearPendingPartialLaunch()
         isShowingConfigCreationAlert = false
         isShowingConfigDirectoryError = false
+        isShowingClearRecentConfirmation = false
         isShowingURLSheet = true
     }
 
@@ -531,7 +544,7 @@ final class LauncherViewModel: ObservableObject {
                 targets: [],
                 error: MPVLaunchFailure(
                     title: "No URL on clipboard",
-                    message: "Copy a URL, then try the clipboard button again.",
+                    message: "Copy a URL, then try Paste URL again.",
                     details: nil
                 )
             )
@@ -554,7 +567,7 @@ final class LauncherViewModel: ObservableObject {
         pendingDropID = dropID
         let providerCount = providers.count
         launchState = .loading(
-            targets: [], description: "", status: .preparing
+            targets: [], displayTargets: [], status: .preparing
         )
         requestLoadingStatus(.readingDroppedItems, for: sessionID)
         let accumulator = DropAccumulator(count: providerCount)
@@ -653,10 +666,24 @@ final class LauncherViewModel: ObservableObject {
         reloadRecentLaunches()
     }
 
+    func confirmClearRecentLaunches() {
+        guard isShowingRecentLaunchesPage, !recentLaunches.isEmpty else { return }
+        invalidateRecentAction()
+        isShowingClearRecentConfirmation = true
+    }
+
     func clearRecentLaunches() {
         invalidateRecentAction()
+        isShowingClearRecentConfirmation = false
         dependencies.clearRecentLaunches()
         reloadRecentLaunches()
+    }
+
+    @discardableResult
+    func copyFailureDetails() -> Bool {
+        guard case .failure(_, let error) = launchState,
+              let details = error.details, !details.isEmpty else { return false }
+        return dependencies.writeClipboard(details)
     }
 
     func performRecentTargetAction(
@@ -674,8 +701,8 @@ final class LauncherViewModel: ObservableObject {
         case .copyURL(let text):
             if !dependencies.writeClipboard(text) {
                 recentActionError = RecentActionError(
-                    title: "Couldn't copy URL",
-                    message: "The clipboard couldn't accept the URL. Try copying it again."
+                    title: "Couldn’t copy URL",
+                    message: "The clipboard couldn’t accept the URL. Try copying it again."
                 )
             }
         case .reveal(let url):
@@ -686,7 +713,7 @@ final class LauncherViewModel: ObservableObject {
                 dependencies.revealInFinder(url)
             } else {
                 recentActionError = RecentActionError(
-                    title: "Couldn't reveal item",
+                    title: "Couldn’t reveal item",
                     message: "The item no longer exists or is unavailable. Reconnect its disk or check its location, then try again."
                 )
             }
@@ -694,17 +721,20 @@ final class LauncherViewModel: ObservableObject {
     }
 
     private func canPerformRecentAction(for launch: MPVLaunchPersistence.RecentLaunch) -> Bool {
+        // Rows on the launcher and the history page offer the same actions.
         guard case .idle = launchState else { return false }
         // History deduplicates ordered target arrays. Optional display titles
         // can change without changing the batch's identity.
-        return isShowingRecentLaunchesPage && !isShowingURLSheet
+        return !isShowingURLSheet
             && !isShowingConfigCreationAlert && !isShowingConfigDirectoryError
-            && !isShowingPartialValidationAlert && recentActionError == nil
+            && !isShowingPartialValidationAlert && !isShowingClearRecentConfirmation
+            && recentActionError == nil
             && recentLaunches.contains(where: { $0.targets == launch.targets })
     }
 
     func openMPVConfigDirectory() {
         invalidateRecentAction()
+        isShowingClearRecentConfirmation = false
         var isDirectory: ObjCBool = false
         let exists = FileManager.default.fileExists(
             atPath: mpvConfigDirectory.path,
@@ -802,11 +832,11 @@ final class LauncherViewModel: ObservableObject {
             do { try await Task.sleep(nanoseconds: 300_000_000) }
             catch { return }
             guard let self, self.sessionID == operationID,
-                  case .loading(let targets, let description, _) = self.launchState else { return }
+                  case .loading(let targets, let displayTargets, _) = self.launchState else { return }
             self.loadingStatusTask = nil
             self.requestedLoadingStatus = nil
             self.launchState = .loading(
-                targets: targets, description: description, status: status
+                targets: targets, displayTargets: displayTargets, status: status
             )
         }
     }
@@ -865,17 +895,6 @@ final class LauncherViewModel: ObservableObject {
             return URL(fileURLWithPath: normalized).lastPathComponent
         }
         return normalized
-    }
-
-    private func displayDescription(
-        for targets: [MPVProcessManager.ValidatedTarget]
-    ) -> String {
-        if targets.count == 1, let target = targets.first {
-            return target.resolved
-        }
-
-        let names = targets.map(\.displayName)
-        return "\(targets.count) items:\n\(names.joined(separator: "\n"))"
     }
 }
 
@@ -1017,12 +1036,55 @@ enum RecentLaunchPresentation {
             )
         }
 
-        let remainingCount = launch.targets.count - 1
-        let remainingLabel = remainingCount == 1 ? "item" : "items"
         return Description(
-            title: "\(launch.targets.count) items - \(mediaTitle ?? firstLabel)",
-            subtitle: "\(remainingCount) more \(remainingLabel)"
+            title: mediaTitle ?? firstLabel,
+            subtitle: "\(launch.targets.count) items"
         )
+    }
+
+    enum Kind: Equatable {
+        case local
+        case network
+        case batch
+    }
+
+    static func kind(of launch: MPVLaunchPersistence.RecentLaunch) -> Kind {
+        guard launch.targets.count == 1 else { return .batch }
+        if case .reveal = RecentTargetAction.classify(launch.targets[0]) { return .local }
+        return .network
+    }
+
+    struct PendingItem: Equatable {
+        let title: String
+        let detail: String?
+        /// Set for local items so the loading screen can show a file icon.
+        let localURL: URL?
+    }
+
+    /// Summarizes a pending launch for the loading screen. Like history rows,
+    /// this must not touch the filesystem, which can block on an offline volume.
+    static func pendingItem(for targets: [String]) -> PendingItem? {
+        guard let firstTarget = targets.first else { return nil }
+        let title: String
+        var location: String?
+        var localURL: URL?
+        switch RecentTargetAction.classify(firstTarget) {
+        case .reveal(let url):
+            title = targetLabel(firstTarget)
+            localURL = url
+            location = (url.deletingLastPathComponent().path as NSString)
+                .abbreviatingWithTildeInPath
+        case .copyURL:
+            title = targetLabel(firstTarget)
+        case nil:
+            title = firstTarget
+        }
+
+        let remainingCount = targets.count - 1
+        let detail = remainingCount > 0
+            ? "and \(remainingCount) more \(remainingCount == 1 ? "item" : "items")"
+            : location
+        return PendingItem(title: title, detail: detail, localURL: localURL)
     }
 
     static func targetLabel(_ target: String) -> String {
@@ -1071,11 +1133,11 @@ struct ContentView: View {
                 if viewModel.isShowingRecentLaunchesPage {
                     RecentlyOpenedPage(viewModel: viewModel)
                 } else {
-                    launcherContent
+                    LauncherPage(viewModel: viewModel)
                 }
-            case .loading(_, let description, let status):
+            case .loading(_, let displayTargets, let status):
                 LoadingView(
-                    target: description,
+                    item: RecentLaunchPresentation.pendingItem(for: displayTargets),
                     status: status,
                     onCancel: viewModel.cancelLaunch
                 )
@@ -1085,7 +1147,8 @@ struct ContentView: View {
                     onRetry: targets.isEmpty
                         ? nil
                         : { viewModel.retryLaunch() },
-                    onBack: viewModel.dismissFailure
+                    onBack: viewModel.dismissFailure,
+                    onCopyDetails: viewModel.copyFailureDetails
                 )
             }
         }
@@ -1094,7 +1157,7 @@ struct ContentView: View {
             URLInputSheet(
                 urlText: $viewModel.inputURL,
                 onPaste: viewModel.pasteURLFromClipboard,
-                onPlay: { target in
+                onOpen: { target in
                     viewModel.launchURL(target)
                 },
                 onCancel: {
@@ -1129,6 +1192,15 @@ struct ContentView: View {
             Text(viewModel.configDirectoryErrorMessage)
         }
         .alert(
+            "Clear Recently Opened?",
+            isPresented: $viewModel.isShowingClearRecentConfirmation
+        ) {
+            Button("Cancel", role: .cancel) {}
+            Button("Clear History", role: .destructive, action: viewModel.clearRecentLaunches)
+        } message: {
+            Text("This can’t be undone.")
+        }
+        .alert(
             viewModel.recentActionError?.title ?? "Recently Opened",
             isPresented: Binding(
                 get: { viewModel.recentActionError != nil },
@@ -1140,129 +1212,215 @@ struct ContentView: View {
             Text(viewModel.recentActionError?.message ?? "")
         }
     }
+}
 
-    private var launcherContent: some View {
-        VStack(spacing: 14) {
-            Button(action: viewModel.openFilePicker) {
-                Label("Open File…", systemImage: "folder.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.mpvPurple)
-            .controlSize(.large)
-            .keyboardShortcut("o", modifiers: .command)
-            .help("Choose one or more files or folders to open in mpv")
+private struct LauncherPage: View {
+    @ObservedObject var viewModel: LauncherViewModel
 
-            HStack(spacing: 10) {
-                Button(action: viewModel.showURLInput) {
-                    Label("Open URL…", systemImage: "link")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .keyboardShortcut("o", modifiers: [.command, .shift])
-                .help("Enter a URL to open in mpv")
+    private static let recentRowLimit = 4
 
-                Button(action: viewModel.launchURLFromClipboard) {
-                    HStack(spacing: 5) {
-                        ZStack(alignment: .bottomTrailing) {
-                            Image(systemName: "doc.on.clipboard")
-                            Image(systemName: "bolt.fill")
-                                .font(.system(size: 7, weight: .bold))
-                                .offset(x: 3, y: 2)
-                        }
-                        Text("URL")
-                    }
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .keyboardShortcut("u", modifiers: .command)
-                .accessibilityLabel("Open URL from Clipboard")
-                .help("Open a URL from the clipboard")
-            }
-
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                Button(action: viewModel.showRecentLaunches) {
-                    Label("Recently Opened", systemImage: "clock.arrow.circlepath")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(!viewModel.canShowRecentLaunches)
-                .help("View and manage Recently Opened")
+                ActionTile("Open File…", systemImage: "folder", action: viewModel.openFilePicker)
+                    .keyboardShortcut("o", modifiers: .command)
+                    .help("Choose files or folders to open in mpv")
 
-                Button(action: viewModel.reopenMostRecentLaunch) {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 36, height: 36)
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
-                .keyboardShortcut("r", modifiers: .command)
-                .disabled(!viewModel.hasRecentLaunches)
-                .accessibilityLabel("Reopen Most Recent")
-                .help("Reopen the most recent launch")
+                ActionTile("Open URL…", systemImage: "link", action: viewModel.showURLInput)
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
+                    .help("Enter a URL to open in mpv")
+
+                ActionTile("Paste URL", systemImage: "doc.on.clipboard", action: viewModel.launchURLFromClipboard)
+                    .keyboardShortcut("u", modifiers: .command)
+                    .accessibilityHint("Opens the URL on the clipboard in mpv")
+                    .help("Open the URL on the clipboard in mpv")
             }
 
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(
-                        viewModel.isTargeted ? Color.indigo : Color.secondary.opacity(0.3),
-                        style: StrokeStyle(
-                            lineWidth: viewModel.isTargeted ? 2.5 : 1.5,
-                            dash: [6, 5]
-                        )
-                    )
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(
-                                viewModel.isTargeted
-                                    ? Color.indigo.opacity(0.15)
-                                    : Color.primary.opacity(0.03)
-                            )
-                    )
-
-                Image(systemName: viewModel.isTargeted ? "arrow.down.circle.fill" : "arrow.down.doc")
-                    .font(.system(size: 32, weight: .medium))
-                    .foregroundColor(viewModel.isTargeted ? .indigo : .secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Drop files, folders, or links to open them in mpv")
-            .accessibilityHint(
-                "Drop items here to validate and open them in mpv"
-            )
-            .onDrop(
-                of: [.fileURL, .url, .plainText],
-                isTargeted: $viewModel.isTargeted
-            ) { providers in
-                viewModel.handleDrop(providers: providers)
-            }
-            .help("Drop files, folders, or links to open them in mpv")
+            // The recent panel takes the remaining height in both states, so
+            // the config link keeps the same place however many rows exist.
+            recentSection
+                .frame(maxHeight: .infinity, alignment: .top)
 
             Button(action: viewModel.openMPVConfigDirectory) {
                 Label("Open mpv Config Folder", systemImage: "folder.badge.gearshape")
-                    .font(.system(size: 11))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
             .help("Show the mpv config folder in Finder")
         }
         .padding(.horizontal, 20)
-        .padding(.bottom, 20)
+        .padding(.top, 10)
+        .padding(.bottom, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .overlay {
+            if viewModel.isTargeted {
+                DropOverlay()
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: viewModel.isTargeted)
+        .onDrop(
+            of: [.fileURL, .url, .plainText],
+            isTargeted: $viewModel.isTargeted
+        ) { providers in
+            viewModel.handleDrop(providers: providers)
+        }
     }
 
+    private var recentSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Recently Opened")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+
+                Spacer()
+
+                if !viewModel.recentLaunches.isEmpty {
+                    Button("Show All", action: viewModel.showRecentLaunches)
+                        .buttonStyle(.borderless)
+                        .font(.subheadline)
+                        .tint(.mpvPurpleText)
+                        .keyboardShortcut("r", modifiers: [.command, .shift])
+                        .disabled(!viewModel.canShowRecentLaunches)
+                        .accessibilityLabel("Show All Recently Opened")
+                        .help("View and manage Recently Opened")
+                }
+            }
+
+            if viewModel.recentLaunches.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "tray.and.arrow.down")
+                        .font(.system(size: 22))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                    Text("Drop files, folders, or links\nanywhere in this window")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(RecentListBackground())
+            } else {
+                VStack(spacing: 2) {
+                    ForEach(viewModel.recentLaunches.prefix(Self.recentRowLimit), id: \.self) { launch in
+                        RecentLaunchRow(
+                            launch: launch,
+                            mode: viewModel.recentTitleDisplayMode,
+                            isSelected: false,
+                            onOpen: { viewModel.reopenRecentLaunch(launch) },
+                            onRemove: { viewModel.removeRecentLaunch(launch) },
+                            onTargetAction: { index in
+                                Task {
+                                    await viewModel.performRecentTargetAction(for: launch, at: index)
+                                }
+                            }
+                        )
+                    }
+                }
+                .padding(3)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .background(RecentListBackground())
+            }
+        }
+    }
+}
+
+private struct ActionTile: View {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(_ title: String, systemImage: String, action: @escaping () -> Void) {
+        self.title = title
+        self.systemImage = systemImage
+        self.action = action
+    }
+
+    var body: some View {
+        // Full white reads as too loud on the dark tint.
+        let labelColor = colorScheme == .dark ? Color.white.opacity(0.82) : Color.primary
+        Button(action: action) {
+            VStack(spacing: 7) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(colorScheme == .dark ? labelColor : Color.mpvPurpleText)
+                    .frame(height: 24)
+                Text(title)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(labelColor)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+        }
+        .buttonStyle(ActionTileStyle())
+    }
+}
+
+// The macOS 26 bordered styles ignore custom corner radii, so the launcher's
+// tiles draw their own shape.
+private struct ActionTileStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Tile(configuration: configuration)
+    }
+
+    private struct Tile: View {
+        let configuration: ButtonStyleConfiguration
+
+        @Environment(\.colorScheme) private var colorScheme
+        @Environment(\.colorSchemeContrast) private var contrast
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            let isDark = colorScheme == .dark
+            let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+            let fillOpacity = isDark
+                ? (configuration.isPressed ? 0.55 : 0.4)
+                : (configuration.isPressed ? 0.2 : 0.1)
+            let edgeOpacity = contrast == .increased ? 0.9 : isDark ? 0.6 : 0.3
+            configuration.label
+                .background(shape.fill(Color.mpvPurple.opacity(fillOpacity)))
+                .overlay(shape.strokeBorder(Color.mpvPurple.opacity(edgeOpacity)))
+                .contentShape(shape)
+                .opacity(isEnabled ? 1 : 0.45)
+        }
+    }
+}
+
+private struct RecentListBackground: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(Color.primary.opacity(0.035))
+    }
+}
+
+private struct DropOverlay: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        ZStack {
+            shape.fill(.regularMaterial)
+            shape.fill(Color.mpvPurple.opacity(0.12))
+            shape.strokeBorder(
+                Color.mpvPurpleText,
+                style: StrokeStyle(lineWidth: 2, dash: [6, 5])
+            )
+            VStack(spacing: 10) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 40))
+                Text("Release to open in mpv")
+                    .font(.headline)
+            }
+            .foregroundStyle(Color.mpvPurpleText)
+        }
+        .padding(10)
+        .allowsHitTesting(false)
+    }
 }
 
 private extension MPVRecentTitle.DisplayMode {
@@ -1285,29 +1443,13 @@ extension MPVRecentTitle.DisplayMode {
     }
 }
 
-struct RecentTitleModeControl: View {
-    @ObservedObject var viewModel: LauncherViewModel
-
-    var body: some View {
-        // Reserve the native size while hidden so navigation cannot resize or
-        // clip the titlebar accessory when it first appears.
-        Group {
-            if viewModel.canSelectRecentTitleDisplayMode {
-                picker
-            } else {
-                picker.hidden().disabled(true)
-            }
+private extension RecentLaunchPresentation.Kind {
+    var symbolName: String {
+        switch self {
+        case .local: "internaldrive"
+        case .network: "globe"
+        case .batch: "rectangle.stack"
         }
-        .padding(.top, 20)
-        .padding(.trailing, 20)
-    }
-
-    private var picker: some View {
-        RecentTitleModePicker(selection: Binding(
-            get: { viewModel.recentTitleDisplayMode },
-            set: { viewModel.selectRecentTitleDisplayMode($0) }
-        ))
-            .fixedSize()
     }
 }
 
@@ -1365,14 +1507,14 @@ private struct RecentlyOpenedPage: View {
         VStack(spacing: 10) {
             ZStack {
                 Text("Recently Opened")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.title3.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
 
                 HStack {
                     Button(action: viewModel.dismissRecentLaunches) {
                         Label("Back", systemImage: "chevron.left")
-                            .font(.system(size: 13))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 8)
+                            .padding(.vertical, 6)
+                            .padding(.trailing, 8)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -1384,11 +1526,13 @@ private struct RecentlyOpenedPage: View {
 
             if viewModel.recentLaunches.isEmpty {
                 VStack(spacing: 8) {
-                    Image(systemName: "clock.arrow.circlepath")
+                    Image(systemName: "clock")
                         .font(.system(size: 28))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
                     Text("No recently opened items")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -1424,19 +1568,27 @@ private struct RecentlyOpenedPage: View {
                         }
                     }
                 }
-                .background(Color.primary.opacity(0.035))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-            }
+                .background(RecentListBackground())
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-            Button(role: .destructive, action: viewModel.clearRecentLaunches) {
-                Label("Clear History", systemImage: "trash")
-                    .frame(maxWidth: .infinity)
+                HStack {
+                    RecentTitleModePicker(selection: Binding(
+                        get: { viewModel.recentTitleDisplayMode },
+                        set: { viewModel.selectRecentTitleDisplayMode($0) }
+                    ))
+                    .fixedSize()
+
+                    Spacer()
+
+                    Button("Clear History…", action: viewModel.confirmClearRecentLaunches)
+                        .controlSize(.small)
+                        .help("Remove every item from Recently Opened")
+                }
             }
-            .buttonStyle(.bordered)
-            .disabled(viewModel.recentLaunches.isEmpty)
-            .help("Clear Recently Opened history")
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.top, 2)
+        .padding(.bottom, 14)
         .background(
             RecentLaunchKeyCapture(
                 focusToken: keyboardFocusToken,
@@ -1575,6 +1727,7 @@ private struct RecentLaunchKeyCapture: NSViewRepresentable {
     }
 }
 
+
 private struct RecentLaunchRow: View {
     private enum FocusedControl: Hashable {
         case open
@@ -1593,22 +1746,30 @@ private struct RecentLaunchRow: View {
 
     var body: some View {
         let description = RecentLaunchPresentation.description(for: launch, mode: mode)
+        let showsRemove = isHovered || focusedControl != nil
         HStack(spacing: 4) {
             Button(action: onOpen) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(description.title)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    if let subtitle = description.subtitle {
-                        Text(subtitle)
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Image(systemName: RecentLaunchPresentation.kind(of: launch).symbolName)
+                        .font(.system(size: 14))
+                        .foregroundStyle(isSelected ? Color.mpvPurpleText : Color.secondary)
+                        .frame(width: 20)
+                        .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(description.title)
                             .lineLimit(1)
-                            .truncationMode(.middle)
+                            .truncationMode(.tail)
+                        if let subtitle = description.subtitle {
+                            Text(subtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .font(.system(size: 11.5))
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 8)
                 .padding(.vertical, 6)
                 .contentShape(Rectangle())
@@ -1619,26 +1780,27 @@ private struct RecentLaunchRow: View {
             .help(description.title)
 
             Button(action: onRemove) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
-                    .frame(width: 26, height: 26)
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 22, height: 22)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .focused($focusedControl, equals: .remove)
-            .opacity(isHovered || focusedControl != nil ? 1 : 0)
-            .allowsHitTesting(isHovered || focusedControl != nil)
+            .opacity(showsRemove ? 1 : 0)
+            .allowsHitTesting(showsRemove)
             .accessibilityLabel("Remove \(description.title)")
             .help("Remove from Recently Opened")
-            .padding(.trailing, 8)
+            .padding(.trailing, 4)
         }
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(
                     isSelected
-                        ? Color.accentColor.opacity(0.18)
+                        ? Color.mpvPurple.opacity(0.18)
                         : isHovered
-                            ? Color.primary.opacity(0.08)
+                            ? Color.primary.opacity(0.06)
                             : .clear
                 )
         )
@@ -1668,41 +1830,116 @@ private struct RecentLaunchRow: View {
     }
 }
 
+/// Centered page content sits above this fixed button row so the buttons stay
+/// in the same place however much content the page shows.
+private struct PageFooter<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: 8) {
+            content
+        }
+        .controlSize(.large)
+        // macOS 26 draws large buttons as capsules by default; match the
+        // rectangular tiles, URL sheet buttons, and segmented control.
+        .buttonBorderShape(.roundedRectangle)
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 20)
+    }
+}
+
 private struct LoadingView: View {
-    let target: String
+    let item: RecentLaunchPresentation.PendingItem?
     let status: LauncherViewModel.LoadingStatus
     let onCancel: () -> Void
 
     var body: some View {
-        VStack(spacing: 18) {
-            ProgressView()
-                .controlSize(.large)
-                .accessibilityLabel("Opening")
-                .accessibilityValue(status.message)
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
 
-            Text("Opening…")
-                .font(.system(size: 18, weight: .semibold))
+            VStack(spacing: 14) {
+                ProgressView()
+                    .controlSize(.large)
+                    .accessibilityLabel("Opening")
+                    .accessibilityValue(status.message)
 
-            Text(status.message)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+                Text("Opening…")
+                    .font(.system(size: 18, weight: .semibold))
 
-            if !target.isEmpty {
-                Text(target)
-                    .font(.system(size: 11, design: .monospaced))
+                if let item {
+                    PendingItemCard(item: item)
+                }
+
+                Text(status.message)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
-                    .lineLimit(3)
-                    .truncationMode(.middle)
                     .multilineTextAlignment(.center)
-                    .textSelection(.enabled)
+            }
+            .padding(.horizontal, 24)
+
+            Spacer(minLength: 0)
+
+            PageFooter {
+                Button("Cancel", action: onCancel)
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+    }
+}
+
+private struct PendingItemCard: View {
+    let item: RecentLaunchPresentation.PendingItem
+
+    var body: some View {
+        HStack(spacing: 10) {
+            icon
+                .frame(width: 32, height: 32)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if let detail = item.detail {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                }
             }
 
-            Button("Cancel", action: onCancel)
-                .keyboardShortcut(.cancelAction)
+            Spacer(minLength: 0)
         }
-        .padding(28)
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.primary.opacity(0.05))
+        )
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var icon: some View {
+        if let localURL = item.localURL {
+            Image(nsImage: Self.icon(for: localURL))
+                .resizable()
+                .interpolation(.high)
+        } else {
+            Image(systemName: "globe")
+                .font(.system(size: 20))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    // NSWorkspace.icon(forFile:) reads the item and can stall on an offline
+    // volume, so the icon comes from the name alone.
+    private static func icon(for url: URL) -> NSImage {
+        let type = url.pathExtension.isEmpty
+            ? UTType.folder
+            : UTType(filenameExtension: url.pathExtension) ?? .data
+        return NSWorkspace.shared.icon(for: type)
     }
 }
 
@@ -1710,54 +1947,106 @@ private struct LaunchFailureView: View {
     let error: MPVLaunchFailure
     let onRetry: (() -> Void)?
     let onBack: () -> Void
+    let onCopyDetails: () -> Bool
 
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 34))
-                .foregroundStyle(.orange)
+        let details = error.details.flatMap { $0.isEmpty ? nil : $0 }
+        VStack(spacing: 0) {
+            Spacer(minLength: 12)
 
-            Text(error.title)
-                .font(.system(size: 17, weight: .semibold))
-                .multilineTextAlignment(.center)
+            VStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 28))
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
 
-            ScrollView {
-                VStack(spacing: 12) {
-                    Text(error.message)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
+                Text(error.title)
+                    .font(.title3.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                    if let details = error.details, !details.isEmpty {
-                        Group {
-                            Text(details)
-                                .font(.system(size: 10.5, design: .monospaced))
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .padding(8)
-                        .background(Color.primary.opacity(0.05))
-                        .clipShape(RoundedRectangle(cornerRadius: 7))
-                    }
+                Text(error.message)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    // Details take the remaining room; long paths truncate in
+                    // the middle so both ends stay visible.
+                    .lineLimit(details == nil ? 8 : 4)
+                    .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let details {
+                    FailureDetails(text: details, onCopy: onCopyDetails)
                 }
             }
-            .frame(maxHeight: 150)
-            .clipped()
+            .padding(.horizontal, 20)
 
-            HStack {
+            Spacer(minLength: 12)
+
+            PageFooter {
+                if let onRetry {
+                    Button("Retry", action: onRetry)
+                }
+
                 Button("Back", action: onBack)
                     .buttonStyle(.borderedProminent)
                     .tint(.mpvPurple)
                     .keyboardShortcut(.defaultAction)
-
-                if let onRetry {
-                    Button("Retry", action: onRetry)
-                }
             }
         }
-        .padding(22)
         .onExitCommand(perform: onBack)
+    }
+}
+
+private struct FailureDetails: View {
+    let text: String
+    let onCopy: () -> Bool
+
+    @State private var didCopy = false
+    @State private var resetTask: Task<Void, Never>?
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        ScrollView {
+            Text(text)
+                .font(.system(size: 10.5, design: .monospaced))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                // Keeps the last line clear of the floating copy button.
+                .padding(.bottom, 26)
+        }
+        .frame(maxHeight: 128)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(shape.fill(Color.primary.opacity(0.04)))
+        .overlay(shape.strokeBorder(Color.primary.opacity(0.1)))
+        .clipShape(shape)
+        .overlay(alignment: .bottomTrailing) {
+            Button(action: copy) {
+                Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 11, weight: .medium))
+                    .frame(width: 16, height: 16)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.circle)
+            .accessibilityLabel("Copy Details")
+            .help("Copy details")
+            .padding(6)
+        }
+        .onDisappear { resetTask?.cancel() }
+    }
+
+    private func copy() {
+        guard onCopy() else { return }
+        withAnimation { didCopy = true }
+        AccessibilityNotification.Announcement("Copied").post()
+        resetTask?.cancel()
+        resetTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation { didCopy = false }
+        }
     }
 }
 
@@ -1765,31 +2054,31 @@ private struct URLInputSheet: View {
     @Binding var urlText: String
     @FocusState private var isURLFieldFocused: Bool
     var onPaste: () -> Void
-    var onPlay: (String) -> Void
+    var onOpen: (String) -> Void
     var onCancel: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Open URL in mpv")
-                .font(.system(size: 16, weight: .bold))
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Open URL")
+                .font(.headline)
 
-            TextField("example.com/video", text: $urlText)
+            TextField("URL", text: $urlText, prompt: Text("example.com/video"))
                 .textFieldStyle(.roundedBorder)
-                .font(.system(size: 13, design: .monospaced))
+                .controlSize(.large)
                 .focused($isURLFieldFocused)
                 .onSubmit {
-                    playIfValid()
+                    openIfValid()
                 }
 
             HStack {
-                Button(action: {
+                Button {
                     onPaste()
                     isURLFieldFocused = true
-                }) {
-                    Label("Paste from Clipboard", systemImage: "doc.on.clipboard")
+                } label: {
+                    Label("Paste", systemImage: "doc.on.clipboard")
                 }
                 .buttonStyle(.borderless)
-                .font(.system(size: 12))
+                .tint(.mpvPurpleText)
                 .help("Paste a URL from the clipboard")
 
                 Spacer()
@@ -1797,8 +2086,8 @@ private struct URLInputSheet: View {
                 Button("Cancel", action: onCancel)
                     .keyboardShortcut(.cancelAction)
 
-                Button("Launch") {
-                    playIfValid()
+                Button("Open") {
+                    openIfValid()
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.mpvPurple)
@@ -1807,14 +2096,14 @@ private struct URLInputSheet: View {
                 .help("Open this URL in mpv")
             }
         }
-        .padding(20)
+        .padding(18)
         .frame(width: 400)
         .onAppear { isURLFieldFocused = true }
     }
 
-    private func playIfValid() {
+    private func openIfValid() {
         let trimmed = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        onPlay(trimmed)
+        onOpen(trimmed)
     }
 }

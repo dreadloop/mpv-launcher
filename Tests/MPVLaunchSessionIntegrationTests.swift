@@ -173,7 +173,7 @@ struct MPVLaunchSessionIntegrationTests {
 
         #expect(didFail)
         #expect(!didBecomeReady)
-        #expect(receivedFailure?.title == "mpv couldn’t open this target")
+        #expect(receivedFailure?.title == "mpv couldn’t open this item")
         #expect(receivedFailure?.details?.contains("fixture load failed") == true)
         #expect(receivedFailure?.details?.contains("fixture diagnostic") == true)
         #expect(!session.isProcessRunning)
@@ -259,7 +259,7 @@ struct MPVLaunchSessionIntegrationTests {
 
         #expect(didFail)
         let failure = try #require(receivedFailure)
-        #expect(failure.title == "mpv couldn’t open this target")
+        #expect(failure.title == "mpv couldn’t open this item")
         #expect(failure.message.contains("exited with status 9"))
         #expect(failure.details?.contains("unknown") == true)
         #expect(failure.details?.contains("mpv startup output:") == true)

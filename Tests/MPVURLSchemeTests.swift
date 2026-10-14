@@ -16,7 +16,6 @@ struct MPVURLSchemeTests {
 
         #expect(target.original == input)
         #expect(target.resolved == input)
-        #expect(target.displayName == input)
     }
 
     @Test("Trims only surrounding whitespace from a wrapped URL")
@@ -33,6 +32,5 @@ struct MPVURLSchemeTests {
 
         #expect(target.original == input)
         #expect(target.resolved == expected)
-        #expect(target.displayName == expected)
     }
 }

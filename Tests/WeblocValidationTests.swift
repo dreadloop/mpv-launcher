@@ -32,7 +32,6 @@ struct WeblocValidationTests {
         }
         #expect(target.original == file.path)
         #expect(target.resolved == "https://example.com/watch?v=1")
-        #expect(target.displayName == "https://example.com/watch?v=1")
     }
 
     @Test("Passes through a directory ending in webloc")
@@ -144,7 +143,7 @@ struct WeblocValidationTests {
             Issue.record("Accepted an unsafe shortcut file URL")
             return
         }
-        #expect(failure.title == (input.contains("%00") ? "Invalid target" : "Invalid file URL"))
+        #expect(failure.title == (input.contains("%00") ? "Invalid item" : "Invalid file URL"))
     }
 
     @Test("Shortcut file URLs accept a local mixed-case URL with spaces")

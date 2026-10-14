@@ -18,7 +18,6 @@ struct TargetValidationTests {
         let target = try #require(try success(result))
 
         #expect(target.resolved == file.path)
-        #expect(target.displayName == "a file.mp4")
     }
 
     @Test("Accepts local file URL schemes and authorities without losing spaces",
@@ -74,7 +73,6 @@ struct TargetValidationTests {
             try success(MPVProcessManager.validatedTarget(directory.path))
         )
         #expect(target.resolved == directory.path)
-        #expect(target.displayName == directory.lastPathComponent)
     }
 
     @Test("Classifies missing path-shaped input as a file")
@@ -115,7 +113,6 @@ struct TargetValidationTests {
         )
         #expect(target.original == value)
         #expect(target.resolved == value)
-        #expect(target.displayName == value)
     }
 
     @Test(
@@ -152,7 +149,7 @@ struct TargetValidationTests {
         guard case .failure(let failure) = MPVProcessManager.validatedTarget(value) else {
             Issue.record("Accepted a null character"); return
         }
-        #expect(failure.title == "Invalid target")
+        #expect(failure.title == "Invalid item")
     }
 
     @MainActor

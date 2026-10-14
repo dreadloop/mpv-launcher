@@ -106,18 +106,19 @@ before sharing a download.
 
 | Action | Control | Shortcut |
 | --- | --- | --- |
-| Choose files or folders | **File → Open File…** | <kbd>⌘O</kbd> |
-| Enter a URL | **File → Open URL…** | <kbd>⇧⌘O</kbd> |
-| Open a URL from the clipboard | **File → Open URL from Clipboard** | <kbd>⌘U</kbd> |
-| Reopen the most recent launch | Circular reopen button or **File → Reopen Most Recent** | <kbd>⌘R</kbd> |
-| Manage recent launches | **Recently Opened** or **File → Recently Opened** | <kbd>⇧⌘R</kbd> |
-| Choose history labels | Document, tag, or wand segment, or **File → History Labels** | <kbd>⇧⌘T</kbd> cycles modes |
+| Choose files or folders | **Open File…** or **File → Open File…** | <kbd>⌘O</kbd> |
+| Enter a URL | **Open URL…** or **File → Open URL…** | <kbd>⇧⌘O</kbd> |
+| Open a URL from the clipboard | **Paste URL** or **File → Open URL from Clipboard** | <kbd>⌘U</kbd> |
+| Reopen a recent launch | Click a row under **Recently Opened** | — |
+| Reopen the most recent launch | **File → Reopen Most Recent** | <kbd>⌘R</kbd> |
+| Manage recent launches | **Show All** or **File → Recently Opened** | <kbd>⇧⌘R</kbd> |
+| Choose history labels | Document, tag, or wand segment on the Recently Opened page, or **File → History Labels** | <kbd>⇧⌘T</kbd> cycles modes |
 | Copy a recent URL or reveal a local item | Right-click or Control-click a Recently Opened row | — |
-| Forget recent launches | Remove one on the Recently Opened page, or clear all | — |
+| Forget recent launches | Hover a row and click its ×, or use **Clear History…** on the Recently Opened page | — |
 
 You can also:
 
-- drop files, folders, or links onto the drop area;
+- drop files, folders, or links anywhere in the launcher window;
 - use **Open With → mpv Launcher** in Finder;
 - drag a link from a browser address bar onto the launcher's Dock icon; or
 - click **Open mpv Config Folder** to reveal `~/.config/mpv`. If the directory
@@ -127,7 +128,8 @@ Right-click or Control-click a **Recently Opened** row to open its batch, copy
 a URL, reveal a file or folder in Finder, or remove the batch from history.
 A successful reopen moves the batch to the top of the list and keeps its stored
 title sources. Failed or canceled
-attempts preserve its position. The three glyphs at the top right choose
+attempts preserve its position. The three glyphs at the bottom left of the
+Recently Opened page choose
 **Filename** (document), **Media Title** (tag), or **Smart Title** (wand).
 Hover over a segment to see its name. Smart Title is the default; your choice
 is remembered and updates existing rows immediately. All modes keep the same

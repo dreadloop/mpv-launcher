@@ -12,28 +12,38 @@ struct MainMenuTests {
         let modifiers: NSEvent.ModifierFlags
     }
 
-    @Test("Top-level menus appear in App, File, Edit order")
+    @Test("Top-level menus appear in App, File, Edit, Window order")
     func topLevelMenuOrder() {
         let delegate = makeDelegate()
         let menu = MPVLauncherApp.makeMainMenu(target: delegate)
         let titles = menu.items.compactMap { $0.submenu?.title }
-        #expect(titles == ["mpv Launcher", "File", "Edit"])
+        #expect(titles == ["mpv Launcher", "File", "Edit", "Window"])
+        #expect(menu.item(withTitle: "Window")?.submenu?.title == "Window")
     }
 
-    @Test("App menu names the launcher and preserves standard About and Quit actions")
+    @Test("App menu names the launcher and preserves standard About, Hide, and Quit actions")
     func applicationMenuActions() throws {
         let delegate = makeDelegate()
         let menu = MPVLauncherApp.makeMainMenu(target: delegate)
         let applicationMenu = try #require(menu.items.first?.submenu)
         let items = applicationMenu.items.filter { !$0.isSeparatorItem }
         #expect(items.map(\.title) == [
-            "About mpv Launcher", "Open mpv Config Folder", "Quit mpv Launcher"
+            "About mpv Launcher", "Open mpv Config Folder",
+            "Hide mpv Launcher", "Hide Others", "Show All", "Quit mpv Launcher"
         ])
         #expect(items.first?.action == #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
-        let quit = try #require(items.last)
-        #expect(quit.action == #selector(NSApplication.terminate(_:)))
-        #expect(quit.keyEquivalent == "q")
-        #expect(quit.keyEquivalentModifierMask == [.command])
+        let expectations: [(String, Selector, String, NSEvent.ModifierFlags)] = [
+            ("Hide mpv Launcher", #selector(NSApplication.hide(_:)), "h", [.command]),
+            ("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
+            ("Show All", #selector(NSApplication.unhideAllApplications(_:)), "", []),
+            ("Quit mpv Launcher", #selector(NSApplication.terminate(_:)), "q", [.command])
+        ]
+        for (title, action, keyEquivalent, modifiers) in expectations {
+            let item = try #require(items.first { $0.title == title })
+            #expect(item.action == action)
+            #expect(item.keyEquivalent == keyEquivalent)
+            #expect(item.keyEquivalentModifierMask == modifiers)
+        }
     }
 
     @Test("File menu keeps its launcher actions")
@@ -49,9 +59,15 @@ struct MainMenuTests {
             "Open URL from Clipboard",
             "Recently Opened",
             "Reopen Most Recent",
-            "History Labels"
+            "History Labels",
+            "Close Window"
         ])
-        #expect(items.filter { $0.submenu == nil }.allSatisfy { $0.target != nil })
+        #expect(items.filter { $0.submenu == nil }.dropLast().allSatisfy { $0.target != nil })
+        let close = try #require(items.last)
+        #expect(close.action == #selector(NSWindow.performClose(_:)))
+        #expect(close.target == nil)
+        #expect(close.keyEquivalent == "w")
+        #expect(close.keyEquivalentModifierMask == [.command])
         let recentlyOpened = try #require(items.first { $0.title == "Recently Opened" })
         #expect(recentlyOpened.keyEquivalent == "r")
         #expect(
@@ -61,7 +77,7 @@ struct MainMenuTests {
         let reopenMostRecent = try #require(items.first { $0.title == "Reopen Most Recent" })
         #expect(reopenMostRecent.keyEquivalent == "r")
         #expect(reopenMostRecent.keyEquivalentModifierMask == [.command])
-        let labelMenu = try #require(items.last?.submenu)
+        let labelMenu = try #require(items.first { $0.title == "History Labels" }?.submenu)
         #expect(labelMenu.items.filter { !$0.isSeparatorItem }.map(\.title)
             == ["Filename", "Media Title", "Smart Title", "Next Mode"])
         for (item, mode) in zip(labelMenu.items.prefix(3), MPVRecentTitle.DisplayMode.allCases) {
@@ -78,7 +94,7 @@ struct MainMenuTests {
     func editMenuTextActions() throws {
         let delegate = makeDelegate()
         let menu = MPVLauncherApp.makeMainMenu(target: delegate)
-        let editMenu = try #require(menu.items.last?.submenu)
+        let editMenu = try #require(menu.item(withTitle: "Edit")?.submenu)
 
         let expectations = [
             ExpectedItem(
@@ -136,6 +152,20 @@ struct MainMenuTests {
             #expect(item.keyEquivalentModifierMask == expected.modifiers)
             #expect(item.target == nil)
         }
+    }
+
+    @Test("Window menu exposes standard nil-target window actions")
+    func windowMenuActions() throws {
+        let delegate = makeDelegate()
+        let menu = MPVLauncherApp.makeMainMenu(target: delegate)
+        let windowMenu = try #require(menu.item(withTitle: "Window")?.submenu)
+        let items = windowMenu.items.filter { !$0.isSeparatorItem }
+        #expect(items.map(\.title) == ["Minimize", "Bring All to Front"])
+        #expect(items.allSatisfy { $0.target == nil })
+        #expect(items[0].action == #selector(NSWindow.performMiniaturize(_:)))
+        #expect(items[0].keyEquivalent == "m")
+        #expect(items[0].keyEquivalentModifierMask == [.command])
+        #expect(items[1].action == #selector(NSApplication.arrangeInFront(_:)))
     }
 
     private func makeDelegate() -> AppDelegate {

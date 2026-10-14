@@ -68,20 +68,25 @@ user left it; only first creation centers it on the main screen.
 Closing the last window terminates the app. Because the entry point does not
 declare a SwiftUI `Settings` scene, the app has neither a blank Settings window
 nor a Settings command. It installs a minimal native application menu with
-About and the standard **Quit mpv Launcher** (**Command-Q**) command. A
+About, the standard Hide commands (**Command-H**, **Option-Command-H**, Show
+All), and **Quit mpv Launcher** (**Command-Q**). A
 standard **Edit** menu follows **File**; its nil-target Undo, Redo, Cut,
 Copy, Paste, Delete, and Select All items resolve through the responder
 chain so standard keyboard text editing works in SwiftUI text fields and
-selectable text. Its
+selectable text. A **Window** menu with nil-target Minimize (**Command-M**)
+and Bring All to Front is registered as the app's `windowsMenu`, so AppKit
+adds the window list and tiling commands. Its
 **File** menu exposes the same shared view-model actions as the window:
 **Open File…** (**Command-O**), **Open URL…** (**Shift-Command-O**), **Open URL
-from Clipboard** (**Command-U**), **Recently Opened** (**Shift-Command-R**),
-and **Reopen Most Recent** (**Command-R**).
-**Recently Opened** opens the same in-window history page
-as the window button. **Reopen Most Recent** and the adjacent circular window
-button reopen the newest stored batch.
+from Clipboard** (**Command-U**, the **Paste URL** tile), **Recently Opened**
+(**Shift-Command-R**), and **Reopen Most Recent** (**Command-R**), followed
+by the nil-target **Close Window** (**Command-W**). Closing the window quits
+the app, as described above.
+**Recently Opened** opens the same in-window history page as the launcher's
+**Show All** link. **Reopen Most Recent** reopens the newest stored batch; it
+has no window control because the launcher lists recent rows directly.
 **Open mpv Config Folder** remains in the **mpv Launcher** application menu.
-Both recent-launch controls are disabled when no accepted launch is stored.
+Both recent-launch commands are disabled when no accepted launch is stored.
 Opening the history page is additionally disabled during validation/process
 loading; it navigates directly from failure. Reopen Most Recent remains enabled
 and replaces pending work. See the product contract for drop behavior.
@@ -126,7 +131,12 @@ the modal loop. An existing session failing does not invalidate that selection.
 Session callbacks are
 likewise tied to the current session ID.
 
-`LaunchState.loading` carries the displayed status alongside the target label.
+`LaunchState.loading` carries the retry targets, the displayed targets, and the
+displayed status. Displayed targets start as the submitted input and become the
+resolved values once validation succeeds, so a `.webloc` card shows its URL.
+`RecentLaunchPresentation.pendingItem` turns them into the loading card's
+name, folder or remaining-item count, and optional local URL without touching
+the filesystem.
 The view model delays each requested status by 300 ms and cancels that task when
 a newer status, input, or terminal outcome arrives. It maps session progress
 callbacks to UI text only for the current session ID. The session reports IPC
@@ -160,9 +170,9 @@ implicit web scheme.
 
 `MPVProcessManager.ValidatedTarget` separates:
 
-- `original`: input retained for retry;
-- `resolved`: the path or URL passed to mpv and stored after success; and
-- `displayName`: a concise batch label.
+- `original`: input retained for retry; and
+- `resolved`: the path or URL passed to mpv, shown while loading, and stored
+  after success.
 
 `normalizedTarget` handles whitespace, `file://`, and `~/`. The separate
 `normalizedWebURLInput` function exists specifically for explicit web-input
@@ -465,14 +475,12 @@ the old key; reading history does not rewrite its records. Live dependencies
 use `.standard`; injected dependencies default to no preferences store and can
 supply an isolated suite.
 
-The window owns a right-aligned `NSTitlebarAccessoryViewController` hosting
-`RecentTitleModeControl`. `RecentTitleModePicker` wraps AppKit's
+`RecentlyOpenedPage` places `RecentTitleModePicker` at the bottom left of the
+page, beside **Clear History…**, and omits both from the empty state.
+`RecentTitleModePicker` wraps AppKit's
 `NSSegmentedControl` with select-one tracking, SF Symbol images, per-segment
 tooltips, and image accessibility descriptions. Its coordinator updates the
-current binding and honours the enabled state. The hidden state retains the
-control's intrinsic dimensions, so entering history cannot clip it or move the
-header. The hosting view takes its fitting size before installation, with a
-top inset for the lowered placement.
+current binding and honours the enabled state.
 The native File submenu routes named selections and Shift-Command-T cycling
 through guarded view-model actions. Menu validation checks the current mode
 and disables changes outside idle history, independently of keyboard focus.
@@ -518,11 +526,14 @@ caller cancellation. A syscall cannot be interrupted this way; the probe retains
 its single outstanding slot until the worker returns and rejects further checks
 while that slot is occupied. Late completions cannot resume the caller twice.
 Clipboard and Finder operations run on the main
-actor. Reveal completions check the action ID, input ID, page state, and continued
-presence of the batch. Navigation, replacement input, another target action,
+actor. Launcher rows and history-page rows share `RecentLaunchRow`, so both
+offer these actions. Reveal completions check the action ID, input ID, idle
+state, and continued presence of the batch. Navigation, replacement input, another target action,
 history removal or clearing, config-folder interaction, or shutdown discards
 obsolete results. Input entry points clear recent-action errors, and other
-alerts prevent recent actions. Ordered targets identify a batch independently
+alerts, including the **Clear History…** confirmation, prevent recent actions.
+The view model owns that confirmation flag so leaving the page or new input
+dismisses it without clearing. Ordered targets identify a batch independently
 of optional title metadata. Errors use a separate
 dismissible alert rather than the launch-failure state. Finder selection requests
 do not supply an acknowledgement that Finder displayed the item.

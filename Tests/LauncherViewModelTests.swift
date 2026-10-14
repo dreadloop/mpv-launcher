@@ -33,10 +33,10 @@ struct LauncherViewModelTests {
         let model = LauncherViewModel(dependencies: recorder.dependencies())
 
         model.launch("test:pending")
-        guard case .loading(_, let description, let initial) = model.launchState else {
+        guard case .loading(_, let displayTargets, let initial) = model.launchState else {
             Issue.record("Expected initial loading state"); return
         }
-        #expect(description == "test:pending")
+        #expect(displayTargets == ["test:pending"])
         #expect(initial == .preparing)
         #expect(await TestSupport.waitUntil { !model.isValidating })
         #expect(await TestSupport.waitUntil { self.status(of: model) == .connecting })
@@ -65,10 +65,10 @@ struct LauncherViewModelTests {
         #expect(await TestSupport.waitUntil {
             self.status(of: model) == .readingDroppedItems
         })
-        guard case .loading(_, let description, _) = model.launchState else {
+        guard case .loading(_, let displayTargets, _) = model.launchState else {
             Issue.record("Expected drop collection state"); return
         }
-        #expect(description.isEmpty)
+        #expect(displayTargets.isEmpty)
 
         model.cancelLaunch()
         recorder.dropCallbacks[0]("test:late", nil)
@@ -99,8 +99,8 @@ struct LauncherViewModelTests {
         model.launch("test:waiting")
         #expect(await TestSupport.waitUntil { continuation != nil })
         #expect(await TestSupport.waitUntil { self.status(of: model) == .checkingItems })
-        if case .loading(_, let description, _) = model.launchState {
-            #expect(description == "test:waiting")
+        if case .loading(_, let displayTargets, _) = model.launchState {
+            #expect(displayTargets == ["test:waiting"])
         } else {
             Issue.record("Expected validation state")
         }
@@ -673,6 +673,37 @@ struct LauncherViewModelTests {
         recorder.dropCallbacks[1]("test:late", nil)
         await drainMainQueue()
         #expect(recorder.launches.count == 1)
+    }
+
+    @Test("Failure details copy through the injected clipboard")
+    func copiesFailureDetails() async {
+        let recorder = LaunchRecorder()
+        var dependencies = recorder.dependencies()
+        var writes: [String] = []
+        var clipboardSucceeds = true
+        dependencies.writeClipboard = { text in
+            writes.append(text)
+            return clipboardSucceeds
+        }
+        let model = LauncherViewModel(dependencies: dependencies)
+        #expect(!model.copyFailureDetails())
+
+        model.launch("test:item")
+        #expect(await TestSupport.waitUntil { !model.isValidating })
+        recorder.failLaunch(at: 0, with: .init(title: "Failed", message: "fixture", details: "mpv output"))
+        #expect(model.copyFailureDetails())
+        clipboardSucceeds = false
+        #expect(!model.copyFailureDetails())
+        #expect(writes == ["mpv output", "mpv output"])
+
+        model.dismissFailure()
+        model.launchURLFromClipboard()
+        guard case .failure(_, let error) = model.launchState else {
+            Issue.record("Expected the empty-clipboard failure"); return
+        }
+        #expect(error.message == "Copy a URL, then try Paste URL again.")
+        #expect(!model.copyFailureDetails())
+        #expect(writes.count == 2)
     }
 
     @Test("Submitting new input from history returns Cancel and failure Back to the launcher", arguments: ["failure", "cancel", "invalid", "clipboard", "drop"])

@@ -313,7 +313,7 @@ struct MPVLaunchOutcomeTracker: Sendable {
         didEncounterLoadFailure = true
         guard !didLoadFile, pendingLoadFailureReason == nil else { return }
         pendingLoadFailureReason =
-            reason ?? "mpv reported an error while loading the target."
+            reason ?? "mpv reported an error while loading the item."
     }
 
     mutating func recordFileLoaded() {
@@ -324,7 +324,7 @@ struct MPVLaunchOutcomeTracker: Sendable {
     var idleFailureReason: String? {
         guard !didLoadFile, terminalFailureReason == nil else { return nil }
         return pendingLoadFailureReason
-            ?? "mpv returned to idle before it finished loading the target."
+            ?? "mpv returned to idle before it finished loading the item."
     }
 
     mutating func recordTerminalFailure(_ reason: String) -> Bool {
@@ -1017,7 +1017,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             self.recordTerminalFailure(
                 self.didConnectToIPC
                     ? "mpv’s control connection was lost and could not be restored."
-                    : "mpv did not create its control socket, so the launcher could not observe the target opening."
+                    : "mpv did not create its control socket, so mpv Launcher couldn’t observe the item opening."
             )
         }
     }
@@ -1383,7 +1383,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             failureMessage = "mpv rejected “\(targetDescription)” and exited with status \(status)."
         }
         let failure = MPVLaunchFailure(
-            title: "mpv couldn’t open this target",
+            title: "mpv couldn’t open this item",
             message: failureMessage,
             details: Self.composedFailureDetails(
                 reason: eventFailureReason,
@@ -1594,16 +1594,10 @@ enum MPVProcessManager {
     struct ValidatedTarget: Sendable {
         let original: String
         let resolved: String
-        let displayName: String
 
-        fileprivate init(
-            original: String,
-            resolved: String,
-            displayName: String
-        ) {
+        fileprivate init(original: String, resolved: String) {
             self.original = original
             self.resolved = resolved
-            self.displayName = displayName
         }
     }
 
@@ -1848,8 +1842,8 @@ enum MPVProcessManager {
 
     private nonisolated static var invalidNULTarget: MPVLaunchFailure {
         MPVLaunchFailure(
-            title: "Invalid target",
-            message: "The target contains a null character and can’t be opened.",
+            title: "Invalid item",
+            message: "The item contains a null character and can’t be opened.",
             details: nil
         )
     }
@@ -1891,8 +1885,7 @@ enum MPVProcessManager {
             }
             return .success(ValidatedTarget(
                 original: target,
-                resolved: resolved.hasPrefix("/") ? resolved : fileManager.currentDirectoryPath + "/" + resolved,
-                displayName: URL(fileURLWithPath: resolved).lastPathComponent
+                resolved: resolved.hasPrefix("/") ? resolved : fileManager.currentDirectoryPath + "/" + resolved
             ))
         }
 
@@ -1932,11 +1925,7 @@ enum MPVProcessManager {
             ))
         }
 
-        return .success(ValidatedTarget(
-            original: target,
-            resolved: resolved,
-            displayName: resolved
-        ))
+        return .success(ValidatedTarget(original: target, resolved: resolved))
     }
 
     static func launch(

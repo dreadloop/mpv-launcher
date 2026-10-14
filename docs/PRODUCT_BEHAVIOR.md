@@ -34,9 +34,12 @@ Menus, buttons, page titles, and file-picker titles use title case, with short
 connecting words such as "in", "or", "for", and "from" lowercase.
 Alerts, launch-failure headings, empty-state messages, loading statuses, help
 text, and accessibility descriptions use sentence case. Accessibility labels
-that name a control match its title. Icon-only or abbreviated controls use a
-full action label, such as "Open URL from Clipboard" for the compact "URL"
-button. Named controls and pages, such as
+that name a control match its title. Icon-only controls use a full action
+label, such as "Copy Details" for the failure screen's copy button. A short
+title that needs context keeps its visible words, as in "Show All Recently
+Opened" for **Show All**. User-facing copy calls a file, folder, or URL an
+"item", never a "target". Apostrophes use the typographic ’ character.
+Named controls and pages, such as
 **Recently Opened**, retain their capitalization when referenced in prose.
 Open controls that require more input use the ellipsis character ("…") in both
 the window and the menu.
@@ -44,6 +47,17 @@ the window and the menu.
 User-supplied media titles, filenames, URLs, and diagnostic output retain their
 own capitalization. The convention changes presentation copy, not executable
 names, paths, preference keys, or code identifiers.
+
+## Visual conventions
+
+Purple is the app's only accent color. Fills, tints, and white-text prominent
+buttons use the brand purple; purple text and glyphs use a lighter shade in
+dark mode so small text stays readable. Keyboard focus rings keep the system
+accent color. Text uses semantic system text styles; only the loading heading
+and monospaced diagnostic text use fixed sizes. Page actions such as Cancel,
+Retry, and Back sit in a fixed footer. Buttons and panels use rounded
+rectangles; footer buttons override macOS 26's default capsule shape for large
+controls. Only the floating, icon-only copy button is circular.
 
 ## Entry points
 
@@ -53,13 +67,13 @@ names, paths, preference keys, or code identifiers.
 | Finder / LaunchServices files | File-system paths | One batch |
 | macOS open-URL event | Absolute URL string, with file authority preserved | One batch |
 | Web link dropped on the Dock icon | Absolute URL string, delivered as a `kAEGetURL` Apple event | One batch per dropped link |
-| Drag and drop | Absolute URL string, with file authority preserved; plain text → unchanged text | One batch after every provider loads |
+| Drag and drop onto the launcher page | Absolute URL string, with file authority preserved; plain text → unchanged text | One batch after every provider loads |
 | URL sheet | Trimmed text, with `https://` added if no scheme exists | Single target |
-| Clipboard URL button | Trimmed clipboard text, with `https://` added if no scheme exists | Single target |
+| **Paste URL** button | Trimmed clipboard text, with `https://` added if no scheme exists | Single target |
 | Reopen Most Recent | Newest stored resolved strings | One batch; moves to the front after success |
-| Recently Opened | Selected stored resolved strings | One batch; moves to the front after success |
+| Recently Opened row, on the launcher or history page | Selected stored resolved strings | One batch; moves to the front after success |
 
-Only the explicit URL sheet and clipboard URL button add a missing web scheme.
+Only the explicit URL sheet and **Paste URL** add a missing web scheme.
 General launch input must not silently become an HTTPS URL because it may be a
 file path.
 In explicit URL input, a qualified hostname or `localhost` followed by a numeric
@@ -174,8 +188,14 @@ The UI has three primary states:
 | Loading | Drop providers or validation are pending, or mpv is being observed | Success, failure, or cancel |
 | Failure | Nothing was accepted, startup failed, or every target failed | Retry when targets exist, or return |
 
-The loading screen keeps its spinner, target label when a target is known, and
-Cancel button. "Preparing launch…" appears immediately. Later statuses can
+The loading screen shows a spinner, the **Opening…** heading, a card for the
+first item once items are known, the status line, and Cancel in a fixed
+footer. A local item's card shows its file-type icon, name, and folder; a
+network item shows a globe and its redacted label. Batches replace the folder
+with "and N more items". After validation the card describes the resolved
+value, such as a `.webloc` file's URL. The card derives icons from file
+extensions and never reads the filesystem. "Preparing launch…" appears
+immediately. Later statuses can
 report that the app is reading dropped items, checking targets, connecting to
 mpv, waiting for media to load, reconnecting after an IPC disconnect, or
 finishing after mpv loads a file. A requested status appears only if it remains
@@ -257,8 +277,12 @@ mpv when the launcher exits.
 
 A connected, slow-loading target has no media-load deadline. On child exit,
 the launcher drains pending IPC events before deciding the outcome, with a
-250 ms bound if another process keeps the socket open. Failure text scrolls
-while Back and Retry stay outside the scroll area.
+250 ms bound if another process keeps the socket open. The failure screen
+centers its title and message above a fixed Retry/Back footer. Details appear
+in a selectable box sized to their text, up to a scrolling maximum, with a
+floating copy button that briefly shows a checkmark after a successful copy.
+When details are present, a long message truncates in the middle after four
+lines.
 
 ### Cancellation
 
@@ -300,35 +324,47 @@ after success, without duplicating it. Failed or canceled attempts preserve
 history. Retry uses the same success-only update, including after validation
 failure. If the user opens only a valid remainder, success stores that remainder
 as its own batch rather than replacing the original batch. The ten-batch limit
-still applies. The circular **Reopen Most Recent**
-control, matching File-menu command, and Command-R shortcut open the
-complete newest batch through that same path. Reopen Most Recent remains
+still applies. **File → Reopen Most Recent** and its Command-R shortcut open
+the complete newest batch through that same path. Reopen Most Recent remains
 available during pending work and cancels that work before launching the batch.
-**Recently Opened** and
+The launcher lists the four newest batches below its action tiles, in a panel
+that fills the space above the config-folder link whether it holds rows or the
+empty-history hint. Clicking a
+row reopens it, and each row offers the same remove control and context menu
+as the history page. With no history, that area instead explains that items
+can be dropped anywhere in the window. A drop shows a full-window overlay
+until the pointer leaves or the drop is released. The launcher's **Show All**
+link, **File → Recently Opened**, and
 Shift-Command-R open the history page. This command is disabled during validation
 or process loading; Cancel remains available. From failure it navigates
 immediately, and from drop collection it abandons the drop before navigating.
 The history page's **Back** button has no visible background and returns to the
 launcher. Its padded area is clickable, including the gap between the arrow
-and text. A native, glyph-only segmented control sits at the top right,
-slightly below the window controls. Its document, tag, and wand segments select
+and text. The page title stays centered. Each row shows a drive glyph for a
+local item, a globe for a network item, or a stack for a batch. A batch row is
+titled by its first item and subtitled with its item count. The selected row
+uses a purple highlight. A native, glyph-only segmented control sits at the
+bottom left, beside **Clear History…**. Its document, tag, and wand segments select
 **Filename**, **Media Title**, and **Smart Title** respectively. Each segment
 has a tooltip and an accessible name; native selection highlighting identifies
 the current mode. The control uses the app's purple selection color where the
 native appearance supports it. **File → History Labels** offers the same named
 choices, with the current mode checked. Shift-Command-T cycles through
-Filename, Media Title, and Smart Title. These controls are available only on
-idle history, including its empty state after clearing.
+Filename, Media Title, and Smart Title. The menu and shortcut are available
+only on idle history, including its empty state after clearing. The empty
+state hides the segmented control and **Clear History…**.
 Smart Title is the default. The choice survives app launches and clearing
 history. Switching updates existing rows immediately without rewriting
 history, changing the selected batch, or reopening media. The old parsing-on
 setting maps to Smart Title; parsing-off maps to Media Title. Escape returns
 to the launcher.
 Arrow keys select a batch,
-Return opens it, and Backspace removes it. Each row has a 26-point remove control
+Return opens it, and Backspace removes it. Each row has a remove control
 that appears on hover or keyboard focus, with a descriptive accessibility label.
-An individual remove control forgets one batch; **Clear History**
-forgets all batches by removing the history key. It also deletes the obsolete
+An individual remove control forgets one batch. **Clear History…** asks for
+confirmation; its **Clear History** button forgets all batches by removing the
+history key. Leaving the page, new input, the URL sheet, or the config-folder
+interaction dismisses the confirmation without clearing. It also deletes the obsolete
 `lastMPVLaunchTarget` and `lastMPVLaunchTargets` keys, which can contain private
 targets. The app never reads or migrates those keys.
 
@@ -352,7 +388,7 @@ Copy writes the exact stored URL as plain text, including credentials, query
 parameters, fragments, percent encoding, and any `mpv://` wrapper. Reveal selects
 the item in its containing Finder folder without resolving symlinks, including
 broken symlinks. Both actions
-leave the history page open and preserve history order and contents.
+leave the current page open and preserve history order and contents.
 
 Local directory-entry checks run off the main actor only after a reveal request.
 The caller waits at most five seconds. A filesystem call may remain blocked
@@ -364,7 +400,8 @@ result cannot open Finder or report an error after navigation, replacement input
 another target action, history removal/clearing, or shutdown. Current `.webloc`
 entries contain their resolved URL and therefore offer Copy URL. Opening the
 picker, URL sheet, or config-folder interaction clears recent-action errors and
-invalidates pending reveals. Other alerts prevent recent target actions.
+invalidates pending reveals. Other alerts, including the clear confirmation,
+prevent recent target actions.
 Menus never read or resolve shortcuts.
 
 The stored values are local but not redacted. They may include private paths,

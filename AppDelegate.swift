@@ -168,14 +168,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         window.isReleasedWhenClosed = false
         window.isRestorable = false
 
-        let titleModeAccessory = NSTitlebarAccessoryViewController()
-        titleModeAccessory.layoutAttribute = .right
-        titleModeAccessory.view = NSHostingView(
-            rootView: RecentTitleModeControl(viewModel: viewModel)
-        )
-        titleModeAccessory.view.setFrameSize(titleModeAccessory.view.fittingSize)
-        window.addTitlebarAccessoryViewController(titleModeAccessory)
-
         let contentRect = NSRect(
             origin: .zero,
             size: NSSize(width: 340, height: 338)

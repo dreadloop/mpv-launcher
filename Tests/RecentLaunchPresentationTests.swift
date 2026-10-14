@@ -44,7 +44,7 @@ struct RecentLaunchPresentationTests {
         )
     }
 
-    @Test("Batch descriptions summarize the remaining item count")
+    @Test("Batch descriptions name the first item and count the whole batch")
     func describesBatch() {
         let description = RecentLaunchPresentation.description(
             for: .init(targets: [
@@ -55,8 +55,8 @@ struct RecentLaunchPresentationTests {
         )
 
         #expect(description == .init(
-            title: "3 items - one.mkv",
-            subtitle: "2 more items"
+            title: "one.mkv",
+            subtitle: "3 items"
         ))
     }
     @Test("Media titles distinguish URL entries while keeping a redacted subtitle")
@@ -74,8 +74,8 @@ struct RecentLaunchPresentationTests {
         let description = RecentLaunchPresentation.description(for: .init(
             targets: ["test:one", "test:two"], titleSources: .init(mediaTitle: "Accepted Movie")
         ))
-        #expect(description.title == "2 items - Accepted Movie")
-        #expect(description.subtitle == "1 more item")
+        #expect(description.title == "Accepted Movie")
+        #expect(description.subtitle == "2 items")
     }
 
     @Test("Unsafe title fallbacks cannot bypass label redaction", arguments: [
@@ -116,7 +116,7 @@ struct RecentLaunchPresentationTests {
         #expect(RecentLaunchPresentation.description(for: .init(targets: [target], titleSources: sources))
             .title == "Example Show - S01E30")
         #expect(RecentLaunchPresentation.description(for: .init(targets: [target, "test:other"], titleSources: sources))
-            .title == "2 items - S01E30")
+            == .init(title: "S01E30", subtitle: "2 items"))
     }
 
     @Test("Partial metadata falls back to a single filename or a redacted target")
@@ -146,7 +146,7 @@ struct RecentLaunchPresentationTests {
         #expect(RecentLaunchPresentation.description(for: .init(targets: ["/tmp/" + filename]))
             .title == "Disclosure Day (2026)")
         #expect(RecentLaunchPresentation.description(for: .init(targets: ["test:one", "test:two"], titleSources: sources))
-            .title == "2 items - Disclosure Day (2026)")
+            .title == "Disclosure Day (2026)")
     }
 
     @Test("Script titles are shortened independently while preserving stored evidence", arguments: [
@@ -165,7 +165,7 @@ struct RecentLaunchPresentationTests {
         #expect(decoded == launch)
         #expect(decoded.displayTitle == expected)
         let batch = MPVLaunchPersistence.RecentLaunch(targets: ["test:one", "test:two"], titleSources: sources)
-        #expect(RecentLaunchPresentation.description(for: batch).title == "2 items - " + expected)
+        #expect(RecentLaunchPresentation.description(for: batch) == .init(title: expected, subtitle: "2 items"))
     }
 
     @Test("Expanded release rules improve existing records without changing their sources")
@@ -218,10 +218,10 @@ struct RecentLaunchPresentationTests {
             == .init(title: filename, subtitle: nil))
         #expect(RecentLaunchPresentation.description(for: .init(targets: [target, "test:other"],
             titleSources: .init(filename: "Accepted.S01E03.mkv")), mode: .mediaTitle)
-            == .init(title: "2 items - Accepted.S01E03.mkv", subtitle: "1 more item"))
+            == .init(title: "Accepted.S01E03.mkv", subtitle: "2 items"))
         #expect(RecentLaunchPresentation.description(for: .init(targets: [target, "test:other"],
             titleSources: .init(showName: "Show", season: "1", episode: "2")), mode: .mediaTitle)
-            == .init(title: "2 items - " + filename, subtitle: "1 more item"))
+            == .init(title: filename, subtitle: "2 items"))
     }
 
     @Test("Unparsed titles remain sanitized and bounded before display")
@@ -272,13 +272,50 @@ struct RecentLaunchPresentationTests {
         let launch = MPVLaunchPersistence.RecentLaunch(targets: ["/tmp/First.mkv", "/tmp/Second.mkv"],
             titleSources: sources)
         #expect(RecentLaunchPresentation.description(for: launch, mode: .filename)
-            == .init(title: "2 items - First.mkv", subtitle: "1 more item"))
+            == .init(title: "First.mkv", subtitle: "2 items"))
         let networkBatch = MPVLaunchPersistence.RecentLaunch(targets: [
             "https://user:password@example.com/watch?token=secret", "/tmp/Second.mkv"
         ], titleSources: sources)
         #expect(RecentLaunchPresentation.description(for: networkBatch, mode: .filename)
-            == .init(title: "2 items - example.com/watch", subtitle: "1 more item"))
+            == .init(title: "example.com/watch", subtitle: "2 items"))
         #expect(RecentLaunchPresentation.description(for: networkBatch, mode: .mediaTitle).title
-            == "2 items - Accepted Title")
+            == "Accepted Title")
+    }
+
+    @Test("Rows distinguish local items, network items, and batches")
+    func kinds() {
+        #expect(RecentLaunchPresentation.kind(of: .init(targets: ["/tmp/movie.mkv"])) == .local)
+        #expect(RecentLaunchPresentation.kind(of: .init(targets: ["file:///tmp/movie.mkv"])) == .local)
+        #expect(RecentLaunchPresentation.kind(of: .init(targets: ["https://example.com/watch"])) == .network)
+        #expect(RecentLaunchPresentation.kind(of: .init(targets: ["mpv://https://example.com/a"])) == .network)
+        #expect(RecentLaunchPresentation.kind(of: .init(targets: ["/tmp/a.mkv", "/tmp/b.mkv"])) == .batch)
+    }
+
+    @Test("Pending local items show their name and abbreviated folder")
+    func pendingLocalItem() {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let item = RecentLaunchPresentation.pendingItem(for: [home + "/Movies/Show/Episode 1.mkv"])
+        #expect(item == .init(
+            title: "Episode 1.mkv",
+            detail: "~/Movies/Show",
+            localURL: URL(fileURLWithPath: home + "/Movies/Show/Episode 1.mkv")
+        ))
+    }
+
+    @Test("Pending network items use the redacted label without a detail line")
+    func pendingNetworkItem() {
+        let item = RecentLaunchPresentation.pendingItem(
+            for: ["https://user:password@example.com/watch/video?token=secret"]
+        )
+        #expect(item == .init(title: "example.com/watch/video", detail: nil, localURL: nil))
+    }
+
+    @Test("Pending batches name the first item and count the rest")
+    func pendingBatch() {
+        #expect(RecentLaunchPresentation.pendingItem(for: ["/tmp/one.mkv", "https://example.com/two"])?
+            .detail == "and 1 more item")
+        #expect(RecentLaunchPresentation.pendingItem(for: ["https://example.com/one", "/tmp/two", "/tmp/three"])
+            == .init(title: "example.com/one", detail: "and 2 more items", localURL: nil))
+        #expect(RecentLaunchPresentation.pendingItem(for: []) == nil)
     }
 }

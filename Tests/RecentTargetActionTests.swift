@@ -145,11 +145,49 @@ struct RecentTargetActionViewModelTests {
         let model = fixture.makeModel()
         model.showRecentLaunches()
         await model.performRecentTargetAction(for: fixture.launch, at: 0)
-        #expect(model.recentActionError?.title == "Couldn't copy URL")
+        #expect(model.recentActionError?.title == "Couldn’t copy URL")
         #expect(model.isShowingRecentLaunchesPage && model.recentLaunches == [fixture.launch])
         #expect(fixture.launchCount == 0 && fixture.mutationCount == 0)
         model.recentActionError = nil
         #expect(model.recentActionError == nil)
+    }
+
+    @Test("Launcher rows offer the same actions without opening the history page")
+    func launcherRowActions() async {
+        let fixture = Fixture(targets: ["https://example.com/watch", "/tmp/movie.mkv"])
+        let model = fixture.makeModel()
+        #expect(!model.isShowingRecentLaunchesPage)
+        await model.performRecentTargetAction(for: fixture.launch, at: 0)
+        await model.performRecentTargetAction(for: fixture.launch, at: 1)
+        #expect(fixture.clipboardWrites == ["https://example.com/watch"])
+        #expect(fixture.reveals == [URL(fileURLWithPath: "/tmp/movie.mkv", isDirectory: false)])
+        #expect(!model.isShowingRecentLaunchesPage && model.recentActionError == nil)
+        #expect(fixture.launchCount == 0 && fixture.mutationCount == 0)
+    }
+
+    @Test("Clearing history waits for confirmation, which blocks row actions")
+    func confirmsClearing() async {
+        let fixture = Fixture(targets: ["https://example.com/watch"])
+        let model = fixture.makeModel()
+        model.confirmClearRecentLaunches()
+        #expect(!model.isShowingClearRecentConfirmation)
+
+        model.showRecentLaunches()
+        model.confirmClearRecentLaunches()
+        #expect(model.isShowingClearRecentConfirmation && fixture.mutationCount == 0)
+        await model.performRecentTargetAction(for: fixture.launch, at: 0)
+        #expect(fixture.clipboardWrites.isEmpty)
+
+        model.dismissRecentLaunches()
+        #expect(!model.isShowingClearRecentConfirmation && fixture.mutationCount == 0)
+
+        model.showRecentLaunches()
+        model.confirmClearRecentLaunches()
+        model.clearRecentLaunches()
+        #expect(!model.isShowingClearRecentConfirmation)
+        #expect(fixture.mutationCount == 1 && model.recentLaunches.isEmpty)
+        model.confirmClearRecentLaunches()
+        #expect(!model.isShowingClearRecentConfirmation)
     }
 
     enum ErrorReplacement: CaseIterable {
@@ -213,7 +251,7 @@ struct RecentTargetActionViewModelTests {
         let model = fixture.makeModel()
         model.showRecentLaunches()
         await model.performRecentTargetAction(for: fixture.launch, at: 0)
-        #expect(model.recentActionError?.title == "Couldn't reveal item")
+        #expect(model.recentActionError?.title == "Couldn’t reveal item")
         #expect(fixture.reveals.isEmpty && fixture.mutationCount == 0 && fixture.launchCount == 0)
         #expect(model.recentLaunches == [fixture.launch] && model.isShowingRecentLaunchesPage)
     }

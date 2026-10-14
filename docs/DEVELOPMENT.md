@@ -239,8 +239,8 @@ detection.
 3. Launch the built app and open a known-good local video.
 4. Confirm the loading screen stays visible until mpv accepts the file, then the
    launcher exits without closing mpv.
-5. Open the app again and confirm **Reopen Most Recent** and **Recently
-   Opened** work.
+5. Open the app again and confirm that clicking a launcher row, **Reopen Most
+   Recent**, and **Show All** work.
 6. Start another launch and cancel while it is loading; confirm the pending mpv
    process is terminated and the launcher returns to idle.
 
@@ -251,12 +251,15 @@ Use the rows related to the code you changed:
 | Area | Check | Expected result |
 | --- | --- | --- |
 | UI copy | Inspect the menus, launcher, URL sheet, picker, history page and context menus, alerts, failures, help text, and accessibility labels | Copy follows the [UI copy conventions](PRODUCT_BEHAVIOR.md#ui-copy-conventions); player references use "mpv"; controls and menus use matching labels and ellipses |
+| Appearance | Inspect every page, the URL sheet, and alerts in light and dark appearance, with and without Increase Contrast | Purple is the only accent and follows the [visual conventions](PRODUCT_BEHAVIOR.md#visual-conventions); purple text stays readable in dark mode; tiles show a pressed state; footer buttons are rounded rectangles; with zero, two, and four recent rows the launcher panel ends at the same place and the drop overlay has equal insets |
+| Keyboard focus | With Full Keyboard Access on, Tab through the launcher tiles, **Show All**, recent rows and their remove controls, and the failure copy button | Each control shows a visible focus ring; Space activates it |
+| Standard menus | Use ⌘W, ⌘M, ⌘H, ⌥⌘H, **Show All**, and **Window → Bring All to Front** | Standard AppKit behavior; ⌘W closes the window and quits the app |
 | File input | Pick one readable media file | One mpv process starts; launcher closes after acceptance |
 | Batch input | Pick multiple valid files | Original order is preserved in one mpv playlist |
 | Mixed batch | Submit one valid and one missing path | Prompt names the invalid item; **Open Remaining** launches only the valid item |
 | All-invalid batch | Submit only missing paths | No mpv process starts; a failure is shown |
 | Failed playlist item | Put an invalid media target before a valid one | mpv advances; the later load makes the handoff successful |
-| Loading status | Hold a drop, validation, or media load longer than 300 ms | The single status line names the current stage; the target label and Cancel remain usable |
+| Loading status | Hold a drop, validation, or media load longer than 300 ms for a local file, a URL, a `.webloc`, and a batch | The single status line names the current stage; the card shows the file icon and folder, the globe and redacted label, the resolved URL, or "and N more items"; Cancel stays in the footer |
 | Folder input | Pick a readable directory | Launcher passes the directory; mpv determines behavior |
 | URL sheet | Enter `example.com/video` | Input becomes `https://example.com/video` |
 | URL with port | Enter `example.com:8443/video` or `localhost:8080/video` | Input gains `https://`; explicit schemes such as `rtsp://localhost:554/live` remain unchanged |
@@ -270,8 +273,8 @@ Use the rows related to the code you changed:
 | History input replacement | Open URL from history, submit an invalid target, then use Back; repeat with a canceled launch | Returns to the launcher; canceling the sheet alone preserves history |
 | File URL authority | Submit mixed-case local/localhost file URLs and a nonlocal-host file URL, including shortcut values | Local files resolve; nonlocal authority is rejected rather than dropped |
 | Text editing | In the URL sheet field, use ⌘A, ⌘C, ⌘X, ⌘V, ⌘Z, ⇧⌘Z | Standard editing behavior applies; File-menu shortcuts and sheet Esc cancel still work |
-| Drag and drop | Drop several readable files | Provider order is preserved and the batch launches once |
-| Drop accessibility | Inspect the drop area with VoiceOver or Accessibility Inspector | One element is announced as “Drop files, folders, or links to open them in mpv,” with an explanatory hint and no button role |
+| Drag and drop | Drop several readable files onto the tiles, the recent rows, and the empty-history area | Every part of the launcher shows the drop overlay; provider order is preserved and the batch launches once |
+| Drop overlay | Drag over the launcher, then leave without dropping | The overlay appears while targeted and disappears when the pointer leaves |
 | Plain-text URL drop | Drag a complete highlighted URL from a browser or text editor | The text is accepted without rewriting its scheme |
 | Drop provider failure | Drop an item that cannot be read as a URL or plain text | Entire drop is rejected |
 | `.webloc` | Open a valid internet shortcut | Resolved URL is sent and stored |
@@ -280,16 +283,18 @@ Use the rows related to the code you changed:
 | Audio-only | Open a known audio file with no mpv window | Launcher exits shortly after `file-loaded` |
 | Suppressed window | Use `force-window=no` | Successful load still completes |
 | Load failure | Open an existing but unplayable file | Launcher remains, reports that mpv could not load it, and shows a bounded selectable diagnostic tail when mpv emitted warnings or errors |
+| Failure details copy | On failures with one-line and long details, click the copy button and paste elsewhere | The box fits short details and scrolls long ones; the button shows a checkmark briefly and the clipboard holds the full details |
 | Startup output | Use a disposable exec fixture to add an unknown command-line option to real mpv before the session arguments | Failure details include the option error under “mpv startup output:”; nothing is stored |
 | Network extractor failure | Open a URL that produces a known yt-dlp error | Failure details include mpv's relevant warning or error without saving it |
 | Diagnostic success cleanup | Open a valid item after mpv emits an unrelated startup warning | Successful handoff is unchanged; launcher exits and leaves mpv running |
 | Reopen most recent | Accept a multi-item launch, accept an older launch, then use ⌘R and **File → Reopen Most Recent** | The complete newest batch reopens in order and remains at the top without a duplicate |
-| Recent history | Accept more than one launch, then use ⇧⌘R from the window and File menu | The in-window page opens newest-first; arrow keys work immediately after mounting; Return opens, Backspace removes, and Escape returns |
-| History row layout | Inspect long titles and subtitles, then focus/hover the remove control in light and dark appearance | Subtitle stays on one line; remove control has a 26-point target and descriptive accessibility label |
-| History label modes | Use isolated history with different local filenames and embedded titles, folders/playlists, movie releases, episode titles, and network URLs; enter history from the launcher, select each glyph, cycle with Shift-Command-T, restart, and clear history | The three native segments fit in the lowered titlebar position in light and dark appearance; tooltips and accessible names identify Filename, Media Title, and Smart Title; selection matches the menu checkmark; rows update without changing history data or selection; the hidden control is absent from accessibility and keyboard navigation; choice survives restart and clearing, and old parsing preferences preserve their behavior |
+| Launcher recent rows | Accept five or more launches, then click, hover-remove, and right-click launcher rows | The four newest appear; clicking reopens; × removes only that batch; the context menu matches the history page and leaves the launcher open |
+| Recent history | Accept more than one launch, then use **Show All** and ⇧⌘R from the window and File menu | The in-window page opens newest-first; arrow keys work immediately after mounting; Return opens, Backspace removes, and Escape returns |
+| History row layout | Inspect long titles and subtitles, local, network, and batch rows, then focus/hover the remove control in light and dark appearance | Titles truncate at the end and subtitles in the middle; glyphs match the row kind; batches show their item count; the remove control has a descriptive accessibility label |
+| History label modes | Use isolated history with different local filenames and embedded titles, folders/playlists, movie releases, episode titles, and network URLs; enter history from the launcher, select each glyph, cycle with Shift-Command-T, restart, and clear history | The three native segments sit at the bottom left in light and dark appearance; tooltips and accessible names identify Filename, Media Title, and Smart Title; selection matches the menu checkmark; rows update without changing history data or selection; the empty state hides the control; choice survives restart and clearing, and old parsing preferences preserve their behavior |
 | Loading accessibility | Inspect the loading spinner through accessibility while a slow target is pending | The spinner has an Opening label and the current status as its value; check announcements separately with VoiceOver |
 | History Back button | Click the arrow, the gap before the text, the text, and the button's padding in light and dark appearance, including after clearing history | The button has no visible background; its entire padded area returns to the launcher; the title stays centered and the header fits the fixed window |
-| Recent removal | Hover or keyboard-focus a recent row, remove it, then clear all | The × removes only that batch; **Clear History** leaves the page in its empty state |
+| Recent removal | Hover or keyboard-focus a recent row, remove it, then use **Clear History…**, cancel, and repeat with **Clear History** | The × removes only that batch; Cancel keeps history; confirming leaves the page in its empty state |
 | Recent context menus | Right-click and Control-click single-target and mixed-batch rows, including a row other than the keyboard selection | The menu acts on the clicked row; batches have numbered target submenus in submitted order; dismissing the menu does not launch media |
 | Recent URL copy | Copy a URL with credentials, query, fragment, percent encoding, and an `mpv://` wrapper | The clipboard contains the exact stored URL; row and menu labels remain redacted; history is unchanged |
 | Recent Finder reveal | Reveal a file, a folder, a valid symlink, and a broken symlink; then try a missing item | Finder selects the requested entry in its containing folder; missing items produce a dismissible error and remain in history |
