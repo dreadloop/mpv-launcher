@@ -111,6 +111,7 @@ before sharing a download.
 | Open a URL from the clipboard | **File → Open URL from Clipboard** | <kbd>⌘U</kbd> |
 | Reopen the most recent launch | Circular reopen button or **File → Reopen Most Recent** | <kbd>⌘R</kbd> |
 | Manage recent launches | **Recently Opened** or **File → Recently Opened** | <kbd>⇧⌘R</kbd> |
+| Choose history labels | Document, tag, or wand segment, or **File → History Labels** | <kbd>⇧⌘T</kbd> cycles modes |
 | Copy a recent URL or reveal a local item | Right-click or Control-click a Recently Opened row | — |
 | Forget recent launches | Remove one on the Recently Opened page, or clear all | — |
 
@@ -125,8 +126,14 @@ You can also:
 Right-click or Control-click a **Recently Opened** row to open its batch, copy
 a URL, reveal a file or folder in Finder, or remove the batch from history.
 A successful reopen moves the batch to the top of the list and keeps its stored
-title. Failed or canceled
-attempts preserve its position. For a batch, each target has a numbered submenu
+title sources. Failed or canceled
+attempts preserve its position. The three glyphs at the top right choose
+**Filename** (document), **Media Title** (tag), or **Smart Title** (wand).
+Hover over a segment to see its name. Smart Title is the default; your choice
+is remembered and updates existing rows immediately. All modes keep the same
+privacy filters. Network entries without a useful filename retain a redacted
+URL label.
+For a batch, each target has a numbered submenu
 in its original order.
 **Copy URL** copies the complete stored URL, including any credentials, query
 parameters, fragments, or `mpv://` wrapper. **Reveal in Finder** selects the

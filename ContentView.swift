@@ -100,6 +100,9 @@ enum DropTargetLoader {
 
 @MainActor
 final class LauncherViewModel: ObservableObject {
+    static let recentTitleDisplayModeKey = "recentTitleDisplayMode"
+    static let legacyTitleParsingPreferenceKey = "parseRecentTitles"
+
     struct Dependencies {
         typealias Launch = @MainActor (
             [MPVProcessManager.ValidatedTarget],
@@ -123,6 +126,9 @@ final class LauncherViewModel: ObservableObject {
         var clearRecentLaunches: @MainActor () -> Void
         var terminateApplication: @MainActor () -> Void
         var activateApplication: @MainActor () -> Void
+        // Tests supply an isolated suite; injected launch dependencies never
+        // read or write the user's presentation preferences by default.
+        var preferences: UserDefaults? = nil
         var loadDropTarget: @MainActor (
             NSItemProvider, @escaping @Sendable (String?, String?) -> Void
         ) -> Void = { provider, completion in
@@ -176,7 +182,8 @@ final class LauncherViewModel: ObservableObject {
                 terminateApplication: { NSApp.terminate(nil) },
                 activateApplication: {
                     NSApp.activate(ignoringOtherApps: true)
-                }
+                },
+                preferences: .standard
             )
         }
     }
@@ -237,6 +244,13 @@ final class LauncherViewModel: ObservableObject {
         let message: String
     }
     @Published var recentActionError: RecentActionError?
+    @Published private(set) var recentTitleDisplayMode: MPVRecentTitle.DisplayMode {
+        didSet {
+            guard recentTitleDisplayMode != oldValue else { return }
+            dependencies.preferences?.set(recentTitleDisplayMode.rawValue, forKey: Self.recentTitleDisplayModeKey)
+            dependencies.preferences?.removeObject(forKey: Self.legacyTitleParsingPreferenceKey)
+        }
+    }
     @Published private(set) var recentLaunches: [
         MPVLaunchPersistence.RecentLaunch
     ]
@@ -263,6 +277,13 @@ final class LauncherViewModel: ObservableObject {
 
     init(dependencies: Dependencies = .live) {
         self.dependencies = dependencies
+        if let stored = dependencies.preferences?.object(forKey: Self.recentTitleDisplayModeKey) {
+            recentTitleDisplayMode = (stored as? String).flatMap(MPVRecentTitle.DisplayMode.init(rawValue:)) ?? .smartTitle
+        } else if let legacy = dependencies.preferences?.object(forKey: Self.legacyTitleParsingPreferenceKey) as? Bool {
+            recentTitleDisplayMode = legacy ? .smartTitle : .mediaTitle
+        } else {
+            recentTitleDisplayMode = .smartTitle
+        }
         let launches = dependencies.recentLaunches()
         recentLaunches = launches
         hasRecentLaunches = !launches.isEmpty
@@ -599,6 +620,20 @@ final class LauncherViewModel: ObservableObject {
 
     func dismissRecentLaunches() {
         isShowingRecentLaunchesPage = false
+    }
+
+    var canSelectRecentTitleDisplayMode: Bool {
+        if case .idle = launchState { return isShowingRecentLaunchesPage }
+        return false
+    }
+
+    func selectRecentTitleDisplayMode(_ mode: MPVRecentTitle.DisplayMode) {
+        guard canSelectRecentTitleDisplayMode else { return }
+        recentTitleDisplayMode = mode
+    }
+
+    func cycleRecentTitleDisplayMode() {
+        selectRecentTitleDisplayMode(recentTitleDisplayMode.next)
     }
 
     func reopenMostRecentLaunch() {
@@ -966,14 +1001,15 @@ enum RecentLaunchPresentation {
     }
 
     static func description(
-        for launch: MPVLaunchPersistence.RecentLaunch
+        for launch: MPVLaunchPersistence.RecentLaunch,
+        mode: MPVRecentTitle.DisplayMode = .smartTitle
     ) -> Description {
         guard let firstTarget = launch.targets.first else {
             return Description(title: "Recently opened launch", subtitle: nil)
         }
 
         let firstLabel = targetLabel(firstTarget)
-        let mediaTitle = launch.displayTitle
+        let mediaTitle = launch.displayTitle(mode: mode)
         guard launch.targets.count > 1 else {
             return Description(
                 title: mediaTitle ?? firstLabel,
@@ -1229,6 +1265,97 @@ struct ContentView: View {
 
 }
 
+private extension MPVRecentTitle.DisplayMode {
+    var symbolName: String {
+        switch self {
+        case .filename: "doc"
+        case .mediaTitle: "tag"
+        case .smartTitle: "wand.and.stars"
+        }
+    }
+}
+
+extension MPVRecentTitle.DisplayMode {
+    var title: String {
+        switch self {
+        case .filename: "Filename"
+        case .mediaTitle: "Media Title"
+        case .smartTitle: "Smart Title"
+        }
+    }
+}
+
+struct RecentTitleModeControl: View {
+    @ObservedObject var viewModel: LauncherViewModel
+
+    var body: some View {
+        // Reserve the native size while hidden so navigation cannot resize or
+        // clip the titlebar accessory when it first appears.
+        Group {
+            if viewModel.canSelectRecentTitleDisplayMode {
+                picker
+            } else {
+                picker.hidden().disabled(true)
+            }
+        }
+        .padding(.top, 20)
+        .padding(.trailing, 20)
+    }
+
+    private var picker: some View {
+        RecentTitleModePicker(selection: Binding(
+            get: { viewModel.recentTitleDisplayMode },
+            set: { viewModel.selectRecentTitleDisplayMode($0) }
+        ))
+            .fixedSize()
+    }
+}
+
+private struct RecentTitleModePicker: NSViewRepresentable {
+    @Binding var selection: MPVRecentTitle.DisplayMode
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl()
+        control.segmentCount = MPVRecentTitle.DisplayMode.allCases.count
+        control.trackingMode = .selectOne
+        control.controlSize = .small
+        control.segmentStyle = .automatic
+        control.selectedSegmentBezelColor = NSColor(Color.mpvPurple)
+        for (index, mode) in MPVRecentTitle.DisplayMode.allCases.enumerated() {
+            let image = NSImage(systemSymbolName: mode.symbolName, accessibilityDescription: mode.title)
+            control.setImage(image, forSegment: index)
+            control.setToolTip(mode.title, forSegment: index)
+        }
+        control.setAccessibilityLabel("History labels")
+        control.setAccessibilityIdentifier("recentTitleDisplayMode")
+        control.target = context.coordinator
+        control.action = #selector(Coordinator.selectionChanged(_:))
+        control.sizeToFit()
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        context.coordinator.selection = $selection
+        control.selectedSegment = MPVRecentTitle.DisplayMode.allCases.firstIndex(of: selection) ?? -1
+        control.isEnabled = context.environment.isEnabled
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(selection: $selection) }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var selection: Binding<MPVRecentTitle.DisplayMode>
+
+        init(selection: Binding<MPVRecentTitle.DisplayMode>) { self.selection = selection }
+
+        @objc func selectionChanged(_ sender: NSSegmentedControl) {
+            let modes = MPVRecentTitle.DisplayMode.allCases
+            guard sender.isEnabled, modes.indices.contains(sender.selectedSegment) else { return }
+            selection.wrappedValue = modes[sender.selectedSegment]
+        }
+    }
+}
+
 private struct RecentlyOpenedPage: View {
     @ObservedObject var viewModel: LauncherViewModel
     @State private var selectedLaunch: MPVLaunchPersistence.RecentLaunch?
@@ -1271,6 +1398,7 @@ private struct RecentlyOpenedPage: View {
                             ForEach(viewModel.recentLaunches, id: \.self) { launch in
                                 RecentLaunchRow(
                                     launch: launch,
+                                    mode: viewModel.recentTitleDisplayMode,
                                     isSelected: selectedLaunch == launch,
                                     onOpen: {
                                         viewModel.reopenRecentLaunch(launch)
@@ -1454,6 +1582,7 @@ private struct RecentLaunchRow: View {
     }
 
     let launch: MPVLaunchPersistence.RecentLaunch
+    let mode: MPVRecentTitle.DisplayMode
     let isSelected: Bool
     let onOpen: () -> Void
     let onRemove: () -> Void
@@ -1463,7 +1592,7 @@ private struct RecentLaunchRow: View {
     @FocusState private var focusedControl: FocusedControl?
 
     var body: some View {
-        let description = RecentLaunchPresentation.description(for: launch)
+        let description = RecentLaunchPresentation.description(for: launch, mode: mode)
         HStack(spacing: 4) {
             Button(action: onOpen) {
                 VStack(alignment: .leading, spacing: 2) {

@@ -1474,11 +1474,28 @@ struct MPVLaunchPersistence {
         private enum CodingKeys: String, CodingKey { case targets, titleSources }
 
         var displayTitle: String? {
+            displayTitle(mode: .smartTitle)
+        }
+
+        func displayTitle(mode: MPVRecentTitle.DisplayMode) -> String? {
+            if mode == .filename, let target = targets.first {
+                // Filename mode describes the submitted item, not a file that
+                // mpv happened to accept inside a folder or later in a batch.
+                if target.hasPrefix("/") {
+                    return MPVRecentTitle.sanitized(URL(fileURLWithPath: target).lastPathComponent)
+                }
+                if let url = URL(string: target), MPVProcessManager.isLocalFileURL(url) {
+                    return MPVRecentTitle.sanitized(url.lastPathComponent)
+                }
+                if targets.count > 1 {
+                    return MPVRecentTitle.filename(fromTarget: target).flatMap(MPVRecentTitle.sanitized)
+                }
+            }
             var sources = titleSources?.normalized ?? MPVRecentTitle.Sources()
             if targets.count == 1, sources.filename == nil, let target = targets.first {
                 sources.filename = MPVRecentTitle.filename(fromTarget: target)
             }
-            return MPVRecentTitle.resolved(sources)
+            return MPVRecentTitle.resolved(sources, mode: mode)
         }
 
         init(from decoder: Decoder) throws {

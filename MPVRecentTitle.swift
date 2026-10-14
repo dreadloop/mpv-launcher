@@ -3,6 +3,20 @@ import Foundation
 /// Local, deterministic history labels. These fields are display evidence,
 /// never playback targets; no service lookup or neighbouring-history inference.
 enum MPVRecentTitle {
+    enum DisplayMode: String, CaseIterable, Sendable {
+        case filename
+        case mediaTitle
+        case smartTitle
+
+        var next: Self {
+            switch self {
+            case .filename: .mediaTitle
+            case .mediaTitle: .smartTitle
+            case .smartTitle: .filename
+            }
+        }
+    }
+
     // Scalar observers avoid sending unrelated comments, descriptions, or
     // other large tag values through the bounded launch-monitoring socket.
     static let metadataKeys = [
@@ -111,10 +125,16 @@ enum MPVRecentTitle {
 
     static func resolved(
         _ rawSources: Sources,
+        mode: DisplayMode = .smartTitle,
         currentYear: Int = Calendar.current.component(.year, from: Date())
     ) -> String? {
         let sources = rawSources.normalized
         let title = sources.mediaTitle ?? sources.metadataTitle
+        switch mode {
+        case .filename: return sanitized(sources.filename)
+        case .mediaTitle: return sanitized(title ?? sources.filename)
+        case .smartTitle: break
+        }
         let titleEpisode = title.flatMap(parseEpisode)
         let fileEpisode = sources.filename.flatMap(parseEpisode)
 

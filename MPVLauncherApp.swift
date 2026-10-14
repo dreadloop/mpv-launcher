@@ -83,6 +83,29 @@ enum MPVLauncherApp {
             to: fileMenu,
             target: target
         )
+        let historyLabelsItem = NSMenuItem(title: "History Labels", action: nil, keyEquivalent: "")
+        let historyLabelsMenu = NSMenu(title: "History Labels")
+        for mode in MPVRecentTitle.DisplayMode.allCases {
+            let item = NSMenuItem(
+                title: mode.title,
+                action: #selector(AppDelegate.selectRecentTitleDisplayMode(_:)),
+                keyEquivalent: ""
+            )
+            item.target = target
+            item.representedObject = mode.rawValue
+            historyLabelsMenu.addItem(item)
+        }
+        historyLabelsMenu.addItem(.separator())
+        addItem(
+            "Next Mode",
+            action: #selector(AppDelegate.cycleRecentTitleDisplayMode(_:)),
+            keyEquivalent: "t",
+            modifiers: [.command, .shift],
+            to: historyLabelsMenu,
+            target: target
+        )
+        historyLabelsItem.submenu = historyLabelsMenu
+        fileMenu.addItem(historyLabelsItem)
 
         fileMenuItem.submenu = fileMenu
         mainMenu.addItem(fileMenuItem)

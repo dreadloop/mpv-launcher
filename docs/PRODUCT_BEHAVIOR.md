@@ -310,7 +310,21 @@ or process loading; Cancel remains available. From failure it navigates
 immediately, and from drop collection it abandons the drop before navigating.
 The history page's **Back** button has no visible background and returns to the
 launcher. Its padded area is clickable, including the gap between the arrow
-and text. Escape also returns to the launcher. Arrow keys select a batch,
+and text. A native, glyph-only segmented control sits at the top right,
+slightly below the window controls. Its document, tag, and wand segments select
+**Filename**, **Media Title**, and **Smart Title** respectively. Each segment
+has a tooltip and an accessible name; native selection highlighting identifies
+the current mode. The control uses the app's purple selection color where the
+native appearance supports it. **File → History Labels** offers the same named
+choices, with the current mode checked. Shift-Command-T cycles through
+Filename, Media Title, and Smart Title. These controls are available only on
+idle history, including its empty state after clearing.
+Smart Title is the default. The choice survives app launches and clearing
+history. Switching updates existing rows immediately without rewriting
+history, changing the selected batch, or reopening media. The old parsing-on
+setting maps to Smart Title; parsing-off maps to Media Title. Escape returns
+to the launcher.
+Arrow keys select a batch,
 Return opens it, and Backspace removes it. Each row has a 26-point remove control
 that appears on hover or keyboard focus, with a descriptive accessibility label.
 An individual remove control forgets one batch; **Clear History**
@@ -364,7 +378,7 @@ the launch-monitoring socket. Unsupported tag observations do not fail a launch.
 Recent labels use spaced hyphens between a batch count and its title, and
 between a show name and its episode code. Hyphens are conventional and use
 less horizontal space. Input parsing still accepts hyphens and Unicode dashes.
-History uses a local title resolver:
+In **Smart Title** mode, history uses a local title resolver:
 
 - Recognisable `S01E30` or `1x30` episode names become `Show Name - S01E30`.
   Filename separators are normalized and the trailing release details omitted.
@@ -418,9 +432,27 @@ History uses a local title resolver:
   Other unknown suffix words stay intact. This also applies when mpv reports a
   filename as its title.
 
-Single-item rows show the resolved title above the redacted target label;
+**Media Title** uses the first safe captured media title, embedded title, or
+filename, in that order. It preserves episode names, filename separators,
+extensions, and release details rather than formatting them. A single target
+can supply a missing filename; batches never combine their first target with
+a title from a later accepted item. Without a usable source, the row uses its
+existing filename or redacted target label. Captured titles may already contain
+formatting applied by mpv or its scripts.
+
+**Filename** uses the basename of the first stored local target, including
+its extension. Folders and playlists use their own names, regardless of which
+item mpv loaded inside them. A single network entry uses a safe captured
+filename when available, otherwise a recognisable media basename from its URL.
+A network batch uses its first submitted target's recognisable media basename,
+without borrowing the filename of a later accepted item. Network targets
+without a useful filename keep the existing redacted URL label. No mode makes
+a network request or reads a target from disk to construct its label. Internet
+shortcuts retain their resolved URL because the shortcut filename is not stored.
+
+Single-item rows show the selected display title above the redacted target label;
 batches retain their item count. URL/path-like title sources are discarded
-before parsing. Descriptive slash titles such as `AC/DC: Live at Donington`
+in all modes. Descriptive slash titles such as `AC/DC: Live at Donington`
 remain valid. Explicit path roots, backslash paths, relative media paths, and
 compact paths with multiple slashes are rejected. Source title and filename
 fields are single-line text bounded at 1024 characters, show names at 200, and

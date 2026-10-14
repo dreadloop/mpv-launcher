@@ -456,9 +456,35 @@ descriptive metadata keeps its wording, including technical terms.
 See [title rules](PRODUCT_BEHAVIOR.md#recent-launches-and-privacy) for precedence
 and bounds.
 
+`LauncherViewModel.recentTitleDisplayMode` owns the history display preference,
+stored as `filename`, `mediaTitle`, or `smartTitle` under `recentTitleDisplayMode`
+in `UserDefaults`. Fresh preferences and malformed values default to Smart Title. If the
+new key is absent, the old `parseRecentTitles` Boolean selects Smart Title when
+true and Media Title when false. A mode change writes the new key and removes
+the old key; reading history does not rewrite its records. Live dependencies
+use `.standard`; injected dependencies default to no preferences store and can
+supply an isolated suite.
+
+The window owns a right-aligned `NSTitlebarAccessoryViewController` hosting
+`RecentTitleModeControl`. `RecentTitleModePicker` wraps AppKit's
+`NSSegmentedControl` with select-one tracking, SF Symbol images, per-segment
+tooltips, and image accessibility descriptions. Its coordinator updates the
+current binding and honours the enabled state. The hidden state retains the
+control's intrinsic dimensions, so entering history cannot clip it or move the
+header. The hosting view takes its fitting size before installation, with a
+top inset for the lowered placement.
+The native File submenu routes named selections and Shift-Command-T cycling
+through guarded view-model actions. Menu validation checks the current mode
+and disables changes outside idle history, independently of keyboard focus.
+`RecentlyOpenedPage` passes the mode through row presentation. Filename mode
+selects the submitted target's basename independently of accepted-item title
+evidence. Media Title selects sanitized captured wording; Smart Title uses the
+existing resolver. Clearing history does not reset the display preference.
+
 `RecentLaunch` encodes only targets and optional source fields. It ignores the
 removed `title` field when decoding existing batches. `displayTitle` resolves
-stored sources at presentation time and can supply a recognisable media basename
+stored sources in Smart Title mode; `displayTitle(mode:)` selects one of the
+three modes at presentation time. Media Title and Smart Title can supply a recognisable media basename
 from a single stored target when filename evidence is missing. Display does not
 mutate persistence. Missing or malformed optional source fields remain optional.
 New unresolvable source updates retain previous usable evidence without saving

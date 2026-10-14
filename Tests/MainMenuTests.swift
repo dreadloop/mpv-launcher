@@ -14,7 +14,7 @@ struct MainMenuTests {
 
     @Test("Top-level menus appear in App, File, Edit order")
     func topLevelMenuOrder() {
-        let delegate = AppDelegate()
+        let delegate = makeDelegate()
         let menu = MPVLauncherApp.makeMainMenu(target: delegate)
         let titles = menu.items.compactMap { $0.submenu?.title }
         #expect(titles == ["mpv Launcher", "File", "Edit"])
@@ -22,7 +22,7 @@ struct MainMenuTests {
 
     @Test("App menu names the launcher and preserves standard About and Quit actions")
     func applicationMenuActions() throws {
-        let delegate = AppDelegate()
+        let delegate = makeDelegate()
         let menu = MPVLauncherApp.makeMainMenu(target: delegate)
         let applicationMenu = try #require(menu.items.first?.submenu)
         let items = applicationMenu.items.filter { !$0.isSeparatorItem }
@@ -38,7 +38,7 @@ struct MainMenuTests {
 
     @Test("File menu keeps its launcher actions")
     func fileMenuActions() throws {
-        let delegate = AppDelegate()
+        let delegate = makeDelegate()
         let menu = MPVLauncherApp.makeMainMenu(target: delegate)
         let fileMenu = try #require(menu.items.dropFirst().first?.submenu)
 
@@ -48,23 +48,35 @@ struct MainMenuTests {
             "Open URL…",
             "Open URL from Clipboard",
             "Recently Opened",
-            "Reopen Most Recent"
+            "Reopen Most Recent",
+            "History Labels"
         ])
-        #expect(items.allSatisfy { $0.target != nil })
-        let recentlyOpened = try #require(items.dropLast().last)
+        #expect(items.filter { $0.submenu == nil }.allSatisfy { $0.target != nil })
+        let recentlyOpened = try #require(items.first { $0.title == "Recently Opened" })
         #expect(recentlyOpened.keyEquivalent == "r")
         #expect(
             recentlyOpened.keyEquivalentModifierMask
                 == [.command, .shift]
         )
-        let reopenMostRecent = try #require(items.last)
+        let reopenMostRecent = try #require(items.first { $0.title == "Reopen Most Recent" })
         #expect(reopenMostRecent.keyEquivalent == "r")
         #expect(reopenMostRecent.keyEquivalentModifierMask == [.command])
+        let labelMenu = try #require(items.last?.submenu)
+        #expect(labelMenu.items.filter { !$0.isSeparatorItem }.map(\.title)
+            == ["Filename", "Media Title", "Smart Title", "Next Mode"])
+        for (item, mode) in zip(labelMenu.items.prefix(3), MPVRecentTitle.DisplayMode.allCases) {
+            #expect(item.action == #selector(AppDelegate.selectRecentTitleDisplayMode(_:)))
+            #expect(item.representedObject as? String == mode.rawValue)
+        }
+        let nextMode = try #require(labelMenu.items.last)
+        #expect(nextMode.action == #selector(AppDelegate.cycleRecentTitleDisplayMode(_:)))
+        #expect(nextMode.keyEquivalent == "t")
+        #expect(nextMode.keyEquivalentModifierMask == [.command, .shift])
     }
 
     @Test("Edit menu exposes standard nil-target text actions")
     func editMenuTextActions() throws {
-        let delegate = AppDelegate()
+        let delegate = makeDelegate()
         let menu = MPVLauncherApp.makeMainMenu(target: delegate)
         let editMenu = try #require(menu.items.last?.submenu)
 
@@ -125,4 +137,14 @@ struct MainMenuTests {
             #expect(item.target == nil)
         }
     }
+
+    private func makeDelegate() -> AppDelegate {
+        AppDelegate(viewModel: LauncherViewModel(dependencies: .init(
+            validatedTarget: MPVProcessManager.validatedTarget,
+            launch: { _, _, _, _, _ in nil },
+            recentLaunches: { [] }, removeRecentLaunch: { _ in },
+            clearRecentLaunches: {}, terminateApplication: {}, activateApplication: {}
+        )))
+    }
+
 }

@@ -16,8 +16,13 @@ enum WindowPlacement {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
-    private let viewModel = LauncherViewModel()
+    private let viewModel: LauncherViewModel
     private var launcherWindow: NSWindow?
+
+    init(viewModel: LauncherViewModel = LauncherViewModel()) {
+        self.viewModel = viewModel
+        super.init()
+    }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // AppKit recommends installing custom Apple-event handlers here,
@@ -113,6 +118,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         viewModel.reopenMostRecentLaunch()
     }
 
+    @objc func selectRecentTitleDisplayMode(_ sender: NSMenuItem) {
+        guard let rawValue = sender.representedObject as? String,
+              let mode = MPVRecentTitle.DisplayMode(rawValue: rawValue) else { return }
+        viewModel.selectRecentTitleDisplayMode(mode)
+    }
+
+    @objc func cycleRecentTitleDisplayMode(_ sender: Any?) {
+        viewModel.cycleRecentTitleDisplayMode()
+    }
+
     @objc func openMPVConfigFolder(_ sender: Any?) {
         viewModel.openMPVConfigDirectory()
     }
@@ -123,6 +138,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         if menuItem.action == #selector(reopenMostRecentLaunch(_:)) {
             return viewModel.hasRecentLaunches
+        }
+        if menuItem.action == #selector(selectRecentTitleDisplayMode(_:)) {
+            guard let rawValue = menuItem.representedObject as? String,
+                  let mode = MPVRecentTitle.DisplayMode(rawValue: rawValue) else { return false }
+            menuItem.state = viewModel.recentTitleDisplayMode == mode ? .on : .off
+            return viewModel.canSelectRecentTitleDisplayMode
+        }
+        if menuItem.action == #selector(cycleRecentTitleDisplayMode(_:)) {
+            return viewModel.canSelectRecentTitleDisplayMode
         }
         return true
     }
@@ -143,6 +167,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         window.titlebarSeparatorStyle = .none
         window.isReleasedWhenClosed = false
         window.isRestorable = false
+
+        let titleModeAccessory = NSTitlebarAccessoryViewController()
+        titleModeAccessory.layoutAttribute = .right
+        titleModeAccessory.view = NSHostingView(
+            rootView: RecentTitleModeControl(viewModel: viewModel)
+        )
+        titleModeAccessory.view.setFrameSize(titleModeAccessory.view.fittingSize)
+        window.addTitlebarAccessoryViewController(titleModeAccessory)
 
         let contentRect = NSRect(
             origin: .zero,
