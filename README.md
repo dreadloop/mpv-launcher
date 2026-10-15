@@ -1,13 +1,10 @@
 # mpv Launcher
 
-mpv Launcher is a small native macOS front end for opening files, folders,
-playlists, and network URLs in [mpv](https://mpv.io/). It validates the input,
-starts mpv, waits until mpv has accepted at least one target, and then gets out
-of the way.
+mpv Launcher opens files, folders, playlists, and network URLs in
+[mpv](https://mpv.io/). It validates the input and closes after mpv loads at
+least one item.
 
-The project is intentionally narrow: it does not play media itself or replace
-mpv's configuration. It makes common launch workflows feel like a normal Mac
-app.
+The app launches mpv as a separate process and uses your mpv configuration.
 
 ## Features
 
@@ -118,7 +115,7 @@ before sharing a download.
 
 You can also:
 
-- drop files, folders, or links anywhere in the launcher window;
+- drop files, folders, or links on the launcher page;
 - use **Open With → mpv Launcher** in Finder;
 - drag a link from a browser address bar onto the launcher's Dock icon; or
 - click **Open mpv Config Folder** to reveal `~/.config/mpv`. If the directory
@@ -151,9 +148,10 @@ the mpv connection, reconnection, media loading, and the final handoff when thos
 stages last long enough to show. It does not estimate playback progress or
 remaining time. Cancel stays responsive during validation and loading.
 
-**Recently Opened** is disabled during validation or pending playback; cancel
-the launch first to browse history. **Reopen Most Recent** (Command-R) remains
-available and replaces the pending launch with the newest batch.
+**Recently Opened** is disabled during validation and player startup. Cancel the
+launch to browse history. It remains available while dropped items are being
+read. **Reopen Most Recent** (Command-R) replaces pending work with the newest
+stored batch.
 
 ### Accepted input
 
@@ -222,15 +220,15 @@ FTP(S), RTMP, and RTSP URLs also need a host name.
 
 ### mpv starts but the launcher reports a failure
 
-mpv Launcher requires mpv's JSON IPC socket to observe whether a target loads.
-The app reports a failure if that socket never appears within five seconds, if
-a lost connection cannot be restored within five seconds before acceptance,
-if every playlist entry fails, or if mpv exits before accepting a target. When
-available, recent mpv warning and error messages appear in the selectable
-details area, and failures from before that connection include the last part
-of mpv's startup output instead. These details may identify configuration,
-yt-dlp, network, format, or codec problems. If no diagnostic text appears,
-check your mpv configuration and try the same target directly with mpv.
+mpv Launcher requires mpv's JSON IPC socket to observe whether an item loads.
+The app reports a failure if it cannot establish the control connection within
+five seconds, if a lost connection cannot be restored within five seconds before
+acceptance, if every playlist entry fails, or if mpv exits before accepting an
+item. When available, recent mpv warning and error messages appear in the
+selectable details area, and failures from before that connection include the
+last part of mpv's startup output instead. These details may identify
+configuration, yt-dlp, network, format, or codec problems. If no diagnostic text
+appears, check your mpv configuration and try the same item directly with mpv.
 
 ### Couldn’t prepare mpv
 

@@ -324,7 +324,7 @@ struct MPVLaunchOutcomeTracker: Sendable {
     var idleFailureReason: String? {
         guard !didLoadFile, terminalFailureReason == nil else { return nil }
         return pendingLoadFailureReason
-            ?? "mpv returned to idle before it finished loading the item."
+            ?? "mpv returned to idle before any item loaded."
     }
 
     mutating func recordTerminalFailure(_ reason: String) -> Bool {
@@ -788,7 +788,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         diagnosticLog.removeAll()
         onFailure(MPVLaunchFailure(
             title: "mpv couldn’t be stopped",
-            message: "mpv did not respond to the stop request. Close its process before trying again.",
+            message: "mpv did not respond to the stop request. Quit mpv before trying again.",
             details: "macOS could not safely force this pending process to quit."
         ))
     }
@@ -1017,7 +1017,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             self.recordTerminalFailure(
                 self.didConnectToIPC
                     ? "mpv’s control connection was lost and could not be restored."
-                    : "mpv did not create its control socket, so mpv Launcher couldn’t observe the item opening."
+                    : "mpv Launcher couldn’t establish a control connection to check whether an item loaded."
             )
         }
     }
@@ -1376,14 +1376,14 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
         let failureMessage: String
         if eventFailureReason != nil {
-            failureMessage = "mpv reported that it could not load “\(targetDescription)”."
+            failureMessage = "mpv Launcher couldn’t complete the launch for “\(targetDescription)”."
         } else if status == 0 {
             failureMessage = "mpv closed before it finished opening “\(targetDescription)”."
         } else {
-            failureMessage = "mpv rejected “\(targetDescription)” and exited with status \(status)."
+            failureMessage = "mpv stopped while opening “\(targetDescription)” (status \(status))."
         }
         let failure = MPVLaunchFailure(
-            title: "mpv couldn’t open this item",
+            title: "Couldn’t complete the launch",
             message: failureMessage,
             details: Self.composedFailureDetails(
                 reason: eventFailureReason,
@@ -1715,7 +1715,7 @@ enum MPVProcessManager {
         guard fileManager.isReadableFile(atPath: normalized) else {
             return .failure(MPVLaunchFailure(
                 title: "Internet shortcut isn’t readable",
-                message: "mpv Launcher doesn’t have permission to read this .webloc file.",
+                message: "mpv Launcher couldn’t read this .webloc file.",
                 details: normalized
             ))
         }
@@ -1737,14 +1737,14 @@ enum MPVProcessManager {
               (before.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) else {
             return .failure(MPVLaunchFailure(
                 title: "Invalid internet shortcut",
-                message: "This .webloc item isn’t a regular file.",
+                message: "mpv Launcher couldn’t verify this .webloc item as a regular file.",
                 details: normalized
             ))
         }
         guard before.st_size <= maximumWeblocSize else {
             return .failure(MPVLaunchFailure(
                 title: "Internet shortcut is too large",
-                message: "This .webloc file is unusually large and wasn’t opened.",
+                message: "This .webloc file exceeds the size limit and wasn’t opened.",
                 details: "mpv Launcher accepts .webloc files up to 1 MiB."
             ))
         }
@@ -1763,8 +1763,8 @@ enum MPVProcessManager {
         guard Darwin.fstat(descriptor, &after) == 0,
               isUnchangedShortcut(before: before, after: after, readByteCount: data.count) else {
             return .failure(MPVLaunchFailure(
-                title: "Internet shortcut changed while opening",
-                message: "This .webloc file changed while mpv Launcher was reading it.",
+                title: "Couldn’t verify internet shortcut",
+                message: "mpv Launcher couldn’t confirm that this .webloc file stayed unchanged while reading it.",
                 details: "Try opening the shortcut again."
             ))
         }
@@ -1833,7 +1833,7 @@ enum MPVProcessManager {
         guard let url = URL(string: input), isLocalFileURL(url) else {
             return .failure(MPVLaunchFailure(
                 title: "Invalid file URL",
-                message: "Choose a local file or a file URL with an empty or localhost host.",
+                message: "Choose a local file or folder, or use a file URL with no host or with localhost as its host.",
                 details: input
             ))
         }
@@ -1869,7 +1869,7 @@ enum MPVProcessManager {
         guard !resolved.isEmpty else {
             return .failure(MPVLaunchFailure(
                 title: "Nothing to open",
-                message: "Enter a URL or choose a media file.",
+                message: "Enter a URL or choose a file or folder.",
                 details: nil
             ))
         }
@@ -1878,9 +1878,9 @@ enum MPVProcessManager {
         if fileManager.fileExists(atPath: resolved) {
             guard fileManager.isReadableFile(atPath: resolved) else {
                 return .failure(MPVLaunchFailure(
-                    title: "File isn’t readable",
-                    message: "mpv Launcher doesn’t have permission to read “\(resolved)”.",
-                    details: "Check the file’s permissions and try again."
+                    title: "Item isn’t readable",
+                    message: "mpv Launcher couldn’t read “\(resolved)”.",
+                    details: "Check the item’s permissions and try again."
                 ))
             }
             return .success(ValidatedTarget(
@@ -1891,8 +1891,8 @@ enum MPVProcessManager {
 
         if resolved.hasPrefix("/") || resolved.hasPrefix("./") || resolved.hasPrefix("../") {
             return .failure(MPVLaunchFailure(
-                title: "File not found",
-                message: "The selected file no longer exists.",
+                title: "Item not found",
+                message: "The selected item couldn’t be found.",
                 details: resolved
             ))
         }
@@ -1902,8 +1902,8 @@ enum MPVProcessManager {
               !scheme.isEmpty else {
             return .failure(MPVLaunchFailure(
                 title: "Invalid URL",
-                message: "“\(resolved)” isn’t a complete URL.",
-                details: "Include a scheme, such as https://."
+                message: "“\(resolved)” isn’t a complete URL or an existing local path.",
+                details: "Choose an existing file or folder, or include a URL scheme such as https://."
             ))
         }
 
@@ -1920,7 +1920,7 @@ enum MPVProcessManager {
         guard URL(string: resolved) != nil else {
             return .failure(MPVLaunchFailure(
                 title: "Invalid URL",
-                message: "The URL contains characters that aren’t valid in a URL.",
+                message: "mpv Launcher couldn’t read this URL.",
                 details: resolved
             ))
         }
@@ -1941,7 +1941,7 @@ enum MPVProcessManager {
         guard !validatedTargets.isEmpty else {
             onFailure(MPVLaunchFailure(
                 title: "Nothing to open",
-                message: "Choose one or more media files.",
+                message: "Choose files or folders, or enter a URL.",
                 details: nil
             ))
             return nil
@@ -1974,7 +1974,7 @@ enum MPVProcessManager {
             playerURL = try MPVPlayerBundle.executable(for: mpvURL, roots: playerBundleRoots)
         } catch {
             onFailure(MPVLaunchFailure(title: "Couldn’t prepare mpv",
-                message: "The managed mpv application bundle could not be prepared.",
+                message: "mpv Launcher couldn’t prepare the mpv app used for playback.",
                 details: error.localizedDescription))
             return nil
         }
@@ -1999,7 +1999,7 @@ enum MPVProcessManager {
         } catch {
             onFailure(MPVLaunchFailure(
                 title: "mpv couldn’t start",
-                message: "The mpv process could not be launched.",
+                message: "mpv Launcher couldn’t prepare or start mpv.",
                 details: error.localizedDescription
             ))
             return nil

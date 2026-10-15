@@ -248,7 +248,7 @@ struct LauncherViewModelTests {
             Issue.record("Expected a validation failure")
             return
         }
-        #expect(failure.title == "File not found")
+        #expect(failure.title == "Item not found")
     }
 
     @Test("A mixed batch waits for approval and launches only valid items")
@@ -266,6 +266,9 @@ struct LauncherViewModelTests {
         #expect(viewModel.isShowingPartialValidationAlert)
         #expect(viewModel.partialValidationMessage.contains(
             "1 item can’t be opened"
+        ))
+        #expect(viewModel.partialValidationMessage.hasSuffix(
+            "Skip it and open the remaining 2 items?"
         ))
 
         viewModel.openRemainingItems()
@@ -312,6 +315,9 @@ struct LauncherViewModelTests {
             "7 items can’t be opened"
         ))
         #expect(viewModel.partialValidationMessage.contains("2 more items"))
+        #expect(viewModel.partialValidationMessage.hasSuffix(
+            "Skip them and open the remaining 1 item?"
+        ))
     }
 
     @Test("Starting another launch cancels the pending session")

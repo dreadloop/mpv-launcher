@@ -133,7 +133,7 @@ are rejected before filesystem/process use. Other rules run in this order:
 6. If the result exists on disk, require it to be readable and accept it. Anchor relative local paths to
    the current working directory without resolving symlinks.
 7. If it looks like an absolute or explicitly relative path (`/`, `./`, or
-   `../`) but does not exist, report **File not found**.
+   `../`) but does not exist, report **Item not found**.
 8. Otherwise require a URL scheme.
 9. For HTTP(S), FTP(S), RTMP, and RTSP, also require a host.
 10. Require Foundation to be able to construct a URL from the full string.
@@ -236,18 +236,24 @@ it contains no second copy of mpv and does not change mpv's configuration.
 Damaged managed bundles are bypassed automatically, with a secondary persistent
 storage location tried when necessary. Only failure of all recovery attempts uses
 **Couldn’t prepare mpv**, with details summarizing unusable locations and
-underlying errors. Invalid executables and actual process-creation failures use
-**mpv couldn’t start**. Neither records a successful launch.
+underlying errors. Invalid executables and failures while preparing or starting
+the player process use **mpv couldn’t start**. Neither records a successful launch.
 
 The launch fails when, among other cases:
 
 - mpv cannot be found or started;
 - the private IPC directory or socket cannot be prepared;
-- mpv does not create its IPC socket within five seconds;
+- the launcher cannot establish the IPC connection and monitoring requests
+  within five seconds;
 - a lost IPC connection cannot be restored within five seconds before any load;
 - IPC sends an individual or unterminated message larger than 1 MiB;
 - mpv becomes idle without ever loading a target; or
 - mpv exits before a target is accepted.
+
+The failure page uses **Couldn’t complete the launch** for media-load and
+monitoring failures. The message and details describe the observed condition
+without assuming that mpv rejected the media or that a missing connection means
+no socket was created.
 
 If all playlist entries fail and an `idle=yes` configuration keeps mpv alive,
 the launcher terminates that mpv process so it can surface the retained error.

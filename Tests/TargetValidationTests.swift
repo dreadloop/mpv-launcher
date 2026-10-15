@@ -75,14 +75,14 @@ struct TargetValidationTests {
         #expect(target.resolved == directory.path)
     }
 
-    @Test("Classifies missing path-shaped input as a file")
+    @Test("Reports missing local items without assuming their type")
     @MainActor
     func rejectsMissingPath() throws {
         let path = "/tmp/does-not-exist-\(UUID().uuidString).mp4"
         let failure = try #require(
             try failure(MPVProcessManager.validatedTarget(path))
         )
-        #expect(failure.title == "File not found")
+        #expect(failure.title == "Item not found")
         #expect(failure.details == path)
     }
 
@@ -93,7 +93,7 @@ struct TargetValidationTests {
             try failure(MPVProcessManager.validatedTarget("video.mp4"))
         )
         #expect(failure.title == "Invalid URL")
-        #expect(failure.details == "Include a scheme, such as https://.")
+        #expect(failure.details == "Choose an existing file or folder, or include a URL scheme such as https://.")
     }
 
     @Test(

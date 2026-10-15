@@ -330,9 +330,10 @@ performed off the main thread; parsed events are delivered back to the
 main-actor session. Newline scanning examines only newly appended bytes, keeping
 framing work linear even for large messages.
 
-If no connection is made within five seconds, the session records a terminal
-monitoring failure and terminates the child. A disconnect before acceptance
-starts another five-second connection deadline; reconnection cancels it. This
+If the connection and monitoring requests are not established within five
+seconds, the session records a terminal monitoring failure and terminates the
+child. A disconnect before acceptance starts another five-second connection
+deadline; reconnection cancels it. This
 does not impose a deadline on media loading while monitoring remains connected.
 On process termination, readiness timers stop and the IPC reader drains through
 EOF before finalization. A 250 ms shutdown timer bounds a reader retained by

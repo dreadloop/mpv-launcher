@@ -30,7 +30,7 @@ enum MPVPlayerBundle {
             }
             let omitted = attempts.count - lines.count
             return lines.joined(separator: "\n")
-                + (omitted > 0 ? "\n\(omitted) additional unusable locations." : "")
+                + (omitted > 0 ? "\nOther unusable locations: \(omitted)." : "")
         }
 
         private var underlyingCauses: [any Error] {

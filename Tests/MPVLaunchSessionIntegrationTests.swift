@@ -107,7 +107,9 @@ struct MPVLaunchSessionIntegrationTests {
         let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
         defer { cleanupChild(identity); session.cancel() }
         #expect(await TestSupport.waitUntil(timeoutNanoseconds: 8_000_000_000) { failure != nil })
-        #expect(failure?.details?.contains("did not create its control socket") == true)
+        #expect(failure?.details?.contains("couldn’t establish a control connection") == true)
+        #expect(failure?.title == "Couldn’t complete the launch")
+        #expect(failure?.message == "mpv Launcher couldn’t complete the launch for “integration://no-socket”.")
         #expect(!session.isProcessRunning)
         #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
@@ -173,7 +175,7 @@ struct MPVLaunchSessionIntegrationTests {
 
         #expect(didFail)
         #expect(!didBecomeReady)
-        #expect(receivedFailure?.title == "mpv couldn’t open this item")
+        #expect(receivedFailure?.title == "Couldn’t complete the launch")
         #expect(receivedFailure?.details?.contains("fixture load failed") == true)
         #expect(receivedFailure?.details?.contains("fixture diagnostic") == true)
         #expect(!session.isProcessRunning)
@@ -259,8 +261,8 @@ struct MPVLaunchSessionIntegrationTests {
 
         #expect(didFail)
         let failure = try #require(receivedFailure)
-        #expect(failure.title == "mpv couldn’t open this item")
-        #expect(failure.message.contains("exited with status 9"))
+        #expect(failure.title == "Couldn’t complete the launch")
+        #expect(failure.message.contains("(status 9)"))
         #expect(failure.details?.contains("unknown") == true)
         #expect(failure.details?.contains("mpv startup output:") == true)
         #expect(failure.details?.contains("mpv diagnostics:") != true)
@@ -956,6 +958,8 @@ struct MPVLaunchSessionIntegrationTests {
 
         #expect(didFail)
         #expect(!didBecomeReady)
+        #expect(receivedFailure?.title == "Couldn’t complete the launch")
+        #expect(receivedFailure?.message == "mpv Launcher couldn’t complete the launch for “\(target)”.")
         #expect(receivedFailure?.details?.contains(expectedDetail) == true)
         #expect(!session.isProcessRunning)
         #expect(!FileManager.default.fileExists(

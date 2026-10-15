@@ -102,7 +102,7 @@ trap 'exit 143' TERM
 WORK_DIR=$(mktemp -d "$OUTPUT_DIR/.mpv-launcher-build.XXXXXX")
 STAGED_BUNDLE="$WORK_DIR/$APP_NAME.app"
 
-echo "🔨 Building ${APP_NAME}..."
+echo "Building ${APP_NAME}…"
 
 mkdir -p "${STAGED_BUNDLE}/Contents/MacOS" "${STAGED_BUNDLE}/Contents/Resources"
 
@@ -122,7 +122,6 @@ for resource in AppIcon.icns Assets.car; do
     fi
     cp -X "$resource" "${STAGED_BUNDLE}/Contents/Resources/$resource"
 done
-echo "🎨 Installed app icon resources."
 
 if [ ! -f "$SOURCE_DIR/LICENSE" ] || [ ! -s "$SOURCE_DIR/LICENSE" ] || [ -L "$SOURCE_DIR/LICENSE" ]; then
     echo "LICENSE must be a nonempty regular file." >&2
@@ -163,4 +162,4 @@ if [ "$REGISTER_APP" -eq 1 ]; then
     /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "${BUNDLE_DIR}" > /dev/null 2>&1 || true
 fi
 
-echo "✅ Successfully built ${BUNDLE_DIR}"
+echo "Successfully built ${BUNDLE_DIR}"

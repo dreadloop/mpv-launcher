@@ -56,7 +56,7 @@ struct MPVPlayerBundleTests {
         let message = failure.localizedDescription
         #expect(message.contains(roots[0].path))
         #expect(message.contains(roots[1].path))
-        #expect(message.contains("30 additional unusable locations"))
+        #expect(message.contains("Other unusable locations: 30."))
         #expect(message.utf8.count < 2000)
         #expect(message.components(separatedBy: failure.recoverySuggestion).count == 2)
         #expect(!message.contains("cleanup"))

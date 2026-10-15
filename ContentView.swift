@@ -24,7 +24,7 @@ private extension Color {
 @MainActor
 final class DropAccumulator {
     static let missingErrorDescription =
-        "No additional error information was provided for the unreadable dropped item."
+        "No error details were provided for the unreadable item."
 
     private var targets: [String?]
     private var remainingCount: Int
@@ -394,7 +394,7 @@ final class LauncherViewModel: ObservableObject {
         guard !validTargets.isEmpty else {
             let failure = skippedItems.first?.failure ?? MPVLaunchFailure(
                 title: "Nothing to open",
-                message: "Choose one or more media files.",
+                message: "Choose files or folders, or enter a URL.",
                 details: nil
             )
             launchState = .failure(
@@ -603,7 +603,7 @@ final class LauncherViewModel: ObservableObject {
                             targets: [],
                             error: MPVLaunchFailure(
                                 title: "Couldn’t read dropped items",
-                                message: "mpv Launcher couldn’t obtain every file, URL, or text item from that drop.",
+                                message: "Some dropped items couldn’t be read. Use Open File… or Open URL… instead.",
                                 details: result.errorDescription
                             )
                         )
@@ -773,7 +773,7 @@ final class LauncherViewModel: ObservableObject {
     private func openConfigDirectoryInFinder() {
         guard NSWorkspace.shared.open(mpvConfigDirectory) else {
             showConfigDirectoryError(
-                "Finder couldn’t open “\(mpvConfigDirectory.path)”. Check the folder’s permissions and try again."
+                "Finder couldn’t open “\(mpvConfigDirectory.path)”. Check that the folder is accessible, then try again."
             )
             return
         }
@@ -879,11 +879,11 @@ final class LauncherViewModel: ObservableObject {
         let skippedWord = skippedItems.count == 1 ? "item" : "items"
         let itemWord = validCount == 1 ? "item" : "items"
         return """
-        \(skippedItems.count) \(skippedWord) can’t be opened and will be skipped:
+        \(skippedItems.count) \(skippedWord) can’t be opened:
 
         \(lines.joined(separator: "\n"))
 
-        Open the remaining \(validCount) \(itemWord)?
+        Skip \(skippedItems.count == 1 ? "it" : "them") and open the remaining \(validCount) \(itemWord)?
         """
     }
 
@@ -1024,7 +1024,7 @@ enum RecentLaunchPresentation {
         mode: MPVRecentTitle.DisplayMode = .smartTitle
     ) -> Description {
         guard let firstTarget = launch.targets.first else {
-            return Description(title: "Recently opened launch", subtitle: nil)
+            return Description(title: "Recently opened item", subtitle: nil)
         }
 
         let firstLabel = targetLabel(firstTarget)
@@ -1175,16 +1175,16 @@ struct ContentView: View {
             Text(viewModel.partialValidationMessage)
         }
         .alert(
-            "mpv config folder not found",
+            "mpv config folder unavailable",
             isPresented: $viewModel.isShowingConfigCreationAlert
         ) {
             Button("Cancel", role: .cancel) {}
             Button("Create Folder", action: viewModel.createMPVConfigDirectory)
         } message: {
-            Text("Would you like to create ~/.config/mpv and open it in Finder?")
+            Text("Create ~/.config/mpv and open it in Finder?")
         }
         .alert(
-            "Couldn’t open mpv config folder",
+            "mpv config folder unavailable",
             isPresented: $viewModel.isShowingConfigDirectoryError
         ) {
             Button("OK", role: .cancel) {}
@@ -1790,7 +1790,7 @@ private struct RecentLaunchRow: View {
             .focused($focusedControl, equals: .remove)
             .opacity(showsRemove ? 1 : 0)
             .allowsHitTesting(showsRemove)
-            .accessibilityLabel("Remove \(description.title)")
+            .accessibilityLabel("Remove \(description.title) from Recently Opened")
             .help("Remove from Recently Opened")
             .padding(.trailing, 4)
         }
