@@ -57,19 +57,34 @@ struct LaunchPersistenceTests {
         ])
     }
 
-    @Test("Keeps only the ten newest batches")
+    @Test("Keeps only the 25 newest batches")
     @MainActor
     func boundsHistory() throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
 
-        for index in 0..<12 {
+        for index in 0..<27 {
             fixture.store.store(["test:\(index)"])
         }
 
         #expect(fixture.store.recentLaunches.map(\.targets) ==
-            (2..<12).reversed().map { ["test:\($0)"] }
+            (2..<27).reversed().map { ["test:\($0)"] }
         )
+    }
+
+    @Test("Reading stored history keeps only the 25 newest batches")
+    @MainActor
+    func boundsDecodedHistory() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let launches = (0..<27).reversed().map {
+            MPVLaunchPersistence.RecentLaunch(targets: ["test:\($0)"])
+        }
+        let data = try PropertyListEncoder().encode(launches)
+        fixture.defaults.set(data, forKey: MPVLaunchPersistence.recentLaunchesKey)
+
+        #expect(fixture.store.recentLaunches == Array(launches.prefix(25)))
+        #expect(fixture.defaults.data(forKey: MPVLaunchPersistence.recentLaunchesKey) == data)
     }
 
     @Test("Sanitizes empty and duplicate decoded batches")

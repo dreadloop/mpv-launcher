@@ -632,11 +632,11 @@ struct MPVLaunchSessionIntegrationTests {
         let targets = [remainder[0], fixture.directoryURL.appendingPathComponent("missing.mkv").path, remainder[1]]
         let originalSources = MPVRecentTitle.Sources(mediaTitle: "Original batch title")
         if scenario == "full-recent" {
-            for index in 0..<9 { fixture.persistence.store(["test:other-\(index)"]) }
+            for index in 0..<24 { fixture.persistence.store(["test:other-\(index)"]) }
         }
         fixture.persistence.store(targets, titleSources: originalSources)
         if scenario == "full-oldest" {
-            for index in 0..<9 { fixture.persistence.store(["test:other-\(index)"]) }
+            for index in 0..<24 { fixture.persistence.store(["test:other-\(index)"]) }
         }
         if scenario == "existing" {
             fixture.persistence.store(remainder, titleSources: .init(mediaTitle: "Stored remainder title"))
@@ -661,7 +661,7 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(fixture.persistence.recentLaunches == previous)
         #expect(await TestSupport.waitUntil { ready })
         let history = fixture.persistence.recentLaunches
-        let expectedTargets = Array(([remainder] + previous.map(\.targets).filter { $0 != remainder }).prefix(10))
+        let expectedTargets = Array(([remainder] + previous.map(\.targets).filter { $0 != remainder }).prefix(25))
         #expect(history.map(\.targets) == expectedTargets)
         #expect(history.first?.displayTitle == (scenario == "existing"
             ? "Stored remainder title" : "Example Show - S01E30"))

@@ -313,7 +313,7 @@ still returns to idle and signaling errors are logged without target data.
 
 ## Recent launches and privacy
 
-`UserDefaults` stores at most ten recent launch batches under
+`UserDefaults` stores at most 25 recent launch batches under
 `recentMPVLaunchesV1`, newest first. Each batch contains its complete ordered
 resolved target list. An exact duplicate moves to the front rather than being
 stored twice. Only this batch collection is read and written; obsolete
@@ -329,7 +329,7 @@ entry uses the stored resolved values and moves the accepted batch to the front
 after success, without duplicating it. Failed or canceled attempts preserve
 history. Retry uses the same success-only update, including after validation
 failure. If the user opens only a valid remainder, success stores that remainder
-as its own batch rather than replacing the original batch. The ten-batch limit
+as its own batch rather than replacing the original batch. The 25-batch limit
 still applies. **File → Reopen Most Recent** and its Command-R shortcut open
 the complete newest batch through that same path. Reopen Most Recent remains
 available during pending work and cancels that work before launching the batch.

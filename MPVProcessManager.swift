@@ -1460,7 +1460,7 @@ struct MPVLaunchPersistence {
     }
 
     static let recentLaunchesKey = "recentMPVLaunchesV1"
-    static let maximumRecentLaunchCount = 10
+    static let maximumRecentLaunchCount = 25
 
     struct RecentLaunch: Codable, Equatable, Hashable, Sendable {
         let targets: [String]

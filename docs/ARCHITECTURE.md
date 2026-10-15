@@ -423,7 +423,7 @@ After `MPVLaunchSession` reports success, `MPVProcessManager.launch` adds the
 entire resolved target array to a `UserDefaults` history. The `HistoryMode`
 parameter distinguishes `.record` for new input from `.reopen` for history
 selection. Both write only after observed success. `MPVLaunchPersistence`
-encodes up to ten batches under
+encodes up to 25 batches under
 `recentMPVLaunchesV1`, removes exact duplicates before prepending, and sanitizes
 empty or malformed decoded batches. Records decode independently; invalid
 required targets discard that entire batch, while other batches survive.

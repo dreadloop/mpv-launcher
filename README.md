@@ -14,7 +14,7 @@ The app launches mpv as a separate process and uses your mpv configuration.
 - Resolve macOS `.webloc` internet shortcuts before passing them to mpv.
 - Send a valid multi-item batch to one mpv process as a playlist.
 - Offer to skip invalid items when the rest of a batch is usable.
-- Choose from ten recently opened launch batches, with descriptive media titles
+- Choose from 25 recently opened launch batches, with descriptive media titles
   and readable movie filename or show/episode labels when available.
 - Reopen the most recent launch directly.
 - Open, or offer to create, `~/.config/mpv`.
@@ -186,7 +186,7 @@ macOS a separate player identity while retaining monitored startup and Cancel.
 mpv Launcher contains no telemetry and makes no network requests itself.
 Network access and playback are performed by the separate mpv process.
 
-After mpv accepts a launch, the app stores up to ten complete resolved target
+After mpv accepts a launch, the app stores up to 25 complete resolved target
 lists and bounded title-source fields in local macOS
 preferences for **Recently Opened**.
 That data can contain local file paths or full URLs, including private query
