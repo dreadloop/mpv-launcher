@@ -26,7 +26,7 @@ enum MPVLauncherApp {
         )
         applicationMenu.addItem(.separator())
         addItem(
-            "Open mpv Config Folder",
+            "Open mpv’s config folder",
             action: #selector(AppDelegate.openMPVConfigFolder(_:)),
             keyEquivalent: "",
             modifiers: [],

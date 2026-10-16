@@ -118,7 +118,7 @@ You can also:
 - drop files, folders, or links on the launcher page;
 - use **Open With → mpv Launcher** in Finder;
 - drag a link from a browser address bar onto the launcher's Dock icon; or
-- click **Open mpv Config Folder** to reveal `~/.config/mpv`. If the directory
+- click **Open mpv’s config folder** to reveal `~/.config/mpv`. If the directory
   does not exist, the app asks before creating it.
 
 Right-click or Control-click a **Recently Opened** row to open its batch, copy

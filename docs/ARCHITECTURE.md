@@ -85,7 +85,7 @@ the app, as described above.
 **Recently Opened** opens the same in-window history page as the launcher's
 **Show All** link. **Reopen Most Recent** reopens the newest stored batch; it
 has no window control because the launcher lists recent rows directly.
-**Open mpv Config Folder** remains in the **mpv Launcher** application menu.
+**Open mpv’s config folder** remains in the **mpv Launcher** application menu.
 Both recent-launch commands are disabled when no accepted launch is stored.
 Opening the history page is additionally disabled during validation/process
 loading; it navigates directly from failure. Reopen Most Recent remains enabled

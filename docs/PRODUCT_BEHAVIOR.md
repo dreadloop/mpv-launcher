@@ -32,6 +32,7 @@ standard spelling.
 
 Menus, buttons, page titles, and file-picker titles use title case, with short
 connecting words such as "in", "or", "for", and "from" lowercase.
+The **Open mpv’s config folder** link and matching app-menu item use sentence case.
 Alerts, launch-failure headings, empty-state messages, loading statuses, help
 text, and accessibility descriptions use sentence case. Accessibility labels
 that name a control match its title. Icon-only controls use a full action
@@ -524,7 +525,7 @@ item's sources, without borrowing titles from the original batch.
 
 ## Configuration folder behavior
 
-**Open mpv Config Folder** targets `~/.config/mpv`:
+**Open mpv’s config folder** targets `~/.config/mpv`:
 
 - an existing directory is opened in Finder;
 - a missing path prompts for permission to create the directory hierarchy;

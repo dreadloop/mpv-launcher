@@ -28,7 +28,7 @@ struct MainMenuTests {
         let applicationMenu = try #require(menu.items.first?.submenu)
         let items = applicationMenu.items.filter { !$0.isSeparatorItem }
         #expect(items.map(\.title) == [
-            "About mpv Launcher", "Open mpv Config Folder",
+            "About mpv Launcher", "Open mpv’s config folder",
             "Hide mpv Launcher", "Hide Others", "Show All", "Quit mpv Launcher"
         ])
         #expect(items.first?.action == #selector(NSApplication.orderFrontStandardAboutPanel(_:)))

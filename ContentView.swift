@@ -1242,7 +1242,7 @@ private struct LauncherPage: View {
                 .frame(maxHeight: .infinity, alignment: .top)
 
             Button(action: viewModel.openMPVConfigDirectory) {
-                Label("Open mpv Config Folder", systemImage: "folder.badge.gearshape")
+                Label("Open mpv’s config folder", systemImage: "folder.badge.gearshape")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
