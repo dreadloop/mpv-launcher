@@ -215,7 +215,7 @@ struct RecentLaunchPresentationTests {
         #expect(MPVRecentTitle.resolved(.init(mediaTitle: "https://example.com/?secret=1", filename: filename),
             mode: .mediaTitle) == filename)
         #expect(RecentLaunchPresentation.description(for: .init(targets: [target]), mode: .mediaTitle)
-            == .init(title: filename, subtitle: nil))
+            == .init(title: filename, subtitle: "/tmp"))
         #expect(RecentLaunchPresentation.description(for: .init(targets: [target, "test:other"],
             titleSources: .init(filename: "Accepted.S01E03.mkv")), mode: .mediaTitle)
             == .init(title: "Accepted.S01E03.mkv", subtitle: "2 items"))
@@ -245,7 +245,7 @@ struct RecentLaunchPresentationTests {
             showName: "Show", season: "1", episode: "2")
         let launch = MPVLaunchPersistence.RecentLaunch(targets: [target], titleSources: sources)
         #expect(RecentLaunchPresentation.description(for: launch, mode: .filename)
-            == .init(title: expected, subtitle: nil))
+            == .init(title: expected, subtitle: "/tmp"))
         #expect(launch.displayTitle(mode: .mediaTitle) == "Pilot")
         #expect(launch.displayTitle(mode: .smartTitle) == "Show - S01E02")
         #expect(launch.titleSources == sources)
@@ -280,6 +280,21 @@ struct RecentLaunchPresentationTests {
             == .init(title: "example.com/watch", subtitle: "2 items"))
         #expect(RecentLaunchPresentation.description(for: networkBatch, mode: .mediaTitle).title
             == "Accepted Title")
+    }
+
+    @Test("Single local rows show the abbreviated folder in every title mode",
+          arguments: MPVRecentTitle.DisplayMode.allCases)
+    func localFolderSubtitle(_ mode: MPVRecentTitle.DisplayMode) {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        for target in [home + "/Movies/Show/HOME VIDEO.mkv", home + "/Movies/Show/Movie.2020.1080p.mkv"] {
+            #expect(RecentLaunchPresentation.description(for: .init(targets: [target]), mode: mode)
+                .subtitle == "~/Movies/Show")
+        }
+        #expect(RecentLaunchPresentation.description(for: .init(targets: ["file:///tmp/Clip%20One.mkv"]), mode: mode)
+            .subtitle == "/tmp")
+        // Tilde paths are not local targets, so there is no safe folder to show.
+        #expect(RecentLaunchPresentation.description(for: .init(targets: ["~/Movies/clip.mkv"]), mode: mode)
+            .subtitle == nil)
     }
 
     @Test("Rows distinguish local items, network items, and batches")

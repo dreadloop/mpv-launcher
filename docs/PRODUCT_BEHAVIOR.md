@@ -349,7 +349,11 @@ The history page's **Back** button has no visible background and returns to the
 launcher. Its padded area is clickable, including the gap between the arrow
 and text. The page title stays centered. Each row shows a drive glyph for a
 local item, a globe for a network item, or a stack for a batch. A batch row is
-titled by its first item and subtitled with its item count. The selected row
+titled by its first item and subtitled with its item count. A single local row
+is subtitled with its tilde-abbreviated folder in every label mode, and a
+titled network row with its redacted URL label. Every row, on either page,
+reserves two lines of height, so a row without a subtitle keeps the same
+height and centers its title. The selected row
 uses a purple highlight. A native, glyph-only segmented control sits at the
 bottom left, beside **Clear History…**. Its document, tag, and wand segments select
 **Filename**, **Media Title**, and **Smart Title** respectively. Each segment

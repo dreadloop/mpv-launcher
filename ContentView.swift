@@ -1030,10 +1030,13 @@ enum RecentLaunchPresentation {
         let firstLabel = targetLabel(firstTarget)
         let mediaTitle = launch.displayTitle(mode: mode)
         guard launch.targets.count > 1 else {
-            return Description(
-                title: mediaTitle ?? firstLabel,
-                subtitle: mediaTitle != nil && mediaTitle != firstLabel ? firstLabel : nil
-            )
+            let title = mediaTitle ?? firstLabel
+            // Like a network row's URL, a local row's subtitle says where the
+            // item lives. Filename mode still shows the exact name.
+            if case .reveal(let url) = RecentTargetAction.classify(firstTarget) {
+                return Description(title: title, subtitle: folderLabel(of: url))
+            }
+            return Description(title: title, subtitle: title != firstLabel ? firstLabel : nil)
         }
 
         return Description(
@@ -1072,8 +1075,7 @@ enum RecentLaunchPresentation {
         case .reveal(let url):
             title = targetLabel(firstTarget)
             localURL = url
-            location = (url.deletingLastPathComponent().path as NSString)
-                .abbreviatingWithTildeInPath
+            location = folderLabel(of: url)
         case .copyURL:
             title = targetLabel(firstTarget)
         case nil:
@@ -1085,6 +1087,12 @@ enum RecentLaunchPresentation {
             ? "and \(remainingCount) more \(remainingCount == 1 ? "item" : "items")"
             : location
         return PendingItem(title: title, detail: detail, localURL: localURL)
+    }
+
+    /// The containing folder, abbreviated with a tilde. This is path
+    /// arithmetic only; it must not touch a possibly offline volume.
+    static func folderLabel(of url: URL) -> String {
+        (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
     }
 
     static func targetLabel(_ target: String) -> String {
@@ -1756,16 +1764,27 @@ private struct RecentLaunchRow: View {
                         .frame(width: 20)
                         .accessibilityHidden(true)
 
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(description.title)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        if let subtitle = description.subtitle {
-                            Text(subtitle)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                    // Every row reserves the two-line height, so a row without
+                    // a subtitle doesn't leave a gap below the launcher's list.
+                    ZStack(alignment: .leading) {
+                        VStack(spacing: 1) {
+                            Text(verbatim: " ")
+                            Text(verbatim: " ").font(.caption)
+                        }
+                        .hidden()
+                        .accessibilityHidden(true)
+
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(description.title)
                                 .lineLimit(1)
-                                .truncationMode(.middle)
+                                .truncationMode(.tail)
+                            if let subtitle = description.subtitle {
+                                Text(subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
