@@ -466,6 +466,10 @@ In **Smart Title** mode, history uses a local title resolver:
   with release evidence or explicit brackets. Plain numeric title words such as
   `Class.of.1984.mkv` stay part of the title. The suffix may include short numeric
   audio channel counts and one arbitrary alphanumeric group after a final hyphen.
+  A final group joined with a dot or underscore is removed after a release year
+  (`Movie.2020.BluRay.Remux.Group.mkv` becomes `Movie (2020)`). Without a year
+  it also needs a source or codec tag and at least two release tags, so
+  `The.BluRay.Experiment.mkv` keeps its title words.
   UHD, HDR10P, and HYBRID release tags are recognised.
   Known edition, language, and language-qualified subtitle labels are omitted
   within a fully recognised technical suffix. Such labels before the first

@@ -283,8 +283,10 @@ enum MPVRecentTitle {
     private static let releaseSeparators = CharacterSet(charactersIn: " ._-[](){}")
     // Strong evidence can start a release suffix. Edition and language words
     // alone cannot, and four-digit years never belong to the suffix grammar.
-    private static let movieReleaseTokens =
-        #"480[pi]|576[pi]|720[pi]|1080[pi]|1440[pi]|2160[pi]|4320[pi]|4k|8k|UHD|WEB[ ._-]*DL|WEB[ ._-]*Rip|(?:UHD)?Blu[ ._-]*Ray|BDRip|BRRip|DVD[ ._-]*Rip|HDTV|PDTV|REMUX|[xH][ ._-]*26[45]|HEVC|AVC|AV1|XviD|DivX|DDP?[0-9]{1,2}(?:[ ._-][0-9])?|E[ ._-]*AC3|AC3|TRUE[ ._-]*HD|DTS(?:[ ._-]*HD)?|AAC[0-9]{0,2}|FLAC|HDCAM|HDTS|CAMRip|TeleSync|DVDScr|HDRip|UHDRip"#
+    private static let resolutionTokens = #"480[pi]|576[pi]|720[pi]|1080[pi]|1440[pi]|2160[pi]|4320[pi]|4k|8k|UHD"#
+    private static let sourceCodecTokens =
+        #"WEB[ ._-]*DL|WEB[ ._-]*Rip|(?:UHD)?Blu[ ._-]*Ray|BDRip|BRRip|DVD[ ._-]*Rip|HDTV|PDTV|REMUX|[xH][ ._-]*26[45]|HEVC|AVC|AV1|XviD|DivX|DDP?[0-9]{1,2}(?:[ ._-][0-9])?|E[ ._-]*AC3|AC3|TRUE[ ._-]*HD|DTS(?:[ ._-]*HD)?|AAC[0-9]{0,2}|FLAC|HDCAM|HDTS|CAMRip|TeleSync|DVDScr|HDRip|UHDRip"#
+    private static let movieReleaseTokens = resolutionTokens + "|" + sourceCodecTokens
     private static let languageTokens =
         #"English|German|Korean|French|Spanish|Japanese|Hindi|Italian|Russian|Chinese|Mandarin|Cantonese|eng|ger|deu|kor|fre|fra|spa|jpn|hin|ita|rus|chi|zho|Dubbed"#
     private static let subtitleLanguages = #"eng|ger|deu|kor|fre|fra|spa|jpn|hin|ita|rus|chi|zho"#
@@ -300,6 +302,12 @@ enum MPVRecentTitle {
         #"^[ ._\-\[\](){}]*[0-9]{1,2}(?=$|[ ._\-\[\](){}])"#)
     private static let finalGroupPattern = try! NSRegularExpression(pattern:
         #"(?:-[a-zA-Z0-9]+|\[[a-zA-Z0-9]+\]|\([a-zA-Z0-9]+\)|\{[a-zA-Z0-9]+\})$"#)
+    private static let dottedGroupPattern = try! NSRegularExpression(pattern:
+        #"(?<![ ._\-\[\](){}])[._](?=[0-9]*[a-zA-Z])[a-zA-Z0-9]+$"#)
+    private static let sourceCodecPattern = try! NSRegularExpression(pattern:
+        #"(?i)(?<![\p{L}\p{N}])(?:"# + sourceCodecTokens + #")(?![\p{L}\p{N}])"#)
+    private static let releaseTagPattern = try! NSRegularExpression(pattern:
+        #"(?i)(?<![\p{L}\p{N}])(?:"# + movieReleaseTokens + "|" + movieSecondaryTokens + #")(?![\p{L}\p{N}])"#)
     private static let movieYearPattern = try! NSRegularExpression(pattern:
         #"(?<![\p{L}\p{N}])(?:\(([0-9]{4})\)|\[([0-9]{4})\]|([0-9]{4}))(?![\p{L}\p{N}])"#)
     private static let anyEpisodePattern = try! NSRegularExpression(pattern:
@@ -348,7 +356,14 @@ enum MPVRecentTitle {
         return stack.isEmpty
     }
 
-    private static func recognizedReleaseTail(_ tail: String) -> Bool {
+    /// A hyphen or bracket marks a final release group. A dot-joined group
+    /// (BluRay.Remux.Group) is one final word, accepted after a movie year
+    /// because title words never follow release tags there. Without a year,
+    /// one tag can be a title word (The.BluRay.Experiment), so the group also
+    /// needs source or codec evidence and at least two tags.
+    private enum DottedGroup { case afterYear, unanchored }
+
+    private static func recognizedReleaseTail(_ tail: String, dottedGroup: DottedGroup? = nil) -> Bool {
         guard balancedBrackets(tail), match(leadingChannelsPattern, tail) == nil else { return false }
         let technical: String
         if match(movieReleaseTailPattern, tail) != nil {
@@ -356,6 +371,14 @@ enum MPVRecentTitle {
         } else if let group = match(finalGroupPattern, tail) {
             technical = (tail as NSString).substring(to: group.range.location)
             guard match(movieReleaseTailPattern, technical) != nil else { return false }
+        } else if let dottedGroup, let group = match(dottedGroupPattern, tail) {
+            technical = (tail as NSString).substring(to: group.range.location)
+            guard match(movieReleaseTailPattern, technical) != nil else { return false }
+            if dottedGroup == .unanchored {
+                guard match(sourceCodecPattern, technical) != nil,
+                      releaseTagPattern.numberOfMatches(in: technical, range: fullRange(technical)) >= 2
+                else { return false }
+            }
         } else { return false }
         return match(movieReleasePattern, technical) != nil
     }
@@ -383,14 +406,14 @@ enum MPVRecentTitle {
                   !cleanSeparators(value.substring(to: year.range.location)).isEmpty else { continue }
             let start = NSMaxRange(year.range)
             let tail = value.substring(from: start)
-            if recognizedReleaseTail(tail) { return start }
+            if recognizedReleaseTail(tail, dottedGroup: .afterYear) { return start }
         }
         for marker in movieReleasePattern.matches(in: stem, range: fullRange(stem)) {
             var start = marker.range.location
             if start > 0, "[({".contains(value.substring(with: NSRange(location: start - 1, length: 1))) {
                 start -= 1
             }
-            if recognizedReleaseTail(value.substring(from: start)) { return start }
+            if recognizedReleaseTail(value.substring(from: start), dottedGroup: .unanchored) { return start }
         }
         return nil
     }
