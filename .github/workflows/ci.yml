@@ -1,10 +1,11 @@
 name: CI
 
+# Runs for version tags and on demand. macOS minutes count ten times against
+# this private repository's Actions allowance; run the checks locally for
+# everyday changes.
 on:
   push:
-    branches: [master]
-  pull_request:
-    branches: [master]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:

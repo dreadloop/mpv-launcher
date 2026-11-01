@@ -362,8 +362,11 @@ Also review the diff for:
 
 ## GitHub checks
 
-[CI](../.github/workflows/ci.yml) runs on pushes to `master`, pull requests
-targeting `master`, and manual runs from GitHub's Actions tab. It uses an
+[CI](../.github/workflows/ci.yml) runs when a `v*` version tag is pushed and
+on manual runs from GitHub's Actions tab (`gh workflow run CI`). Ordinary
+pushes and pull requests do not run it, because macOS minutes count ten times
+against the private repository's Actions allowance; run the checks locally for
+everyday changes. It uses an
 Apple Silicon `macos-15` runner with full Xcode 16.4 and the checked-in icon
 resources.
 
