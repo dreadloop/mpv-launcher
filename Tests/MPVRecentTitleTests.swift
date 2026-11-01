@@ -33,7 +33,10 @@ struct MPVRecentTitleTests {
         ("Dr. Who S01E02.mkv", "Dr. Who - S01E02"),
         ("Show.S01E02-1080p.WEB-DL.mkv", "Show - S01E02"),
         ("Show.S01E02-EAC3.mkv", "Show - S01E02"),
-        ("日本の番組.S02E03.mkv", "日本の番組 - S02E03")
+        ("日本の番組.S02E03.mkv", "日本の番組 - S02E03"),
+        ("[Group] Garden Folk 1x06 [1ABC05] The Device [WEB-DL Disney+] [1080p].mkv", "Garden Folk - S01E06"),
+        ("[Group] Show.S01E02.Pilot.mkv", "Show - S01E02"),
+        ("[Group] S01E02.Pilot.mkv", "[Group] - S01E02")
     ])
     func episodeNames(_ input: String, _ expected: String) {
         #expect(resolve(.init(mediaTitle: input)) == expected)

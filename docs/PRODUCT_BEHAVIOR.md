@@ -430,6 +430,7 @@ In **Smart Title** mode, history uses a local title resolver:
 
 - Recognisable `S01E30` or `1x30` episode names become `Show Name - S01E30`.
   Filename separators are normalized and the trailing release details omitted.
+  A leading bracketed release group such as `[Group] Show 1x06` is omitted.
   Repeated episode numbers and increasing episode ranges are retained, including
   `1x02x03` and same-season `1x02-1x04` ranges. A positive version suffix such as
   `S01E02v2` is omitted. Single-digit alternate forms such as `1x2` remain

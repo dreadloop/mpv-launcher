@@ -263,6 +263,7 @@ enum MPVRecentTitle {
         #"(?i)^(?:[ ._]*[ex](?:[0-9]|$|[ ._-])|-[0-9]|-e(?:[0-9]|$|[ ._-]))"#)
     private static let episodeReleaseSuffixPattern = try! NSRegularExpression(pattern:
         #"(?i)^[ ._-]+(?:[0-9]{3,4}[pi]|WEB|BluRay|HDTV|HDR)\b"#)
+    private static let leadingGroupPattern = try! NSRegularExpression(pattern: #"^\[[^\[\]]+\]"#)
     private static let labelSeparatorPattern = try! NSRegularExpression(pattern: #"^ [–—-] .+"#)
     private static let labelPrefixPattern = try! NSRegularExpression(pattern: #".+ [–—-] $"#)
     private static let initialsPattern = try! NSRegularExpression(pattern:
@@ -548,7 +549,13 @@ enum MPVRecentTitle {
         // merely mentions a code is not sufficient evidence for a show name.
         if !hasMediaExtension(text), !suffix.isEmpty, !scriptLabel, !unicodeLabel,
            match(episodeReleaseSuffixPattern, suffix) == nil { return .absent }
-        let show = cleanSeparators(prefix)
+        // A leading bracket before a show name and episode code is a release
+        // group ([Group] Show 1x02). Movie titles such as [REC] are unaffected.
+        var show = cleanSeparators(prefix)
+        if let group = match(leadingGroupPattern, prefix) {
+            let rest = cleanSeparators((prefix as NSString).substring(from: NSMaxRange(group.range)))
+            if !rest.isEmpty { show = rest }
+        }
         return .parsed(Episode(show: show.isEmpty ? nil : show, season: season,
                                episodes: episodes, rangeEnd: rangeEnd))
     }
