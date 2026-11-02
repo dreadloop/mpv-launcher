@@ -135,8 +135,8 @@ enum MPVRecentTitle {
         case .mediaTitle: return sanitized(title ?? sources.filename)
         case .smartTitle: break
         }
-        let titleEpisode = title.flatMap(parseEpisode)
-        let fileEpisode = sources.filename.flatMap(parseEpisode)
+        let titleEpisode = title.flatMap { parseEpisode($0, currentYear: currentYear) }
+        let fileEpisode = sources.filename.flatMap { parseEpisode($0, currentYear: currentYear) }
 
         if let titleEpisode {
             if let show = titleEpisode.show {
@@ -147,7 +147,7 @@ enum MPVRecentTitle {
                let show = fileEpisode.show {
                 return episodeLabel(show: show, code: titleEpisode.code)
             }
-            if let metadataEpisode = sources.metadataTitle.flatMap(parseEpisode),
+            if let metadataEpisode = sources.metadataTitle.flatMap({ parseEpisode($0, currentYear: currentYear) }),
                metadataEpisode.code == titleEpisode.code, let show = metadataEpisode.show {
                 return episodeLabel(show: show, code: titleEpisode.code)
             }
@@ -311,6 +311,8 @@ enum MPVRecentTitle {
         #"(?i)(?<![\p{L}\p{N}])(?:"# + movieReleaseTokens + "|" + movieSecondaryTokens + #")(?![\p{L}\p{N}])"#)
     private static let movieYearPattern = try! NSRegularExpression(pattern:
         #"(?<![\p{L}\p{N}])(?:\(([0-9]{4})\)|\[([0-9]{4})\]|([0-9]{4}))(?![\p{L}\p{N}])"#)
+    private static let showYearPattern = try! NSRegularExpression(pattern:
+        #"^(.*\S)\s+(?:\(([0-9]{4})\)|\[([0-9]{4})\]|\{([0-9]{4})\}|([0-9]{4}))$"#)
     private static let anyEpisodePattern = try! NSRegularExpression(pattern:
         #"(?i)S[0-9]+[ ._-]*E[0-9]*|[0-9]{1,2}x[0-9]{2,3}"#)
 
@@ -471,9 +473,22 @@ enum MPVRecentTitle {
         return sanitized(year.map { "\(name) (\($0))" } ?? name)
     }
 
-    private static func parseEpisode(_ text: String) -> Episode? {
-        if case .parsed(let episode) = episodeEvidence(text) { return episode }
-        return nil
+    private static func parseEpisode(_ text: String, currentYear: Int) -> Episode? {
+        guard case .parsed(let episode) = episodeEvidence(text) else { return nil }
+        return Episode(show: episode.show.map { displayShow($0, currentYear: currentYear) },
+                       season: episode.season, episodes: episode.episodes, rangeEnd: episode.rangeEnd)
+    }
+
+    /// Release names add a premiere year to separate remakes
+    /// (`Show.2021.S01E02`). Display it the way movie years are displayed. A
+    /// show named only by a year keeps it.
+    private static func displayShow(_ show: String, currentYear: Int) -> String {
+        guard let found = match(showYearPattern, show),
+              let index = (2...5).first(where: { found.range(at: $0).location != NSNotFound }) else { return show }
+        let value = show as NSString
+        guard let year = Int(value.substring(with: found.range(at: index))),
+              year >= 1888, year <= currentYear + 1 else { return show }
+        return "\(value.substring(with: found.range(at: 1))) (\(year))"
     }
 
     private static func episodeEvidence(_ text: String) -> EpisodeEvidence {

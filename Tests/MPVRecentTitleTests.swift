@@ -43,6 +43,21 @@ struct MPVRecentTitleTests {
         #expect(resolve(.init(filename: input)) == expected)
     }
 
+    @Test("A premiere year after a show name is shown in parentheses", arguments: [
+        ("Some.Show.2021.S04E06.Pilot.1080p.WEB-DL.H.264-GROUP.mkv", "Some Show (2021) - S04E06"),
+        ("Some Show [2021] S04E06.mkv", "Some Show (2021) - S04E06"),
+        ("Some Show {2021} S04E06.mkv", "Some Show (2021) - S04E06"),
+        ("Some Show (2021) - S04E06 - Pilot", "Some Show (2021) - S04E06"),
+        ("T.E.A.M.2017.S01E01.mkv", "T.E.A.M. (2017) - S01E01"),
+        ("1923.S01E01.mkv", "1923 - S01E01"),
+        ("Some.Show.2099.S01E01.mkv", "Some Show 2099 - S01E01"),
+        ("Some Show (2021] S04E06.mkv", "Some Show (2021] - S04E06")
+    ])
+    func showYears(_ input: String, _ expected: String) {
+        #expect(resolve(.init(mediaTitle: input)) == expected)
+        #expect(resolve(.init(filename: input)) == expected)
+    }
+
     @Test("Descriptive titles retain punctuation and outrank filenames", arguments: [
         "Disclosure Day (2026)", "Dune: Part Two", "Dr. No (1962)", "Mr. Robot", "A Song — Live",
         "AC/DC", "AC/DC: Live at Donington", "AC/DC — Live"
