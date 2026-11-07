@@ -52,7 +52,7 @@ struct RecentTitlePreferenceTests {
         #expect(fixture.model().recentTitleDisplayMode == .filename)
     }
 
-    @Test("Malformed modes default to Smart Title; valid modes outrank the old key")
+    @Test("Malformed modes default to Short Title; valid modes outrank the old key")
     func handlesPreferenceValues() throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
@@ -63,6 +63,24 @@ struct RecentTitlePreferenceTests {
         }
         fixture.defaults.set("filename", forKey: LauncherViewModel.recentTitleDisplayModeKey)
         #expect(fixture.model().recentTitleDisplayMode == .filename)
+    }
+
+    @Test("Saved raw values keep their modes under the renamed labels")
+    func rawValueCompatibility() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        #expect(MPVRecentTitle.DisplayMode.allCases.map(\.rawValue) == ["filename", "mediaTitle", "smartTitle"])
+        #expect(MPVRecentTitle.DisplayMode.allCases.map(\.title) == ["Filename", "Full Title", "Short Title"])
+        for (raw, mode) in [("mediaTitle", MPVRecentTitle.DisplayMode.mediaTitle), ("smartTitle", .smartTitle)] {
+            fixture.defaults.set(raw, forKey: LauncherViewModel.recentTitleDisplayModeKey)
+            #expect(fixture.model().recentTitleDisplayMode == mode)
+        }
+        fixture.persistence.store(["test:one"])
+        let model = fixture.model()
+        model.showRecentLaunches()
+        model.selectRecentTitleDisplayMode(.filename)
+        model.selectRecentTitleDisplayMode(.mediaTitle)
+        #expect(fixture.defaults.string(forKey: LauncherViewModel.recentTitleDisplayModeKey) == "mediaTitle")
     }
 
     @Test("Menus reflect selection and cannot change modes outside idle history")

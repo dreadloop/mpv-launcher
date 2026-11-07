@@ -351,4 +351,47 @@ struct MPVRecentTitleTests {
         #expect(resolve(sources, currentYear: 2027) == "Film (2028)")
         #expect(resolve(.init(mediaTitle: "Film (2099)")) == "Film (2099)")
     }
+
+    @Test("Identity titles keep canonical punctuation and stay single line")
+    func identityPunctuation() {
+        let sources = MPVRecentTitle.Sources(
+            fullTitle: " Example Show - S03E03 -\n Who Are You? ", shortTitle: "Example Show - S03E03"
+        )
+        #expect(sources.fullTitle == "Example Show - S03E03 - Who Are You?")
+        #expect(MPVRecentTitle.Sources(fullTitle: "Episode #12 @ Night").fullTitle == "Episode #12 @ Night")
+        #expect(MPVRecentTitle.Sources(fullTitle: String(repeating: "a", count: 300)).fullTitle?.count == 200)
+        // Other fields keep the stricter rules.
+        #expect(MPVRecentTitle.Sources(mediaTitle: "Who Are You?").mediaTitle == nil)
+    }
+
+    @Test("Identity titles reject URLs and paths", arguments: [
+        "https://example.com/Show.S01E01.mkv", "mpv://https://example.com/video", "custom:payload",
+        "www.example.com", "watch%3aSecret", "C:\\private\\Show.S01E01.mkv", "Show \\ Night",
+        "/private/Show.S01E01.mkv", "private/Show.S01E01.mkv", "private/folder/movie",
+        "~/private/movie", "../private/movie", "./movie"
+    ])
+    func rejectsUnsafeIdentity(_ text: String) {
+        let sources = MPVRecentTitle.Sources(fullTitle: text, shortTitle: text)
+        #expect(sources.fullTitle == nil && sources.shortTitle == nil)
+    }
+
+    @Test("Full and Short Title prefer the identity record and fall back to local evidence")
+    func identityModePrecedence() {
+        let local = MPVRecentTitle.Sources(mediaTitle: "S01E02", filename: "Example.Show.S01E02.1080p.mkv")
+        var record = local
+        record.fullTitle = "Example Show - S01E02 - Who Are You?"
+        record.shortTitle = "Example Show (2020) - S01E02"
+        #expect(MPVRecentTitle.resolved(record, mode: .mediaTitle) == "Example Show - S01E02 - Who Are You?")
+        #expect(MPVRecentTitle.resolved(record, mode: .smartTitle) == "Example Show (2020) - S01E02")
+        #expect(MPVRecentTitle.resolved(record, mode: .filename) == "Example.Show.S01E02.1080p.mkv")
+        #expect(MPVRecentTitle.resolved(local, mode: .mediaTitle) == "S01E02")
+        #expect(resolve(local) == "Example Show - S01E02")
+        // Each mode falls back independently when the record lacks its field.
+        var fullOnly = local
+        fullOnly.fullTitle = "Movie (2020)"
+        #expect(resolve(fullOnly) == "Example Show - S01E02")
+        var shortOnly = local
+        shortOnly.shortTitle = "Movie (2020)"
+        #expect(MPVRecentTitle.resolved(shortOnly, mode: .mediaTitle) == "S01E02")
+    }
 }

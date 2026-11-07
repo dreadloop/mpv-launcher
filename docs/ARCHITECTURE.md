@@ -322,8 +322,10 @@ The actual socket is created by mpv. A detached task retries connecting every
 4. probes `idle-active` to recover an early all-failed state;
 5. observes future `idle-active` changes;
 6. observes whitelisted `metadata/by-key/<key>` display tags, without requesting
-   the complete metadata map; and
-7. reads newline-delimited JSON events.
+   the complete metadata map;
+7. observes the optional `user-data/media-identity` record, whose observer ID
+   follows the metadata tag range; and
+8. reads newline-delimited JSON events.
 
 Socket messages and unterminated buffers are limited to 1 MiB. Socket work is
 performed off the main thread; parsed events are delivered back to the
@@ -351,6 +353,20 @@ Success completes on the first of:
 - a visible, nontrivial, layer-zero window owned by the child PID;
 - a 750 ms post-load fallback for audio or suppressed windows; or
 - qualifying normal process termination after a confirmed load.
+
+The window and fallback paths both call `reachReadiness`. If the accepted item
+is still current and its latest media identity record has `pending == true`, it
+cancels window polling and the fallback and starts `canonicalTitleWaitTask`, a
+1 s sleep that then calls `finishSuccessfully`. Any later identity event for
+that item that is no longer pending or differs from the previous record calls
+`finishSuccessfully` at once, as does `start-file`, because the accepted
+sources are then frozen. Otherwise `reachReadiness` finishes immediately.
+The phase stays `observing` during the wait, so IPC events, terminal failures,
+process termination, and cancellation keep their normal behavior: a terminal
+failure cancels the wait, termination after a confirmed load finishes without
+it, and cancel terminates the child. `finishSuccessfully` remains the only
+path that reports readiness, so history is still written only after observed
+acceptance.
 
 Completion cancels the observers and removes the socket and directory. It does
 not terminate mpv.
@@ -436,7 +452,8 @@ The session snapshots all current source fields on the
 first load, accepts updates while that item is current, and freezes the snapshot
 when another playlist item starts. Starting a new item clears the current fields,
 so a failed entry's filename or metadata cannot enrich a later entry's title.
-Readiness never waits for these observers.
+Readiness waits only for a pending media identity record, as described in
+[Success detection](#success-detection).
 Each scalar tag update replaces only that key. The resolver selects recognised
 aliases from the current item's tags. Unknown-property command responses are
 ignored; they cannot establish acceptance or a terminal failure. The 1 MiB
@@ -444,9 +461,17 @@ protocol limit still applies to every received frame, including a pathological
 individual title or display-tag value.
 
 `MPVRecentTitle.Sources` retains only media title, filename, metadata title, show
-name, season number, and episode number. Construction and decoding sanitize and
+name, season number, episode number, and the media identity record's
+`fullTitle` and `shortTitle`. Construction and decoding sanitize and
 bound each optional field independently; malformed metadata cannot invalidate a
-required target batch. The pure resolver distinguishes absent, invalid, and
+required target batch. Records written before the identity fields existed decode
+with them absent, and encoding omits absent fields. The identity fields use
+`identityText`, which shares `safeText`'s whitespace collapsing and URL/path
+checks (`isURLOrPath`) but permits `?`, `#`, and `@` and bounds the result at
+200 characters. The session parses only `full`, `short`, and `pending` from the
+record into `MediaIdentity`; the pending flag stays in the session and is never
+stored. `MPVLaunchPersistence.store` keeps sources that resolve in either
+Short Title or Full Title mode, so a record with only `fullTitle` survives. The pure resolver distinguishes absent, invalid, and
 parsed episode evidence. It validates complete tokens before formatting their
 numeric season, ordered episodes, and optional range end. Filename and show
 cleanup share an initials-aware separator helper. A validated trailing year in a
@@ -471,9 +496,11 @@ and bounds.
 
 `LauncherViewModel.recentTitleDisplayMode` owns the history display preference,
 stored as `filename`, `mediaTitle`, or `smartTitle` under `recentTitleDisplayMode`
-in `UserDefaults`. Fresh preferences and malformed values default to Smart Title. If the
-new key is absent, the old `parseRecentTitles` Boolean selects Smart Title when
-true and Media Title when false. A mode change writes the new key and removes
+in `UserDefaults`. The visible names are Filename, Full Title (`mediaTitle`), and
+Short Title (`smartTitle`); the raw values predate the rename and stay
+unchanged so saved choices survive. Fresh preferences and malformed values default to Short Title. If the
+new key is absent, the old `parseRecentTitles` Boolean selects Short Title when
+true and Full Title when false. A mode change writes the new key and removes
 the old key; reading history does not rewrite its records. Live dependencies
 use `.standard`; injected dependencies default to no preferences store and can
 supply an isolated suite.
@@ -489,13 +516,13 @@ through guarded view-model actions. Menu validation checks the current mode
 and disables changes outside idle history, independently of keyboard focus.
 `RecentlyOpenedPage` passes the mode through row presentation. Filename mode
 selects the submitted target's basename independently of accepted-item title
-evidence. Media Title selects sanitized captured wording; Smart Title uses the
-existing resolver. Clearing history does not reset the display preference.
+evidence. Full Title selects `fullTitle`, else sanitized captured wording;
+Short Title selects `shortTitle`, else the local resolver. Clearing history does not reset the display preference.
 
 `RecentLaunch` encodes only targets and optional source fields. It ignores the
 removed `title` field when decoding existing batches. `displayTitle` resolves
-stored sources in Smart Title mode; `displayTitle(mode:)` selects one of the
-three modes at presentation time. Media Title and Smart Title can supply a recognisable media basename
+stored sources in Short Title mode; `displayTitle(mode:)` selects one of the
+three modes at presentation time. Full Title and Short Title can supply a recognisable media basename
 from a single stored target when filename evidence is missing. Display does not
 mutate persistence. Missing or malformed optional source fields remain optional.
 New unresolvable source updates retain previous usable evidence without saving

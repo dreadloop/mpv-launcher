@@ -15,7 +15,9 @@ The app launches mpv as a separate process and uses your mpv configuration.
 - Send a valid multi-item batch to one mpv process as a playlist.
 - Offer to skip invalid items when the rest of a batch is usable.
 - Choose from 25 recently opened launch batches, with descriptive media titles
-  and readable movie filename or show/episode labels when available.
+  and readable movie filename or show/episode labels when available. An mpv
+  script can supply canonical names through an optional
+  [media identity record](docs/PRODUCT_BEHAVIOR.md#optional-media-identity-record).
 - Reopen the most recent launch directly.
 - Open, or offer to create, `~/.config/mpv`.
 - Report startup and load failures with recent mpv diagnostics, including
@@ -127,8 +129,10 @@ A successful reopen moves the batch to the top of the list and keeps its stored
 title sources. Failed or canceled
 attempts preserve its position. The three glyphs at the bottom left of the
 Recently Opened page choose
-**Filename** (document), **Media Title** (tag), or **Smart Title** (wand).
-Hover over a segment to see its name. Smart Title is the default; your choice
+**Filename** (document), **Full Title** (tag), or **Short Title** (wand).
+Hover over a segment to see its name. Full Title keeps the complete name, such
+as an episode name. Short Title shows a compact label such as `Show - S01E02`
+or `Movie (2020)`. Short Title is the default; your choice
 is remembered and updates existing rows immediately. All modes keep the same
 privacy filters. Network entries without a useful filename retain a redacted
 URL label.
@@ -142,7 +146,9 @@ or unavailable, the app reports the problem and keeps the history entry.
 The loading screen remains visible until mpv reports a loaded target and the
 launcher completes handoff. For video, the launcher normally closes as soon as
 mpv's window appears. Audio-only media or configurations that suppress the video
-window use a short fallback after mpv confirms the load. The loading screen first
+window use a short fallback after mpv confirms the load. If an mpv script reports
+that it is still looking up the item's canonical name, the launcher waits up to
+one more second for it. The loading screen first
 says "Preparing launch…". It can then report reading dropped items, input checks,
 the mpv connection, reconnection, media loading, and the final handoff when those
 stages last long enough to show. It does not estimate playback progress or

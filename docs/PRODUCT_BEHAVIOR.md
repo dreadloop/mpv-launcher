@@ -222,6 +222,16 @@ a target. After that:
   successful when mpv exits normally. A nonzero exit can also count as success
   if an earlier playlist entry failed but a later one loaded.
 
+If the accepted item's latest
+[media identity record](#optional-media-identity-record) is marked pending when
+the window or fallback completes the launch, the launcher waits up to one more
+second. It finishes as soon as the record changes, including when it stops being
+pending, or when mpv starts another playlist item. After the second it finishes
+with the best names it has. No record, or a record that is not pending, adds no
+wait. A failure during the wait fails the launch as usual, and Cancel during the
+wait stops mpv like any other pending launch. Process exit after a confirmed
+load completes immediately.
+
 On success, observers and the temporary IPC resources are removed, the target
 list is stored when appropriate, and mpv Launcher terminates. The mpv process is
 left running.
@@ -356,18 +366,19 @@ reserves two lines of height, so a row without a subtitle keeps the same
 height and centers its title. The selected row
 uses a purple highlight. A native, glyph-only segmented control sits at the
 bottom left, beside **Clear History…**. Its document, tag, and wand segments select
-**Filename**, **Media Title**, and **Smart Title** respectively. Each segment
+**Filename**, **Full Title**, and **Short Title** respectively. Each segment
 has a tooltip and an accessible name; native selection highlighting identifies
 the current mode. The control uses the app's purple selection color where the
 native appearance supports it. **File → History Labels** offers the same named
 choices, with the current mode checked. Shift-Command-T cycles through
-Filename, Media Title, and Smart Title. The menu and shortcut are available
+Filename, Full Title, and Short Title. The menu and shortcut are available
 only on idle history, including its empty state after clearing. The empty
 state hides the segmented control and **Clear History…**.
-Smart Title is the default. The choice survives app launches and clearing
-history. Switching updates existing rows immediately without rewriting
+Short Title is the default. The choice survives app launches and clearing
+history. Full Title and Short Title were previously named Media Title and Smart
+Title; saved choices keep their mode. Switching updates existing rows immediately without rewriting
 history, changing the selected batch, or reopening media. The old parsing-on
-setting maps to Smart Title; parsing-off maps to Media Title. Escape returns
+setting maps to Short Title; parsing-off maps to Full Title. Escape returns
 to the launcher.
 Arrow keys select a batch,
 Return opens it, and Backspace removes it. Each row has a remove control
@@ -420,13 +431,16 @@ URL query strings, fragments, credentials, or access tokens. Labels on the
 **Recently Opened** page omit URL credentials, queries, and fragments.
 
 Before normal handoff, the launcher observes mpv's `media-title`, `filename`,
-and individual display metadata tags when available. It does not observe the
+the optional `user-data/media-identity` record, and individual display metadata
+tags when available. It does not observe the
 complete metadata map, so unrelated large comments and descriptions do not enter
 the launch-monitoring socket. Unsupported tag observations do not fail a launch.
 Recent labels use spaced hyphens between a batch count and its title, and
 between a show name and its episode code. Hyphens are conventional and use
 less horizontal space. Input parsing still accepts hyphens and Unicode dashes.
-In **Smart Title** mode, history uses a local title resolver:
+Without a stored `shortTitle` from an
+[optional media identity record](#optional-media-identity-record), **Short Title**
+mode uses a local title resolver:
 
 - Recognisable `S01E30` or `1x30` episode names become `Show Name - S01E30`.
   Filename separators are normalized and the trailing release details omitted.
@@ -488,8 +502,8 @@ In **Smart Title** mode, history uses a local title resolver:
   Other unknown suffix words stay intact. This also applies when mpv reports a
   filename as its title.
 
-**Media Title** uses the first safe captured media title, embedded title, or
-filename, in that order. It preserves episode names, filename separators,
+Without a stored `fullTitle`, **Full Title** uses the first safe captured media
+title, embedded title, or filename, in that order. It preserves episode names, filename separators,
 extensions, and release details rather than formatting them. A single target
 can supply a missing filename; batches never combine their first target with
 a title from a later accepted item. Without a usable source, the row uses its
@@ -529,11 +543,39 @@ potentially obtained from a later accepted item.
 
 These fields can contain private media names; removing the entry or clearing
 history removes them too. The launcher makes no extra network request, does not
-infer a show from neighbouring history, and never delays handoff for title data.
+infer a show from neighbouring history, and delays handoff for title data only
+during the bounded pending-record wait.
 Successful reopening preserves an existing batch's captured title sources,
 so weaker load-time reports cannot downgrade its label. New submissions can
 refresh title sources. A new valid remainder records only its own accepted
 item's sources, without borrowing titles from the original batch.
+
+### Optional media identity record
+
+An mpv script, such as a title lookup script in the user's mpv configuration,
+can publish the mpv property `user-data/media-identity` as a map. The launcher
+reads only three keys:
+
+- `full`, a complete display name such as `Show - S03E03 - Episode Name` or
+  `Movie (2020)`;
+- `short`, a compact name such as `Show - S03E03`; and
+- `pending`, true while a lookup that may still change the names is running.
+
+Other keys are ignored. A missing, null, or non-map value means there is no
+record, which is normal for a stock mpv configuration. The record follows the
+same accepted-item rules as other title sources: a new playlist item clears it,
+and only the first accepted item's record is stored. `full` and `short` are
+stored as optional `fullTitle` and `shortTitle` source fields. They are
+single-line text limited to 200 characters. Unlike other sources they may
+contain `?`, `#`, and `@`, because canonical episode names such as
+`Who Are You?` do. Values that look like URLs or paths are discarded. A pending
+record can delay handoff by up to one second; see [Success](#success).
+
+**Full Title** shows the stored `fullTitle` when present, otherwise the
+captured media title, embedded title, or filename as described above. **Short
+Title** shows the stored `shortTitle` when present, otherwise the local
+resolver. **Filename** ignores the record. History stored
+before this record existed has no such fields and keeps its local labels.
 
 ## Configuration folder behavior
 

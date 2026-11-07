@@ -508,6 +508,101 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
+    @Test("Handoff waits briefly for a pending identity record to settle",
+          arguments: ["identity-resolves", "identity-pending", "identity-settled", "identity-next-file"])
+    func pendingIdentityWait(_ scenario: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let clock = ContinuousClock()
+        var loadedAt: ContinuousClock.Instant?
+        var readyAt: ContinuousClock.Instant?
+        var sources = MPVRecentTitle.Sources()
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL,
+            targets: ["integration://" + scenario], environment: fixture.environment,
+            onProgress: { if $0 == .fileLoaded { loadedAt = clock.now } },
+            onReady: { sources = $0; readyAt = clock.now },
+            onFailure: { _ in Issue.record("Unexpected failure") }
+        )
+        try session.start()
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(await TestSupport.waitUntil(timeoutNanoseconds: 4_000_000_000) { readyAt != nil })
+        let loaded = try #require(loadedAt)
+        let elapsed = try #require(readyAt) - loaded
+        // The fixture sends its update 1 s after loading, inside the wait that
+        // starts at the 750 ms no-window fallback and lasts at most 1 s.
+        switch scenario {
+        case "identity-resolves":
+            #expect(sources.fullTitle == "Example Show - S01E02 - Who Are You?")
+            #expect(elapsed >= .milliseconds(950) && elapsed < .milliseconds(1700))
+        case "identity-pending":
+            #expect(sources.fullTitle == "Example Show - S01E02 - Provisional Name")
+            #expect(elapsed >= .milliseconds(1700))
+        case "identity-next-file":
+            // The next item's record cannot replace the accepted item's names.
+            #expect(sources.fullTitle == "Example Show - S01E02 - Provisional Name")
+            #expect(elapsed >= .milliseconds(950) && elapsed < .milliseconds(1700))
+        default:
+            #expect(sources.fullTitle == "Example Show - S01E02 - Provisional Name")
+            #expect(elapsed < .milliseconds(950))
+        }
+        #expect(sources.shortTitle == "Example Show - S01E02")
+        #expect(session.isProcessRunning)
+        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
+    }
+
+    @Test("Launches without an identity record do not wait")
+    func noIdentityWait() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let clock = ContinuousClock()
+        var loadedAt: ContinuousClock.Instant?
+        var readyAt: ContinuousClock.Instant?
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL,
+            targets: ["integration://title"], environment: fixture.environment,
+            onProgress: { if $0 == .fileLoaded { loadedAt = clock.now } },
+            onReady: { _ in readyAt = clock.now },
+            onFailure: { _ in Issue.record("Unexpected failure") }
+        )
+        try session.start()
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(await TestSupport.waitUntil { readyAt != nil })
+        let elapsed = try #require(readyAt) - (try #require(loadedAt))
+        #expect(elapsed < .milliseconds(950))
+    }
+
+    @Test("Canceling during the identity wait terminates mpv and stores nothing")
+    func cancelDuringIdentityWait() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var loaded = false
+        var ready = false
+        var failure: MPVLaunchFailure?
+        let session = try #require(MPVProcessManager.launch(
+            validatedTargets: [try validatedTarget("integration://identity-cancel")],
+            executableURL: fixture.rawExecutableURL,
+            playerBundleRoots: [fixture.directoryURL.appendingPathComponent("Players")],
+            persistenceOverride: fixture.persistence,
+            onProgress: { if $0 == .fileLoaded { loaded = true } },
+            onReady: { ready = true }, onFailure: { failure = $0 }
+        ))
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(await TestSupport.waitUntil { loaded })
+        // Past the 750 ms fallback, inside the 1 s wait.
+        try await Task.sleep(nanoseconds: 1_100_000_000)
+        #expect(!ready)
+        session.cancel()
+        #expect(await TestSupport.waitUntil { !session.isProcessRunning })
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        #expect(!ready && failure == nil)
+        #expect(fixture.persistence.recentLaunches.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
+    }
+
     @Test("A resolved shortcut batch launches and persists without rereading after approval")
     func launchesResolvedShortcutBatch() async throws {
         let fixture = try Fixture()

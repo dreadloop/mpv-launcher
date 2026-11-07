@@ -73,6 +73,55 @@ struct MPVIPCEventParsingTests {
         #expect(parse(#"{"event":"property-change","id":2,"name":"filename","data":"Wrong observer"}"#) == nil)
     }
 
+    @Test("A media identity record supplies only its display fields")
+    func mediaIdentityRecord() {
+        let json = #"{"event":"property-change","id":16,"name":"user-data/media-identity","data":"#
+            + #"{"kind":"episode","name":"Example Show","season":3,"episode":3,"code":"S03E03","#
+            + #""episode_title":"Who Are You?","imdb_id":"tt0000000","source":"id","canonical":true,"#
+            + #""pending":false,"full":"Example Show - S03E03 - Who Are You?","short":"Example Show - S03E03"}}"#
+        #expect(parse(json) == .mediaIdentity(.init(
+            fullTitle: "Example Show - S03E03 - Who Are You?", shortTitle: "Example Show - S03E03"
+        )))
+        #expect(parse(#"{"event":"property-change","id":16,"name":"user-data/media-identity","data":{"full":"Movie (2020)","pending":true}}"#)
+            == .mediaIdentity(.init(fullTitle: "Movie (2020)", isPending: true)))
+    }
+
+    @Test("Null, absent, and non-object identity data mean there is no record", arguments: [
+        #"{"event":"property-change","id":16,"name":"user-data/media-identity","data":null}"#,
+        #"{"event":"property-change","id":16,"name":"user-data/media-identity"}"#,
+        #"{"event":"property-change","id":16,"name":"user-data/media-identity","data":"Example Show"}"#,
+        #"{"event":"property-change","id":16,"name":"user-data/media-identity","data":["Example Show"]}"#,
+        #"{"event":"property-change","id":16,"name":"user-data/media-identity","data":7}"#
+    ])
+    func absentMediaIdentity(_ json: String) {
+        #expect(parse(json) == .mediaIdentity(nil))
+    }
+
+    @Test("Malformed identity fields are dropped without discarding the record")
+    func malformedMediaIdentityFields() {
+        #expect(parse(#"{"event":"property-change","id":16,"name":"user-data/media-identity","data":{"full":42,"short":"Example Show - S01E02","pending":"yes"}}"#)
+            == .mediaIdentity(.init(shortTitle: "Example Show - S01E02")))
+        #expect(parse(#"{"event":"property-change","id":16,"name":"user-data/media-identity","data":{}}"#)
+            == .mediaIdentity(.init()))
+        #expect(parse(#"{"event":"property-change","id":16,"name":"user-data/other","data":{"full":"Wrong"}}"#) == nil)
+        #expect(parse(#"{"event":"property-change","id":2,"name":"user-data/media-identity","data":{"full":"Wrong"}}"#) == nil)
+    }
+
+    @Test("Oversized identity strings are bounded when stored")
+    func oversizedMediaIdentity() throws {
+        let long = String(repeating: "Name ", count: 60_000)
+        let event: [String: Any] = ["event": "property-change", "id": 16, "name": "user-data/media-identity",
+                                    "data": ["full": long, "short": long, "pending": false]]
+        let parsed = MPVLaunchSession.parseIPCEvent(try JSONSerialization.data(withJSONObject: event))
+        guard case .mediaIdentity(let identity?) = parsed else {
+            Issue.record("Expected an identity record")
+            return
+        }
+        let sources = MPVRecentTitle.Sources(fullTitle: identity.fullTitle, shortTitle: identity.shortTitle)
+        #expect(sources.fullTitle?.count == 200)
+        #expect(sources.shortTitle?.count == 200)
+    }
+
     private func parse(_ json: String) -> MPVLaunchSession.IPCEvent? {
         MPVLaunchSession.parseIPCEvent(Data(json.utf8))
     }

@@ -1445,8 +1445,8 @@ extension MPVRecentTitle.DisplayMode {
     var title: String {
         switch self {
         case .filename: "Filename"
-        case .mediaTitle: "Media Title"
-        case .smartTitle: "Smart Title"
+        case .mediaTitle: "Full Title"
+        case .smartTitle: "Short Title"
         }
     }
 }

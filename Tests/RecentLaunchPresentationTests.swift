@@ -69,6 +69,20 @@ struct RecentLaunchPresentationTests {
         #expect(description.subtitle == "example.com/watch")
     }
 
+    @Test("Identity titles label rows in Full and Short Title modes only")
+    func identityTitleRows() {
+        let launch = MPVLaunchPersistence.RecentLaunch(
+            targets: ["https://example.com/Example.Show.S01E02.mkv?token=secret"],
+            titleSources: .init(mediaTitle: "Pilot", fullTitle: "Example Show - S01E02 - Who Are You?",
+                                shortTitle: "Example Show - S01E02")
+        )
+        let full = RecentLaunchPresentation.description(for: launch, mode: .mediaTitle)
+        #expect(full.title == "Example Show - S01E02 - Who Are You?")
+        #expect(full.subtitle == "example.com/Example.Show.S01E02.mkv")
+        #expect(RecentLaunchPresentation.description(for: launch, mode: .smartTitle).title == "Example Show - S01E02")
+        #expect(RecentLaunchPresentation.description(for: launch, mode: .filename).title == "Example.Show.S01E02.mkv")
+    }
+
     @Test("Batch titles retain the submitted item count")
     func titledBatch() {
         let description = RecentLaunchPresentation.description(for: .init(

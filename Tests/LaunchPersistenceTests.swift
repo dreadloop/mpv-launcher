@@ -305,6 +305,53 @@ struct LaunchPersistenceTests {
         #expect(fixture.store.recentLaunches.first?.displayTitle == "AC/DC: Live at Donington")
     }
 
+    @Test("History without identity titles decodes unchanged and is not rewritten on read")
+    @MainActor
+    func historyWithoutIdentityTitles() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let entries: [[String: Any]] = [
+            ["targets": ["/tmp/Example.Show.S01E30.mkv"],
+             "titleSources": ["mediaTitle": "S01E30", "filename": "Example.Show.S01E30.mkv"]],
+            ["targets": ["test:identity"],
+             "titleSources": ["mediaTitle": "Pilot", "fullTitle": "Example Show - S01E30 - Who Are You?",
+                              "shortTitle": 42]]
+        ]
+        let originalData = try PropertyListSerialization.data(fromPropertyList: entries, format: .binary, options: 0)
+        fixture.defaults.set(originalData, forKey: MPVLaunchPersistence.recentLaunchesKey)
+        let launches = fixture.store.recentLaunches
+        #expect(launches[0].titleSources == .init(mediaTitle: "S01E30", filename: "Example.Show.S01E30.mkv"))
+        #expect(launches[0].displayTitle(mode: .mediaTitle) == "S01E30")
+        #expect(launches[0].displayTitle == "Example Show - S01E30")
+        // A malformed identity field drops only that field.
+        #expect(launches[1].titleSources == .init(mediaTitle: "Pilot", fullTitle: "Example Show - S01E30 - Who Are You?"))
+        #expect(launches[1].displayTitle(mode: .mediaTitle) == "Example Show - S01E30 - Who Are You?")
+        #expect(fixture.defaults.data(forKey: MPVLaunchPersistence.recentLaunchesKey) == originalData)
+    }
+
+    @Test("Identity titles round trip, and records without them omit the keys")
+    @MainActor
+    func identityTitlesRoundTrip() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let identity = MPVRecentTitle.Sources(
+            mediaTitle: "Pilot", fullTitle: "Example Show - S01E02 - Who Are You?", shortTitle: "Example Show - S01E02"
+        )
+        fixture.store.store(["test:identity"], titleSources: identity)
+        fixture.store.store(["test:plain"], titleSources: .init(mediaTitle: "Plain Movie"))
+        // Short Title never shows a full-title-only record, but Full Title does.
+        fixture.store.store(["test:full-only"], titleSources: .init(fullTitle: "Movie (2020)"))
+        #expect(fixture.store.recentLaunches.map(\.titleSources) == [
+            .init(fullTitle: "Movie (2020)"), .init(mediaTitle: "Plain Movie"), identity
+        ])
+        let data = try #require(fixture.defaults.data(forKey: MPVLaunchPersistence.recentLaunchesKey))
+        let records = try #require(PropertyListSerialization.propertyList(from: data, format: nil)
+            as? [[String: Any]])
+        #expect(Set((records[1]["titleSources"] as? [String: Any] ?? [:]).keys) == ["mediaTitle"])
+        #expect(Set((records[2]["titleSources"] as? [String: Any] ?? [:]).keys)
+            == ["mediaTitle", "fullTitle", "shortTitle"])
+    }
+
     @MainActor
     private struct Fixture {
         let suiteName: String

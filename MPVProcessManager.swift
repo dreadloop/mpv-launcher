@@ -460,6 +460,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         static let mediaTitle = 2
         static let filename = 3
         static let firstMetadataTag = 4
+        static let mediaIdentity = firstMetadataTag + MPVRecentTitle.metadataKeys.count
     }
 
     private enum IPCProtocol {
@@ -469,12 +470,25 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         static let maximumMessageSize = 1_048_576
     }
 
+    /// The display fields of an mpv script's `user-data/media-identity` record.
+    /// Other keys are ignored. Strings are unsanitized until stored in Sources.
+    struct MediaIdentity: Equatable, Sendable {
+        var fullTitle: String?
+        var shortTitle: String?
+        var isPending = false
+    }
+
+    /// How long a successful handoff waits for a pending identity record to
+    /// settle. A lookup slower than this keeps the best names available.
+    static let canonicalTitleWaitNanoseconds: UInt64 = 1_000_000_000
+
     enum IPCEvent: Equatable, Sendable {
         case fileLoaded
         case fileStarted
         case mediaTitle(String?)
         case filename(String?)
         case metadataTag(key: String, value: String?)
+        case mediaIdentity(MediaIdentity?)
         case idleWithoutLoadedFile
         case loadFailed(String?)
         case logMessage(prefix: String?, level: String?, text: String)
@@ -515,6 +529,8 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private var currentMetadataTags: [String: String] = [:]
     private var acceptedTitleSources = MPVRecentTitle.Sources()
     private var acceptedFileIsCurrent = false
+    private var currentIdentity: MediaIdentity?
+    private var canonicalTitleWaitTask: Task<Void, Never>?
     private var diagnosticLog = MPVDiagnosticLogBuffer()
     private var activeIPCDescriptor: Int32?
     private var ipcTask: Task<Void, Never>?
@@ -832,7 +848,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
                 guard let self, self.phase == .observing else { return }
                 if self.process.isRunning,
                    self.hasVisibleWindow(processIdentifier: self.process.processIdentifier) {
-                    self.finishSuccessfully()
+                    self.reachReadiness()
                     return
                 }
                 do {
@@ -961,7 +977,11 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         ] + MPVRecentTitle.metadataKeys.enumerated().map { index, key in
             ["command": ["observe_property", IPCObserverID.firstMetadataTag + index,
                          "metadata/by-key/\(key)"]]
-        }
+        } + [
+            // Published only by an optional mpv script. Without it, mpv reports
+            // the property without data, which the parser treats as no record.
+            ["command": ["observe_property", IPCObserverID.mediaIdentity, "user-data/media-identity"]]
+        ]
 
         for request in requests {
             guard sendIPCMessage(request, to: descriptor) else {
@@ -1175,6 +1195,17 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             guard event["name"] as? String == "metadata/by-key/\(key)" else { return nil }
             return .metadataTag(key: key, value: event["data"] as? String)
         }
+        if event["event"] as? String == "property-change",
+           event["id"] as? Int == IPCObserverID.mediaIdentity,
+           event["name"] as? String == "user-data/media-identity" {
+            // Null, absent, and non-object data all mean there is no record.
+            guard let record = event["data"] as? [String: Any] else { return .mediaIdentity(nil) }
+            return .mediaIdentity(MediaIdentity(
+                fullTitle: record["full"] as? String,
+                shortTitle: record["short"] as? String,
+                isPending: record["pending"] as? Bool ?? false
+            ))
+        }
         if event["event"] as? String == "start-file" {
             return .fileStarted
         }
@@ -1204,7 +1235,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         case .fileStarted:
             currentTitleSources = MPVRecentTitle.Sources()
             currentMetadataTags.removeAll(keepingCapacity: true)
+            currentIdentity = nil
             acceptedFileIsCurrent = false
+            // The accepted item's sources are now frozen; nothing can improve them.
+            if canonicalTitleWaitTask != nil { finishSuccessfully() }
             if !outcomeTracker.didLoadFile,
                outcomeTracker.terminalFailureReason == nil {
                 onProgress(.fileStarted)
@@ -1224,6 +1258,19 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             currentTitleSources.season = sources.season
             currentTitleSources.episode = sources.episode
             refreshAcceptedTitleSources()
+        case .mediaIdentity(let identity):
+            let previous = currentIdentity
+            currentIdentity = identity
+            let sources = MPVRecentTitle.Sources(
+                fullTitle: identity?.fullTitle, shortTitle: identity?.shortTitle
+            )
+            currentTitleSources.fullTitle = sources.fullTitle
+            currentTitleSources.shortTitle = sources.shortTitle
+            refreshAcceptedTitleSources()
+            if canonicalTitleWaitTask != nil, acceptedFileIsCurrent,
+               identity?.isPending != true || identity != previous {
+                finishSuccessfully()
+            }
         case .idleWithoutLoadedFile:
             recordIdleWithoutLoadedFile()
         case .loadFailed(let reason):
@@ -1245,7 +1292,9 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             metadataTitle: currentTitleSources.metadataTitle ?? acceptedTitleSources.metadataTitle,
             showName: currentTitleSources.showName ?? acceptedTitleSources.showName,
             season: currentTitleSources.season ?? acceptedTitleSources.season,
-            episode: currentTitleSources.episode ?? acceptedTitleSources.episode
+            episode: currentTitleSources.episode ?? acceptedTitleSources.episode,
+            fullTitle: currentTitleSources.fullTitle ?? acceptedTitleSources.fullTitle,
+            shortTitle: currentTitleSources.shortTitle ?? acceptedTitleSources.shortTitle
         )
     }
 
@@ -1272,6 +1321,8 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         windowTask = nil
         readinessFallbackTask?.cancel()
         readinessFallbackTask = nil
+        canonicalTitleWaitTask?.cancel()
+        canonicalTitleWaitTask = nil
 
         // Configurations using idle=yes keep MPV alive after every playlist
         // entry fails. Once MPV reports that it is idle, terminate it so the
@@ -1306,6 +1357,27 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             } catch {
                 return
             }
+            self?.reachReadiness()
+        }
+    }
+
+    /// A window or the no-window fallback proved the handoff. If an mpv script
+    /// is still looking up canonical names for the accepted item, give it a
+    /// bounded chance to publish them. Observation, failure handling, and
+    /// cancellation stay active during the wait, and history is still written
+    /// only by finishSuccessfully.
+    private func reachReadiness() {
+        guard phase == .observing, canonicalTitleWaitTask == nil else { return }
+        guard acceptedFileIsCurrent, currentIdentity?.isPending == true else {
+            finishSuccessfully()
+            return
+        }
+        windowTask?.cancel()
+        windowTask = nil
+        readinessFallbackTask?.cancel()
+        readinessFallbackTask = nil
+        canonicalTitleWaitTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: Self.canonicalTitleWaitNanoseconds) } catch { return }
             self?.finishSuccessfully()
         }
     }
@@ -1332,6 +1404,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         windowTask?.cancel()
         readinessFallbackTask?.cancel()
         ipcStartupTimeoutTask?.cancel()
+        // Clear the wait so events drained below cannot finish the launch;
+        // the termination outcome decides it.
+        canonicalTitleWaitTask?.cancel()
+        canonicalTitleWaitTask = nil
         // Preserve events already written before exit. A descendant retaining
         // the socket must not keep finalization waiting indefinitely.
         let drainDeadline = Task { @MainActor [weak self] in
@@ -1402,6 +1478,8 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         windowTask = nil
         readinessFallbackTask?.cancel()
         readinessFallbackTask = nil
+        canonicalTitleWaitTask?.cancel()
+        canonicalTitleWaitTask = nil
         ipcStartupTimeoutTask?.cancel()
         ipcStartupTimeoutTask = nil
         ipcTask?.cancel()
@@ -1535,7 +1613,10 @@ struct MPVLaunchPersistence {
         let history = recentLaunches
         let previous = history.first { $0.targets == cleanedTargets }
         let sources = titleSources?.normalized
-        let usableSources = sources.flatMap { MPVRecentTitle.resolved($0) == nil ? nil : $0 }
+        // A record can supply only a full title, which Short Title never shows.
+        let usableSources = sources.flatMap {
+            (MPVRecentTitle.resolved($0) ?? MPVRecentTitle.resolved($0, mode: .mediaTitle)) == nil ? nil : $0
+        }
         let launch: RecentLaunch
         if historyMode == .reopen, let previous {
             // Load-time title reports can be weaker or belong to a different

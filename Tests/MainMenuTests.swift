@@ -79,7 +79,7 @@ struct MainMenuTests {
         #expect(reopenMostRecent.keyEquivalentModifierMask == [.command])
         let labelMenu = try #require(items.first { $0.title == "History Labels" }?.submenu)
         #expect(labelMenu.items.filter { !$0.isSeparatorItem }.map(\.title)
-            == ["Filename", "Media Title", "Smart Title", "Next Mode"])
+            == ["Filename", "Full Title", "Short Title", "Next Mode"])
         for (item, mode) in zip(labelMenu.items.prefix(3), MPVRecentTitle.DisplayMode.allCases) {
             #expect(item.action == #selector(AppDelegate.selectRecentTitleDisplayMode(_:)))
             #expect(item.representedObject as? String == mode.rawValue)

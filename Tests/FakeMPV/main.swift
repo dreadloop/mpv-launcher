@@ -80,7 +80,7 @@ private func receiveMonitoringRequests(from descriptor: Int32) -> Bool {
     _ = setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
     var data = Data()
     var buffer = [UInt8](repeating: 0, count: 4096)
-    while data.filter({ $0 == 10 }).count < 18, data.count < 16_384 {
+    while data.filter({ $0 == 10 }).count < 19, data.count < 16_384 {
         let count = Darwin.read(descriptor, &buffer, buffer.count)
         guard count > 0 else { return false }
         data.append(buffer, count: count)
@@ -105,6 +105,7 @@ private func receiveMonitoringRequests(from descriptor: Int32) -> Bool {
         "observe_property 13 metadata/by-key/episode_number",
         "observe_property 14 metadata/by-key/episodenumber",
         "observe_property 15 metadata/by-key/episode",
+        "observe_property 16 user-data/media-identity",
         "get_property file-format", "get_property idle-active", "observe_property 1 idle-active"
     ])
 }
@@ -353,6 +354,35 @@ case "integration://large-unrelated-metadata":
         let event: [String: Any] = ["event": "property-change", "id": 4 + index,
                                   "name": "metadata/by-key/\(key)", "data": tags[key] as Any? ?? NSNull()]
         send(try! JSONSerialization.data(withJSONObject: event) + Data([0x0A]), to: client)
+    }
+case "integration://identity-resolves", "integration://identity-pending",
+     "integration://identity-settled", "integration://identity-next-file", "integration://identity-cancel":
+    func identity(_ episodeTitle: String, pending: Bool) -> Data {
+        let record: [String: Any] = [
+            "kind": "episode", "name": "Example Show", "season": 1, "episode": 2, "code": "S01E02",
+            "episode_title": episodeTitle, "source": "metadata", "canonical": !pending, "pending": pending,
+            "full": "Example Show - S01E02 - \(episodeTitle)", "short": "Example Show - S01E02"
+        ]
+        let event: [String: Any] = ["event": "property-change", "id": 16,
+                                    "name": "user-data/media-identity", "data": record]
+        return try! JSONSerialization.data(withJSONObject: event) + Data([0x0A])
+    }
+    send([#"{"event":"start-file"}"#], to: client)
+    send(identity("Provisional Name", pending: scenario != "integration://identity-settled"), to: client)
+    send([
+        #"{"event":"property-change","id":2,"name":"media-title","data":"Example.Show.S01E02.mkv"}"#,
+        #"{"event":"file-loaded"}"#
+    ], to: client)
+    // The launcher's no-window fallback reaches readiness after 750 ms.
+    Thread.sleep(forTimeInterval: 1.0)
+    if scenario == "integration://identity-resolves" {
+        send(identity("Who Are You?", pending: false), to: client)
+    } else if scenario == "integration://identity-next-file" {
+        send([
+            #"{"event":"property-change","id":16,"name":"user-data/media-identity","data":null}"#,
+            #"{"event":"start-file"}"#
+        ], to: client)
+        send(identity("Next Item", pending: false), to: client)
     }
 case "integration://stderr-after-handoff":
     // An inherited, ordinary SIGPIPE disposition must remain safe even after

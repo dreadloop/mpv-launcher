@@ -3,6 +3,8 @@ import Foundation
 /// Local, deterministic history labels. These fields are display evidence,
 /// never playback targets; no service lookup or neighbouring-history inference.
 enum MPVRecentTitle {
+    /// Raw values are stored preferences and predate the visible names
+    /// Full Title (`mediaTitle`) and Short Title (`smartTitle`).
     enum DisplayMode: String, CaseIterable, Sendable {
         case filename
         case mediaTitle
@@ -30,11 +32,16 @@ enum MPVRecentTitle {
         var showName: String?
         var season: String?
         var episode: String?
+        /// Display strings from an optional mpv script's
+        /// `user-data/media-identity` record. They outrank the local resolver.
+        var fullTitle: String?
+        var shortTitle: String?
 
         init(
             mediaTitle: String? = nil, filename: String? = nil,
             metadataTitle: String? = nil, showName: String? = nil,
-            season: String? = nil, episode: String? = nil
+            season: String? = nil, episode: String? = nil,
+            fullTitle: String? = nil, shortTitle: String? = nil
         ) {
             self.mediaTitle = safeText(mediaTitle, limit: 1024)
             self.filename = safeText(filename, limit: 1024)
@@ -42,10 +49,12 @@ enum MPVRecentTitle {
             self.showName = safeText(showName, limit: 200)
             self.season = numericTag(season)
             self.episode = numericTag(episode)
+            self.fullTitle = identityText(fullTitle)
+            self.shortTitle = identityText(shortTitle)
         }
 
         private enum CodingKeys: String, CodingKey {
-            case mediaTitle, filename, metadataTitle, showName, season, episode
+            case mediaTitle, filename, metadataTitle, showName, season, episode, fullTitle, shortTitle
         }
 
         init(from decoder: Decoder) throws {
@@ -56,13 +65,16 @@ enum MPVRecentTitle {
                 metadataTitle: try? values.decode(String.self, forKey: .metadataTitle),
                 showName: try? values.decode(String.self, forKey: .showName),
                 season: try? values.decode(String.self, forKey: .season),
-                episode: try? values.decode(String.self, forKey: .episode)
+                episode: try? values.decode(String.self, forKey: .episode),
+                fullTitle: try? values.decode(String.self, forKey: .fullTitle),
+                shortTitle: try? values.decode(String.self, forKey: .shortTitle)
             )
         }
 
         var normalized: Self {
             Self(mediaTitle: mediaTitle, filename: filename, metadataTitle: metadataTitle,
-                 showName: showName, season: season, episode: episode)
+                 showName: showName, season: season, episode: episode,
+                 fullTitle: fullTitle, shortTitle: shortTitle)
         }
 
         var isEmpty: Bool { self == Self() }
@@ -93,14 +105,33 @@ enum MPVRecentTitle {
     }
 
     private static func safeText(_ title: String?, limit: Int) -> String? {
+        guard let cleaned = collapsedText(title) else { return nil }
+        // Filter before truncating or parsing, so neither can hide a sensitive
+        // suffix and turn an unsafe URL/path into an apparently safe title.
+        guard !cleaned.contains("?"), !cleaned.contains("#"), !cleaned.contains("@"),
+              !isURLOrPath(cleaned) else { return nil }
+        return String(cleaned.prefix(limit))
+    }
+
+    /// A media-identity record holds canonical names, and episode titles such
+    /// as "Who Are You?" contain query, fragment, or address characters. The
+    /// script builds these strings itself, so allow them; URLs and paths stay
+    /// rejected.
+    private static func identityText(_ title: String?) -> String? {
+        guard let cleaned = collapsedText(title), !isURLOrPath(cleaned) else { return nil }
+        return String(cleaned.prefix(200))
+    }
+
+    private static func collapsedText(_ title: String?) -> String? {
         guard let title else { return nil }
         let cleaned = title.components(separatedBy: .controlCharacters)
             .joined(separator: " ")
             .split(whereSeparator: \.isWhitespace)
             .joined(separator: " ")
-        guard !cleaned.isEmpty else { return nil }
-        // Filter before truncating or parsing, so neither can hide a sensitive
-        // suffix and turn an unsafe URL/path into an apparently safe title.
+        return cleaned.isEmpty ? nil : cleaned
+    }
+
+    private static func isURLOrPath(_ cleaned: String) -> Bool {
         let lower = cleaned.lowercased()
         let isOpaqueURL = URLComponents(string: cleaned)?.scheme != nil
             && !cleaned.contains(": ")
@@ -110,11 +141,8 @@ enum MPVRecentTitle {
             || cleaned.contains("\\")
             || (cleaned.contains("/") && (hasMediaExtension(cleaned)
                 || (!cleaned.contains(" ") && cleaned.filter { $0 == "/" }.count > 1)))
-        guard !cleaned.contains("://"),
-              !cleaned.contains("?"), !cleaned.contains("#"),
-              !cleaned.contains("@"), !lower.contains("%3a"),
-              !lower.contains("www."), !isPath, !isOpaqueURL else { return nil }
-        return String(cleaned.prefix(limit))
+        return cleaned.contains("://") || lower.contains("%3a") || lower.contains("www.")
+            || isPath || isOpaqueURL
     }
 
     private static func numericTag(_ text: String?) -> String? {
@@ -132,8 +160,9 @@ enum MPVRecentTitle {
         let title = sources.mediaTitle ?? sources.metadataTitle
         switch mode {
         case .filename: return sanitized(sources.filename)
-        case .mediaTitle: return sanitized(title ?? sources.filename)
-        case .smartTitle: break
+        case .mediaTitle: return sources.fullTitle ?? sanitized(title ?? sources.filename)
+        case .smartTitle:
+            if let shortTitle = sources.shortTitle { return shortTitle }
         }
         let titleEpisode = title.flatMap { parseEpisode($0, currentYear: currentYear) }
         let fileEpisode = sources.filename.flatMap { parseEpisode($0, currentYear: currentYear) }
