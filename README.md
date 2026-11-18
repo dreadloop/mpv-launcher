@@ -110,9 +110,8 @@ before sharing a download.
 | Open a URL from the clipboard | **Paste URL** or **File → Open URL from Clipboard** | <kbd>⌘U</kbd> |
 | Reopen a recent launch | Click a row under **Recently Opened** | — |
 | Reopen the most recent launch | **File → Reopen Most Recent** | <kbd>⌘R</kbd> |
-| Manage recent launches | **Show All** or **File → Recently Opened** | <kbd>⇧⌘R</kbd> |
 | Copy a recent URL or reveal a local item | Right-click or Control-click a Recently Opened row | — |
-| Forget recent launches | Hover a row and click its ×, or use **Clear History…** on the Recently Opened page | — |
+| Forget recent launches | Hover a row and click its ×, or use **Clear History…** above the list | — |
 | Reopen a recent file, folder, or URL | Right-click the launcher's Dock icon, then choose the item | — |
 
 You can also:
@@ -150,9 +149,8 @@ the mpv connection, reconnection, media loading, and the final handoff when thos
 stages last long enough to show. It does not estimate playback progress or
 remaining time. Cancel stays responsive during validation and loading.
 
-**Recently Opened** is disabled during validation and player startup. Cancel the
-launch to browse history. It remains available while dropped items are being
-read. **Reopen Most Recent** (Command-R) replaces pending work with the newest
+The launcher's **Recently Opened** list is hidden during validation and player
+startup. Cancel the launch to return to it. **Reopen Most Recent** (Command-R) replaces pending work with the newest
 stored batch.
 
 ### Accepted input
@@ -193,8 +191,8 @@ lists and bounded title-source fields in local macOS
 preferences for **Recently Opened**.
 That data can contain local file paths or full URLs, including private query
 parameters or tokens. Visible recent-launch labels omit URL credentials,
-queries, and fragments. Remove one entry from the **Recently Opened** page, or
-use **Clear History** there to remove the entire history. Labels use captured
+queries, and fragments. Remove one entry from the **Recently Opened** list, or
+use **Clear History…** above it to remove the entire history. Labels use captured
 title sources when available, otherwise a filename or redacted target label.
 Older title-only metadata is ignored.
 

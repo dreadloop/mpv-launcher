@@ -170,24 +170,38 @@ struct RecentTargetActionViewModelTests {
         let fixture = Fixture(targets: ["https://example.com/watch"])
         let model = fixture.makeModel()
         model.confirmClearRecentLaunches()
-        #expect(!model.isShowingClearRecentConfirmation)
-
-        model.showRecentLaunches()
-        model.confirmClearRecentLaunches()
         #expect(model.isShowingClearRecentConfirmation && fixture.mutationCount == 0)
+        #expect(!model.isShowingRecentLaunchesPage)
         await model.performRecentTargetAction(for: fixture.launch, at: 0)
         #expect(fixture.clipboardWrites.isEmpty)
 
-        model.dismissRecentLaunches()
+        model.showURLInput()
         #expect(!model.isShowingClearRecentConfirmation && fixture.mutationCount == 0)
+        model.isShowingURLSheet = false
 
-        model.showRecentLaunches()
         model.confirmClearRecentLaunches()
         model.clearRecentLaunches()
         #expect(!model.isShowingClearRecentConfirmation)
         #expect(fixture.mutationCount == 1 && model.recentLaunches.isEmpty)
         model.confirmClearRecentLaunches()
         #expect(!model.isShowingClearRecentConfirmation)
+    }
+
+    @Test("A launch dismisses the clear confirmation, and only the launcher offers it")
+    func launchEndsClearConfirmation() async {
+        let fixture = Fixture(targets: ["https://example.com/watch"])
+        let model = fixture.makeModel()
+        model.confirmClearRecentLaunches()
+
+        model.launch(["/tmp/MPVLauncherTests-missing-\(UUID().uuidString)"])
+        #expect(!model.isShowingClearRecentConfirmation)
+        #expect(await TestSupport.waitUntil {
+            if case .failure = model.launchState { return true }
+            return false
+        })
+
+        model.confirmClearRecentLaunches()
+        #expect(!model.isShowingClearRecentConfirmation && fixture.mutationCount == 0)
     }
 
     enum ErrorReplacement: CaseIterable {

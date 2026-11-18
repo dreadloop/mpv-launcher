@@ -79,18 +79,17 @@ and Bring All to Front is registered as the app's `windowsMenu`, so AppKit
 adds the window list and tiling commands. Its
 **File** menu exposes the same shared view-model actions as the window:
 **Open File…** (**Command-O**), **Open URL…** (**Shift-Command-O**), **Open URL
-from Clipboard** (**Command-U**, the **Paste URL** tile), **Recently Opened**
-(**Shift-Command-R**), and **Reopen Most Recent** (**Command-R**), followed
+from Clipboard** (**Command-U**, the **Paste URL** tile), and **Reopen Most
+Recent** (**Command-R**), followed
 by the nil-target **Close Window** (**Command-W**). Closing the window quits
 the app, as described above.
-**Recently Opened** opens the same in-window history page as the launcher's
-**Show All** link. **Reopen Most Recent** reopens the newest stored batch; it
+**Reopen Most Recent** reopens the newest stored batch; it
 has no window control because the launcher lists recent rows directly.
+It is disabled when no accepted launch is stored. It remains enabled during
+validation and process loading, and replaces pending work.
 **Open mpv’s config folder** remains in the **mpv Launcher** application menu.
-Both recent-launch commands are disabled when no accepted launch is stored.
-Opening the history page is additionally disabled during validation/process
-loading; it navigates directly from failure. Reopen Most Recent remains enabled
-and replaces pending work. See the product contract for drop behavior.
+`RecentlyOpenedPage`
+remains in the source, but no control opens it. See the product contract for drop behavior.
 
 Finder file events and URL events reuse the same view model and batch pipeline.
 The delegate does not launch one process per target.
@@ -564,7 +563,7 @@ state, and continued presence of the batch. Navigation, replacement input, anoth
 history removal or clearing, config-folder interaction, or shutdown discards
 obsolete results. Input entry points clear recent-action errors, and other
 alerts, including the **Clear History…** confirmation, prevent recent actions.
-The view model owns that confirmation flag so leaving the page or new input
+The view model owns that confirmation flag so new input
 dismisses it without clearing. Ordered targets identify a batch independently
 of optional title metadata. Errors use a separate
 dismissible alert rather than the launch-failure state. Finder selection requests

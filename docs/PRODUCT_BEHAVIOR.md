@@ -36,9 +36,7 @@ The **Open mpv’s config folder** link and matching app-menu item use sentence 
 Alerts, launch-failure headings, empty-state messages, loading statuses, help
 text, and accessibility descriptions use sentence case. Accessibility labels
 that name a control match its title. Icon-only controls use a full action
-label, such as "Copy Details" for the failure screen's copy button. A short
-title that needs context keeps its visible words, as in "Show All Recently
-Opened" for **Show All**. User-facing copy calls a file, folder, or URL an
+label, such as "Copy Details" for the failure screen's copy button. User-facing copy calls a file, folder, or URL an
 "item", never a "target". Apostrophes use the typographic ’ character.
 Named controls and pages, such as
 **Recently Opened**, retain their capitalization when referenced in prose.
@@ -74,7 +72,7 @@ controls. Only the floating, icon-only copy button is circular.
 | **Paste URL** button | Trimmed clipboard text, with `https://` added if no scheme exists | Single target |
 | Reopen Most Recent | Newest stored resolved strings | One batch; moves to the front after success |
 | Dock menu recent item | File-system path, or the URL inside a private link file | One item |
-| Recently Opened row, on the launcher or history page | Selected stored resolved strings | One batch; moves to the front after success |
+| Recently Opened row | Selected stored resolved strings | One batch; moves to the front after success |
 
 Only the explicit URL sheet and **Paste URL** add a missing web scheme.
 General launch input must not silently become an HTTPS URL because it may be a
@@ -97,13 +95,11 @@ provider produces a target but some targets fail validation, the normal
 mixed-batch prompt applies. Only the first result from each provider counts;
 repeated callbacks cannot complete a batch early or launch it again.
 While providers are loading, Cancel abandons that
-drop. New input, opening URL entry/the picker/history, and app shutdown
+drop. New input, opening URL entry or the picker, and app shutdown
 invalidate its callbacks so delayed results cannot override newer work.
 
 **Open URL…** works from every main-window screen. Canceling its sheet returns
 to the previous page or launch state; submitting a URL replaces pending work.
-Submitting new input leaves the history page, so a later failure or cancellation
-returns to the launcher rather than restoring that page.
 If validation finishes while a newer URL draft is open, its success, failure,
 or mixed-batch prompt waits until that sheet is canceled. Submitting the draft
 or canceling/replacing the original operation discards the deferred result.
@@ -353,39 +349,29 @@ The launcher lists every stored batch, newest first, below its action tiles. The
 list scrolls in a panel that fills the space above the config-folder link whether
 it holds rows or the empty-history hint. Four rows fit, and part of a fifth shows
 when there is more history. Clicking a
-row reopens it, and each row offers the same remove control and context menu
-as the history page. With no history, that area instead explains that items
+row reopens it, and each row has a remove control and a context menu. With no history, that area instead explains that items
 can be dropped anywhere in the window. No launcher row starts selected. Either
 arrow key selects the newest row, then the arrow keys move the selection and keep
 it in view. With a row selected, Return opens it, Backspace removes it and selects
 the row that takes its place, and Escape clears the selection. Without a selection,
 those three keys do nothing. Clicking empty space or the title bar also clears the selection,
 and it resets when another page replaces the launcher. A drop shows a full-window overlay
-until the pointer leaves or the drop is released. The launcher's **Show All**
-link, **File → Recently Opened**, and
-Shift-Command-R open the history page. This command is disabled during validation
-or process loading; Cancel remains available. From failure it navigates
-immediately, and from drop collection it abandons the drop before navigating.
-The history page's **Back** button has no visible background and returns to the
-launcher. Its padded area is clickable, including the gap between the arrow
-and text. The page title stays centered. Each row shows a drive glyph for a
+until the pointer leaves or the drop is released. **Clear History…** sits at the right of the
+section heading while history exists. Each row shows a drive glyph for a
 local item, a globe for a network item, or a stack for a batch. A batch row is
 titled by its first item and subtitled with its item count. A single local row
 is subtitled with its tilde-abbreviated folder, and a
-titled network row with its redacted URL label. Every row, on either page,
+titled network row with its redacted URL label. Every row
 reserves two lines of height, so a row without a subtitle keeps the same
 height and centers its title. The selected row
 uses a purple highlight. A long episode title shortens its show name and
 the text after the code separately, so the code stays visible; other long titles
 shorten in the middle. Hovering over a row shows the complete title and
-the submitted item's filename. **Clear History…** sits at the bottom right.
-Escape returns to the launcher.
-Arrow keys select a batch,
-Return opens it, and Backspace removes it. Each row has a remove control
+the submitted item's filename. Each row has a remove control
 that appears on hover or keyboard focus, with a descriptive accessibility label.
 An individual remove control forgets one batch. **Clear History…** asks for
 confirmation; its **Clear History** button forgets all batches by removing the
-history key. Leaving the page, new input, the URL sheet, or the config-folder
+history key. New input, the URL sheet, or the config-folder
 interaction dismisses the confirmation without clearing. It also deletes the obsolete
 `lastMPVLaunchTarget` and `lastMPVLaunchTargets` keys, which can contain private
 targets. The app never reads or migrates those keys.
@@ -451,7 +437,7 @@ URL.
 
 The stored values are local but not redacted. They may include private paths,
 URL query strings, fragments, credentials, or access tokens. Labels on the
-**Recently Opened** page omit URL credentials, queries, and fragments.
+**Recently Opened** list omit URL credentials, queries, and fragments.
 
 Before normal handoff, the launcher observes mpv's `media-title`, `filename`,
 the optional `user-data/media-identity` record, and individual display metadata

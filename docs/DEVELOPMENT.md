@@ -240,8 +240,8 @@ detection.
 3. Launch the built app and open a known-good local video.
 4. Confirm the loading screen stays visible until mpv accepts the file, then the
    launcher exits without closing mpv.
-5. Open the app again and confirm that clicking a launcher row, **Reopen Most
-   Recent**, and **Show All** work.
+5. Open the app again and confirm that clicking a launcher row and **Reopen Most
+   Recent** work.
 6. Start another launch and cancel while it is loading; confirm the pending mpv
    process is terminated and the launcher returns to idle.
 
@@ -251,9 +251,9 @@ Use the rows related to the code you changed:
 
 | Area | Check | Expected result |
 | --- | --- | --- |
-| UI copy | Inspect the menus, launcher, URL sheet, picker, history page and context menus, alerts, failures, help text, and accessibility labels | Copy follows the [UI copy conventions](PRODUCT_BEHAVIOR.md#ui-copy-conventions); player references use "mpv"; controls and menus use matching labels and ellipses |
+| UI copy | Inspect the menus, launcher, URL sheet, picker, context menus, alerts, failures, help text, and accessibility labels | Copy follows the [UI copy conventions](PRODUCT_BEHAVIOR.md#ui-copy-conventions); player references use "mpv"; controls and menus use matching labels and ellipses |
 | Appearance | Inspect every page, the URL sheet, and alerts in light and dark appearance, with and without Increase Contrast | Purple is the only accent and follows the [visual conventions](PRODUCT_BEHAVIOR.md#visual-conventions); purple text stays readable in dark mode; tiles show a pressed state; footer buttons are rounded rectangles; with zero, two, and four recent rows the launcher panel ends at the same place and the drop overlay has equal insets |
-| Keyboard focus | With macOS keyboard navigation on, Tab through the launcher tiles, **Show All**, recent rows and their remove controls, and the failure copy button | No control shows a focus ring when the window opens; after the first Tab, each control shows a visible ring; Space activates it; clicking empty space, including inside the recent panel, or the title bar clears the ring; the window still drags by its title bar |
+| Keyboard focus | With macOS keyboard navigation on, Tab through the launcher tiles, **Clear History…**, recent rows and their remove controls, and the failure copy button | No control shows a focus ring when the window opens; after the first Tab, each control shows a visible ring; Space activates it; clicking empty space, including inside the recent panel, or the title bar clears the ring; the window still drags by its title bar |
 | Standard menus | Use ⌘W, ⌘M, ⌘H, ⌥⌘H, **Show All**, and **Window → Bring All to Front** | Standard AppKit behavior; ⌘W closes the window and quits the app |
 | File input | Pick one readable media file | One mpv process starts; launcher closes after acceptance |
 | Batch input | Pick multiple valid files | Original order is preserved in one mpv playlist |
@@ -268,10 +268,10 @@ Use the rows related to the code you changed:
 | Custom URL scheme | With mpv 0.40+, run `open 'mpv://https://example.com/video'` using a known playable URL | The launcher passes the wrapper unchanged; mpv opens the nested URL |
 | Dock web-link drop | Drag a link from a browser address bar onto the launcher's Dock icon (rebuild + restart the Dock after changing scheme claims) | The icon accepts the drop; the URL is validated, played, and stored after acceptance |
 | Clipboard | Use an empty clipboard value while a launch is pending | The pending child is canceled; **No URL on clipboard** appears with no Retry button |
-| Cross-screen URL input | Use Open URL from history, loading, and failure; cancel the sheet | The sheet opens immediately; Cancel preserves the underlying page or launch |
+| Cross-screen URL input | Use Open URL from the launcher, loading, and failure; cancel the sheet | The sheet opens immediately; Cancel preserves the underlying page or launch |
 | Delayed drop | Begin a slow drop, then cancel or submit newer input | The stale callback cannot launch anything or replace the current screen |
 | URL field focus | Open the sheet, type without clicking the field, paste, then use Return or Escape | Initial focus and Paste return to the field; Return submits and Escape cancels |
-| History input replacement | Open URL from history, submit an invalid target, then use Back; repeat with a canceled launch | Returns to the launcher; canceling the sheet alone preserves history |
+| URL input replacement | Use Open URL, submit an invalid target, then use Back; repeat with a canceled launch | Returns to the launcher |
 | File URL authority | Submit mixed-case local/localhost file URLs and a nonlocal-host file URL, including shortcut values | Local files resolve; nonlocal authority is rejected rather than dropped |
 | Text editing | In the URL sheet field, use ⌘A, ⌘C, ⌘X, ⌘V, ⌘Z, ⇧⌘Z | Standard editing behavior applies; File-menu shortcuts and sheet Esc cancel still work |
 | Drag and drop | Drop several readable files onto the tiles, the recent rows, and the empty-history area | Every part of the launcher shows the drop overlay; provider order is preserved and the batch launches once |
@@ -289,13 +289,11 @@ Use the rows related to the code you changed:
 | Network extractor failure | Open a URL that produces a known yt-dlp error | Failure details include mpv's relevant warning or error without saving it |
 | Diagnostic success cleanup | Open a valid item after mpv emits an unrelated startup warning | Successful handoff is unchanged; launcher exits and leaves mpv running |
 | Reopen most recent | Accept a multi-item launch, accept an older launch, then use ⌘R and **File → Reopen Most Recent** | The complete newest batch reopens in order and remains at the top without a duplicate |
-| Launcher recent rows | Accept five or more launches, scroll the launcher list, drop a file on it, use the arrow keys, Return, Backspace, and Escape, including after the URL sheet and a failed launch, then click, hover-remove, and right-click rows | Every batch is reachable, newest first, and part of the fifth row shows before scrolling; the drop opens; no row starts selected, and Return and Backspace do nothing until an arrow key selects one; the selection stays in view; Tab still reaches the controls with keyboard navigation on; clicking empty space or the title bar clears the selection; clicking reopens; × removes only that batch; the context menu matches the history page and leaves the launcher open |
-| Recent history | Accept more than one launch, then use **Show All** and ⇧⌘R from the window and File menu | The in-window page opens newest-first; arrow keys work immediately after mounting; Return opens, Backspace removes, and Escape returns |
+| Launcher recent rows | Accept five or more launches, scroll the launcher list, drop a file on it, use the arrow keys, Return, Backspace, and Escape, including after the URL sheet and a failed launch, then click, hover-remove, and right-click rows | Every batch is reachable, newest first, and part of the fifth row shows before scrolling; the drop opens; no row starts selected, and Return and Backspace do nothing until an arrow key selects one; the selection stays in view; Tab still reaches the controls with keyboard navigation on; clicking empty space or the title bar clears the selection; clicking reopens; × removes only that batch; the context menu leaves the launcher open |
 | History row layout | Inspect long titles and subtitles, local, network, and batch rows, then focus/hover the remove control in light and dark appearance | Episode titles keep their code visible, other titles and subtitles truncate in the middle; glyphs match the row kind; local rows show their folder and batches their item count; rows with and without subtitles are the same height and four rows fill the launcher panel; the remove control has a descriptive accessibility label |
 | History labels | Use isolated history with local filenames, embedded titles, folders/playlists, movie releases, episode titles, long names, and network URLs; restart and hover over rows | Each row shows the fullest safe label, long episode titles keep their code visible, other long titles shorten in the middle, and hover text gives the complete label and submitted filename; **File** has no label menu |
 | Loading accessibility | Inspect the loading spinner through accessibility while a slow target is pending | The spinner has an Opening label and the current status as its value; check announcements separately with VoiceOver |
-| History Back button | Click the arrow, the gap before the text, the text, and the button's padding in light and dark appearance, including after clearing history | The button has no visible background; its entire padded area returns to the launcher; the title stays centered and the header fits the fixed window |
-| Recent removal | Hover or keyboard-focus a recent row, remove it, then use **Clear History…**, cancel, and repeat with **Clear History** | The × removes only that batch; Cancel keeps history; confirming leaves the page in its empty state |
+| Recent removal | Hover or keyboard-focus a recent row, remove it, then use **Clear History…**, cancel, and repeat with **Clear History** | The × removes only that batch; Cancel keeps history; confirming shows the empty-history hint and removes **Clear History…** |
 | Recent context menus | Right-click and Control-click single-target and mixed-batch rows, including a row other than the keyboard selection | The menu acts on the clicked row; batches have numbered target submenus in submitted order; dismissing the menu does not launch media |
 | Recent URL copy | Copy a URL with credentials, query, fragment, percent encoding, and an `mpv://` wrapper | The clipboard contains the exact stored URL; row and menu labels remain redacted; history is unchanged |
 | Recent Finder reveal | Reveal a file, a folder, a valid symlink, and a broken symlink; then try a missing item | Finder selects the requested entry in its containing folder; missing items produce a dismissible error and remain in history |

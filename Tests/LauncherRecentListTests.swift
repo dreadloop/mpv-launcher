@@ -165,6 +165,19 @@ struct LauncherRecentListTests {
         #expect(await TestSupport.waitUntil { list.opened == ["/tmp/item-0.mkv"] })
     }
 
+    @Test("Clear History in the section header asks for confirmation")
+    func clearHistoryButtonConfirms() async throws {
+        let list = try await HostedList(rowCount: 2)
+        defer { list.close() }
+
+        await list.clickClearHistory()
+
+        #expect(await TestSupport.waitUntil { list.model.isShowingClearRecentConfirmation })
+        #expect(list.removed.isEmpty && list.model.recentLaunches.count == 2)
+        list.model.isShowingClearRecentConfirmation = false
+        #expect(await TestSupport.waitUntil { !list.hasAttachedSheet })
+    }
+
     @Test("The history page starts on the newest row and Escape leaves it")
     func historyPageKeys() async throws {
         let list = try await HostedList(rowCount: 2)
@@ -282,6 +295,12 @@ private final class HostedList {
     func clickFirstRow() async {
         guard let panel = panelFrame else { return }
         await click(at: NSPoint(x: panel.midX - 30, y: panel.maxY - 24))
+    }
+
+    // The button ends at the panel's right edge, in the row just above it.
+    func clickClearHistory() async {
+        guard let panel = panelFrame else { return }
+        await click(at: NSPoint(x: panel.maxX - 20, y: panel.maxY + 12))
     }
 
     private var panelFrame: NSRect? {

@@ -649,7 +649,7 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func confirmClearRecentLaunches() {
-        guard isShowingRecentLaunchesPage, !recentLaunches.isEmpty else { return }
+        guard case .idle = launchState, !recentLaunches.isEmpty else { return }
         invalidateRecentAction()
         isShowingClearRecentConfirmation = true
     }
@@ -779,6 +779,7 @@ final class LauncherViewModel: ObservableObject {
         clearPendingPartialLaunch()
         isShowingURLSheet = false
         isShowingRecentLaunchesPage = false
+        isShowingClearRecentConfirmation = false
         isShowingConfigCreationAlert = false
         isShowingConfigDirectoryError = false
         retryHistoryMode = .record
@@ -1393,14 +1394,11 @@ private struct LauncherPage: View {
                 Spacer()
 
                 if !viewModel.recentLaunches.isEmpty {
-                    Button("Show All", action: viewModel.showRecentLaunches)
+                    Button("Clear History…", action: viewModel.confirmClearRecentLaunches)
                         .buttonStyle(.borderless)
                         .font(.subheadline)
                         .tint(.mpvPurpleText)
-                        .keyboardShortcut("r", modifiers: [.command, .shift])
-                        .disabled(!viewModel.canShowRecentLaunches)
-                        .accessibilityLabel("Show All Recently Opened")
-                        .help("View and manage Recently Opened")
+                        .help("Remove every item from Recently Opened")
                 }
             }
 

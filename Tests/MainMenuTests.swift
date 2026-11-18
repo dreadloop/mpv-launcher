@@ -57,7 +57,6 @@ struct MainMenuTests {
             "Open File…",
             "Open URL…",
             "Open URL from Clipboard",
-            "Recently Opened",
             "Reopen Most Recent",
             "Close Window"
         ])
@@ -67,12 +66,6 @@ struct MainMenuTests {
         #expect(close.target == nil)
         #expect(close.keyEquivalent == "w")
         #expect(close.keyEquivalentModifierMask == [.command])
-        let recentlyOpened = try #require(items.first { $0.title == "Recently Opened" })
-        #expect(recentlyOpened.keyEquivalent == "r")
-        #expect(
-            recentlyOpened.keyEquivalentModifierMask
-                == [.command, .shift]
-        )
         let reopenMostRecent = try #require(items.first { $0.title == "Reopen Most Recent" })
         #expect(reopenMostRecent.keyEquivalent == "r")
         #expect(reopenMostRecent.keyEquivalentModifierMask == [.command])
