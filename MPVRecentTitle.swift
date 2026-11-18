@@ -363,9 +363,11 @@ enum MPVRecentTitle {
         + languageTokens + #"|(?:"# + subtitleLanguages + #")[ ._-]+Subs?|Subs?[ ._-]+(?:"# + subtitleLanguages + #")"#
     private static let movieReleasePattern = try! NSRegularExpression(pattern:
         #"(?i)(?<![\p{L}\p{N}])(?:"# + movieReleaseTokens + #")(?![\p{L}\p{N}])"#)
+    // Tokens overlap, so each repetition must be atomic. Otherwise a failed
+    // match can retry exponentially many ways to split the same text.
     private static let movieReleaseTailPattern = try! NSRegularExpression(pattern:
-        #"(?i)^(?:(?:"# + movieReleaseTokens + "|" + movieSecondaryTokens
-        + #")(?=$|[ ._\-\[\](){}])|[ ._\-\[\](){}])+$"#)
+        #"(?i)^(?>(?:"# + movieReleaseTokens + "|" + movieSecondaryTokens
+        + #")(?=$|[ ._\-\[\](){}])|[ ._\-\[\](){}])++$"#)
     private static let leadingChannelsPattern = try! NSRegularExpression(pattern:
         #"^[ ._\-\[\](){}]*[0-9]{1,2}(?=$|[ ._\-\[\](){}])"#)
     private static let finalGroupPattern = try! NSRegularExpression(pattern:

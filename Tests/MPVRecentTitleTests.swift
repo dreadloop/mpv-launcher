@@ -444,4 +444,13 @@ struct MPVRecentTitleTests {
         #expect(label.count == 200)
         #expect(label.hasPrefix("Show - S01E02 - a"))
     }
+
+    @Test("Repeated release tokens cannot cause runaway matching")
+    func repeatedReleaseTokensStayFast() {
+        let title = "A 1080p " + Array(repeating: "UHD", count: 16).joined(separator: " ") + " !"
+        let elapsed = ContinuousClock().measure {
+            _ = MPVRecentTitle.resolved(.init(mediaTitle: title))
+        }
+        #expect(elapsed < .milliseconds(250))
+    }
 }
