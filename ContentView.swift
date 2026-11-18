@@ -1154,7 +1154,10 @@ struct ContentView: View {
                 )
             }
         }
-        .frame(width: 340, height: 338)
+        .frame(
+            width: WindowPlacement.contentSize.width,
+            height: WindowPlacement.contentSize.height
+        )
         .sheet(isPresented: $viewModel.isShowingURLSheet) {
             URLInputSheet(
                 urlText: $viewModel.inputURL,
@@ -1218,8 +1221,6 @@ struct ContentView: View {
 
 private struct LauncherPage: View {
     @ObservedObject var viewModel: LauncherViewModel
-
-    private static let recentRowLimit = 4
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1307,24 +1308,27 @@ private struct LauncherPage: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(RecentListBackground())
             } else {
-                VStack(spacing: 2) {
-                    ForEach(viewModel.recentLaunches.prefix(Self.recentRowLimit), id: \.self) { launch in
-                        RecentLaunchRow(
-                            launch: launch,
-                            isSelected: false,
-                            onOpen: { viewModel.reopenRecentLaunch(launch) },
-                            onRemove: { viewModel.removeRecentLaunch(launch) },
-                            onTargetAction: { index in
-                                Task {
-                                    await viewModel.performRecentTargetAction(for: launch, at: index)
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(viewModel.recentLaunches, id: \.self) { launch in
+                            RecentLaunchRow(
+                                launch: launch,
+                                isSelected: false,
+                                onOpen: { viewModel.reopenRecentLaunch(launch) },
+                                onRemove: { viewModel.removeRecentLaunch(launch) },
+                                onTargetAction: { index in
+                                    Task {
+                                        await viewModel.performRecentTargetAction(for: launch, at: index)
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
+                    .padding(3)
                 }
-                .padding(3)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .scrollBounceBehavior(.basedOnSize)
                 .background(RecentListBackground())
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
         }
     }

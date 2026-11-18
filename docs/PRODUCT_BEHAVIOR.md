@@ -348,9 +348,10 @@ as its own batch rather than replacing the original batch. The 25-batch limit
 still applies. **File → Reopen Most Recent** and its Command-R shortcut open
 the complete newest batch through that same path. Reopen Most Recent remains
 available during pending work and cancels that work before launching the batch.
-The launcher lists the four newest batches below its action tiles, in a panel
-that fills the space above the config-folder link whether it holds rows or the
-empty-history hint. Clicking a
+The launcher lists every stored batch, newest first, below its action tiles. The
+list scrolls in a panel that fills the space above the config-folder link whether
+it holds rows or the empty-history hint. Four rows fit, and part of a fifth shows
+when there is more history. Clicking a
 row reopens it, and each row offers the same remove control and context menu
 as the history page. With no history, that area instead explains that items
 can be dropped anywhere in the window. A drop shows a full-window overlay

@@ -3,6 +3,10 @@ import AppKit
 import SwiftUI
 
 enum WindowPlacement {
+    // Overlay scroll bars stay hidden at rest, so this height leaves part of a
+    // fifth recent row showing as the cue that the launcher's list scrolls.
+    static let contentSize = NSSize(width: 340, height: 358)
+
     static func centeredOrigin(
         windowFrame: NSRect,
         visibleFrame: NSRect
@@ -150,10 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         window.isReleasedWhenClosed = false
         window.isRestorable = false
 
-        let contentRect = NSRect(
-            origin: .zero,
-            size: NSSize(width: 340, height: 338)
-        )
+        let contentRect = NSRect(origin: .zero, size: WindowPlacement.contentSize)
         window.setFrame(
             window.frameRect(forContentRect: contentRect),
             display: false
