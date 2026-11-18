@@ -470,8 +470,7 @@ with them absent, and encoding omits absent fields. The identity fields use
 checks (`isURLOrPath`) but permits `?`, `#`, and `@` and bounds the result at
 200 characters. The session parses only `full`, `short`, and `pending` from the
 record into `MediaIdentity`; the pending flag stays in the session and is never
-stored. `MPVLaunchPersistence.store` keeps sources that resolve in either
-Short Title or Full Title mode, so a record with only `fullTitle` survives. The pure resolver distinguishes absent, invalid, and
+stored. `MPVLaunchPersistence.store` keeps sources that resolve to a label. The pure resolver distinguishes absent, invalid, and
 parsed episode evidence. It validates complete tokens before formatting their
 numeric season, ordered episodes, and optional range end. Filename and show
 cleanup share an initials-aware separator helper. A validated trailing year in a
@@ -494,36 +493,18 @@ descriptive metadata keeps its wording, including technical terms.
 See [title rules](PRODUCT_BEHAVIOR.md#recent-launches-and-privacy) for precedence
 and bounds.
 
-`LauncherViewModel.recentTitleDisplayMode` owns the history display preference,
-stored as `filename`, `mediaTitle`, or `smartTitle` under `recentTitleDisplayMode`
-in `UserDefaults`. The visible names are Filename, Full Title (`mediaTitle`), and
-Short Title (`smartTitle`); the raw values predate the rename and stay
-unchanged so saved choices survive. Fresh preferences and malformed values default to Short Title. If the
-new key is absent, the old `parseRecentTitles` Boolean selects Short Title when
-true and Full Title when false. A mode change writes the new key and removes
-the old key; reading history does not rewrite its records. Live dependencies
-use `.standard`; injected dependencies default to no preferences store and can
-supply an isolated suite.
-
-`RecentlyOpenedPage` places `RecentTitleModePicker` at the bottom left of the
-page, beside **Clear History…**, and omits both from the empty state.
-`RecentTitleModePicker` wraps AppKit's
-`NSSegmentedControl` with select-one tracking, SF Symbol images, per-segment
-tooltips, and image accessibility descriptions. Its coordinator updates the
-current binding and honours the enabled state.
-The native File submenu routes named selections and Shift-Command-T cycling
-through guarded view-model actions. Menu validation checks the current mode
-and disables changes outside idle history, independently of keyboard focus.
-`RecentlyOpenedPage` passes the mode through row presentation. Filename mode
-selects the submitted target's basename independently of accepted-item title
-evidence. Full Title selects `fullTitle`, else sanitized captured wording;
-Short Title selects `shortTitle`, else the local resolver. Clearing history does not reset the display preference.
+History has one label, so no display preference exists; the old
+`recentTitleDisplayMode` and `parseRecentTitles` keys are ignored. `RecentLaunchTitle`
+splits episode labels at their code with
+`RecentLaunchPresentation.episodeTitleParts` and truncates each side; other labels
+truncate in the middle. `RecentLaunchRow` uses `RecentLaunchPresentation.hoverText`
+for the complete label and the submitted target's name.
 
 `RecentLaunch` encodes only targets and optional source fields. It ignores the
 removed `title` field when decoding existing batches. `displayTitle` resolves
-stored sources in Short Title mode; `displayTitle(mode:)` selects one of the
-three modes at presentation time. Full Title and Short Title can supply a recognisable media basename
-from a single stored target when filename evidence is missing. Display does not
+stored sources at presentation time and can use a recognisable media basename
+from a single stored target when filename evidence is missing. `displayFilename`
+names the submitted target independently of accepted-item evidence. Display does not
 mutate persistence. Missing or malformed optional source fields remain optional.
 New unresolvable source updates retain previous usable evidence without saving
 the partial fields. Deduplication and removal use ordered targets, not display

@@ -18,10 +18,16 @@ struct MPVRecentTitleTests {
         ("Example.Show.1x01-03.mkv", "Example Show - S01E01-03"),
         ("Example Show (2020) S00E101.mkv", "Example Show (2020) - S00E101"),
         ("Show — S02E03", "Show - S02E03"),
-        ("Show - S01E02 - Pilot", "Show - S01E02"),
-        ("Show – S01E02 – Pilot", "Show - S01E02"),
-        ("Show — S01E02 — Pilot", "Show - S01E02"),
-        ("Show - S01E02-E04 - Pilot", "Show - S01E02-04"),
+        ("Show - S01E02 - Pilot", "Show - S01E02 - Pilot"),
+        ("Show – S01E02 – Pilot", "Show - S01E02 - Pilot"),
+        ("Show — S01E02 — Pilot", "Show - S01E02 - Pilot"),
+        ("Show - S01E02-E04 - Pilot", "Show - S01E02-04 - Pilot"),
+        ("Show - S01E02 - Part 2.mkv", "Show - S01E02 - Part 2"),
+        ("Show.S01E02 - Pilot.mkv", "Show - S01E02 - Pilot"),
+        ("Show - S01E02 - 1080p WEB-DL.mkv", "Show - S01E02"),
+        ("Show - S01E02 - HDR.mkv", "Show - S01E02"),
+        ("Show - S01E02 - Pilot [1080p].mkv", "Show - S01E02"),
+        ("Show - S01E02 - Pilot [GROUP].mkv", "Show - S01E02"),
         ("Show.1x02x03.mkv", "Show - S01E02E03"),
         ("Show.1x02-1x04.mkv", "Show - S01E02-04"),
         ("Show.S01E02v2.mkv", "Show - S01E02"),
@@ -47,7 +53,7 @@ struct MPVRecentTitleTests {
         ("Some.Show.2021.S04E06.Pilot.1080p.WEB-DL.H.264-GROUP.mkv", "Some Show (2021) - S04E06"),
         ("Some Show [2021] S04E06.mkv", "Some Show (2021) - S04E06"),
         ("Some Show {2021} S04E06.mkv", "Some Show (2021) - S04E06"),
-        ("Some Show (2021) - S04E06 - Pilot", "Some Show (2021) - S04E06"),
+        ("Some Show (2021) - S04E06 - Pilot", "Some Show (2021) - S04E06 - Pilot"),
         ("T.E.A.M.2017.S01E01.mkv", "T.E.A.M. (2017) - S01E01"),
         ("1923.S01E01.mkv", "1923 - S01E01"),
         ("Some.Show.2099.S01E01.mkv", "Some Show 2099 - S01E01"),
@@ -89,7 +95,7 @@ struct MPVRecentTitleTests {
             "SHOW": "Example Show", "SEASON_NUMBER": "1", "EPISODE_NUMBER": "30",
             "TITLE": "Episode Name", "comment": "https://private.example/?secret=1"
         ])
-        #expect(resolve(sources) == "Example Show - S01E30")
+        #expect(resolve(sources) == "Example Show - S01E30 - Episode Name")
         #expect(sources.metadataTitle == "Episode Name")
         #expect(resolve(.init(mediaTitle: "S01E30", showName: "Wrong Show",
             season: "2", episode: "30")) == "S01E30")
@@ -325,7 +331,7 @@ struct MPVRecentTitleTests {
             showName: "Wrong Show", season: "2")) == "Show - S01E02")
         // Independently complete TV tags retain their existing precedence.
         #expect(resolve(.init(mediaTitle: "Pilot", filename: "Show.S01E02.mkv",
-            showName: "Other Show", season: "2", episode: "3")) == "Other Show - S02E03")
+            showName: "Other Show", season: "2", episode: "3")) == "Other Show - S02E03 - Pilot")
     }
 
     @Test("Release years are bounded by the injected calendar", arguments: [
@@ -375,23 +381,67 @@ struct MPVRecentTitleTests {
         #expect(sources.fullTitle == nil && sources.shortTitle == nil)
     }
 
-    @Test("Full and Short Title prefer the identity record and fall back to local evidence")
-    func identityModePrecedence() {
+    @Test("The identity record outranks local evidence, preferring its full name")
+    func identityPrecedence() {
         let local = MPVRecentTitle.Sources(mediaTitle: "S01E02", filename: "Example.Show.S01E02.1080p.mkv")
         var record = local
         record.fullTitle = "Example Show - S01E02 - Who Are You?"
         record.shortTitle = "Example Show (2020) - S01E02"
-        #expect(MPVRecentTitle.resolved(record, mode: .mediaTitle) == "Example Show - S01E02 - Who Are You?")
-        #expect(MPVRecentTitle.resolved(record, mode: .smartTitle) == "Example Show (2020) - S01E02")
-        #expect(MPVRecentTitle.resolved(record, mode: .filename) == "Example.Show.S01E02.1080p.mkv")
-        #expect(MPVRecentTitle.resolved(local, mode: .mediaTitle) == "S01E02")
+        #expect(resolve(record) == "Example Show - S01E02 - Who Are You?")
+        record.fullTitle = nil
+        #expect(resolve(record) == "Example Show (2020) - S01E02")
         #expect(resolve(local) == "Example Show - S01E02")
-        // Each mode falls back independently when the record lacks its field.
-        var fullOnly = local
-        fullOnly.fullTitle = "Movie (2020)"
-        #expect(resolve(fullOnly) == "Example Show - S01E02")
-        var shortOnly = local
-        shortOnly.shortTitle = "Movie (2020)"
-        #expect(MPVRecentTitle.resolved(shortOnly, mode: .mediaTitle) == "S01E02")
+    }
+
+    @Test("Tagged episodes keep a title that names the episode", arguments: [
+        ("Pilot", "Show - S01E02 - Pilot"),
+        ("Show", "Show - S01E02"),
+        ("Show.S01E02.1080p.mkv", "Show - S01E02"),
+        ("Show S01E02 1080p", "Show - S01E02"),
+        ("Release.Name.2020.1080p.WEB-DL.mkv", "Show - S01E02"),
+        ("Release Name 2020 1080p WEB-DL", "Show - S01E02")
+    ])
+    func taggedEpisodeNames(_ title: String, _ expected: String) {
+        #expect(resolve(.init(mediaTitle: title, showName: "Show", season: "1", episode: "2")) == expected)
+        #expect(resolve(.init(metadataTitle: title, showName: "Show", season: "1", episode: "2")) == expected)
+    }
+
+    @Test("Tagged episodes use a matching filename's episode name")
+    func taggedEpisodeUsesFilenameName() {
+        let tags = MPVRecentTitle.Sources(filename: "Example Show - S01E02 - Pilot.mkv",
+            showName: "Example Show", season: "1", episode: "2")
+        #expect(resolve(tags) == "Example Show - S01E02 - Pilot")
+        var titled = tags
+        titled.metadataTitle = "Tagged Name"
+        #expect(resolve(titled) == "Example Show - S01E02 - Tagged Name")
+        #expect(resolve(.init(filename: "Example Show - S09E09 - Other.mkv",
+            showName: "Example Show", season: "1", episode: "2")) == "Example Show - S01E02")
+    }
+
+    @Test("Episode names do not repeat the show", arguments: [
+        ("Example Show - Pilot", "Example Show - S01E02 - Pilot"),
+        ("example show: Pilot", "Example Show - S01E02 - Pilot"),
+        ("Example Show — Pilot", "Example Show - S01E02 - Pilot"),
+        ("Example Show (2020)", "Example Show - S01E02"),
+        ("Example Shows Its Age", "Example Show - S01E02 - Example Shows Its Age")
+    ])
+    func episodeNameOmitsShow(_ title: String, _ expected: String) {
+        #expect(resolve(.init(mediaTitle: title, showName: "Example Show", season: "1", episode: "2")) == expected)
+        #expect(resolve(.init(metadataTitle: title, showName: "Example Show", season: "1", episode: "2")) == expected)
+    }
+
+    @Test("A title matching the filename is not an episode name")
+    func filenameIsNotEpisodeName() {
+        #expect(resolve(.init(mediaTitle: "Opaque Name", filename: "Opaque.Name.mkv",
+            showName: "Show", season: "1", episode: "2")) == "Show - S01E02")
+    }
+
+    @Test("Episode names stay within the label bound")
+    func boundedEpisodeName() throws {
+        let label = try #require(resolve(.init(
+            metadataTitle: String(repeating: "a", count: 500), showName: "Show", season: "1", episode: "2"
+        )))
+        #expect(label.count == 200)
+        #expect(label.hasPrefix("Show - S01E02 - a"))
     }
 }

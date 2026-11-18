@@ -502,6 +502,8 @@ struct MPVLaunchSessionIntegrationTests {
         if scenario == "episode-failed-first" {
             #expect(MPVRecentTitle.resolved(sources) == "S01E30")
             #expect(sources.filename == nil && sources.showName == nil)
+        } else if scenario == "episode-metadata" {
+            #expect(MPVRecentTitle.resolved(sources) == "Example Show - S01E30 - Episode Name")
         } else {
             #expect(MPVRecentTitle.resolved(sources) == "Example Show - S01E30")
         }
@@ -677,7 +679,7 @@ struct MPVLaunchSessionIntegrationTests {
             #expect(history.map(\.targets) == [targets, ["test:newest"]])
             #expect(history[1] == previous[0])
             #expect(history[0] == previous[1])
-            #expect(history[0].displayTitle == "Example Show - S01E30")
+            #expect(history[0].displayTitle == "Example Show - S01E30 - Pilot")
         }
         #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }

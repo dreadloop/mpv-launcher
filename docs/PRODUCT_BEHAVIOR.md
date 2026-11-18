@@ -360,26 +360,15 @@ launcher. Its padded area is clickable, including the gap between the arrow
 and text. The page title stays centered. Each row shows a drive glyph for a
 local item, a globe for a network item, or a stack for a batch. A batch row is
 titled by its first item and subtitled with its item count. A single local row
-is subtitled with its tilde-abbreviated folder in every label mode, and a
+is subtitled with its tilde-abbreviated folder, and a
 titled network row with its redacted URL label. Every row, on either page,
 reserves two lines of height, so a row without a subtitle keeps the same
 height and centers its title. The selected row
-uses a purple highlight. A native, glyph-only segmented control sits at the
-bottom left, beside **Clear History…**. Its document, tag, and wand segments select
-**Filename**, **Full Title**, and **Short Title** respectively. Each segment
-has a tooltip and an accessible name; native selection highlighting identifies
-the current mode. The control uses the app's purple selection color where the
-native appearance supports it. **File → History Labels** offers the same named
-choices, with the current mode checked. Shift-Command-T cycles through
-Filename, Full Title, and Short Title. The menu and shortcut are available
-only on idle history, including its empty state after clearing. The empty
-state hides the segmented control and **Clear History…**.
-Short Title is the default. The choice survives app launches and clearing
-history. Full Title and Short Title were previously named Media Title and Smart
-Title; saved choices keep their mode. Switching updates existing rows immediately without rewriting
-history, changing the selected batch, or reopening media. The old parsing-on
-setting maps to Short Title; parsing-off maps to Full Title. Escape returns
-to the launcher.
+uses a purple highlight. A long episode title shortens its show name and
+the text after the code separately, so the code stays visible; other long titles
+shorten in the middle. Hovering over a row shows the complete title and
+the submitted item's filename. **Clear History…** sits at the bottom right.
+Escape returns to the launcher.
 Arrow keys select a batch,
 Return opens it, and Backspace removes it. Each row has a remove control
 that appears on hover or keyboard focus, with a descriptive accessibility label.
@@ -450,12 +439,19 @@ the launch-monitoring socket. Unsupported tag observations do not fail a launch.
 Recent labels use spaced hyphens between a batch count and its title, and
 between a show name and its episode code. Hyphens are conventional and use
 less horizontal space. Input parsing still accepts hyphens and Unicode dashes.
-Without a stored `shortTitle` from an
-[optional media identity record](#optional-media-identity-record), **Short Title**
-mode uses a local title resolver:
+Each row has one label, chosen in this order:
+
+1. `fullTitle`, then `shortTitle`, from an
+   [optional media identity record](#optional-media-identity-record);
+2. a real title from mpv or the file; and
+3. a cleaned filename.
+
+Without a record, the launcher's local title resolver applies these rules:
 
 - Recognisable `S01E30` or `1x30` episode names become `Show Name - S01E30`.
   Filename separators are normalized and the trailing release details omitted.
+  Text after a spaced separator, as in `Show - S01E02 - Pilot.mkv`, is kept as
+  the episode name unless it holds release details or brackets.
   A leading bracketed release group such as `[Group] Show 1x06` is omitted.
   A premiere year after the show name is shown in parentheses, so
   `Show.2021.S01E02` and `Show [2021] S01E02` become `Show (2021) - S01E02`. A
@@ -466,8 +462,8 @@ mode uses a local title resolver:
   unsupported. Malformed continuations, backward or equal-ended ranges,
   cross-season ranges, and separate episode markers keep their original label.
 - A complete `Show - S01E02 - Episode Name` title supplies its own structure,
-  even without a filename or TV tags. History omits the episode name and uses
-  `Show - S01E02`. Spaced Unicode dash separators work too. Ordinary sentences
+  even without a filename or TV tags, and history keeps the episode name. Spaced
+  Unicode dash separators work too. Ordinary sentences
   that merely mention an episode code do not supply that same evidence.
   Matching brackets around an episode marker are removed, and uppercase dotted
   initials such as `S.W.A.T.` survive filename separator cleanup.
@@ -477,7 +473,10 @@ mode uses a local title resolver:
   before an explicit show tag supplies a missing show; a single episode tag
   cannot confirm a multi-episode code.
 - Explicit show, season-number, and episode-number tags can supply a label even
-  when the media title is only an episode name. Tag availability varies by file.
+  when the media title is only an episode name, which then follows the code:
+  `Show - S01E02 - Pilot`. A title that repeats the show contributes only the
+  rest of its text, and a matching filename can supply the name instead. Tag
+  availability varies by file.
 - Otherwise, descriptive media titles (including movie years and punctuation)
   are preserved ahead of filenames. Ambiguous names keep the existing label.
 - If a movie media title matches its filename's release name or a partially
@@ -514,27 +513,24 @@ mode uses a local title resolver:
   Other unknown suffix words stay intact. This also applies when mpv reports a
   filename as its title.
 
-Without a stored `fullTitle`, **Full Title** uses the first safe captured media
-title, embedded title, or filename, in that order. It preserves episode names, filename separators,
-extensions, and release details rather than formatting them. A single target
-can supply a missing filename; batches never combine their first target with
-a title from a later accepted item. Without a usable source, the row uses its
-existing filename or redacted target label. Captured titles may already contain
+A single target can supply a missing filename; batches never combine their first
+target with a title from a later accepted item. Without a usable source, the row
+uses its filename or redacted target label. Captured titles may already contain
 formatting applied by mpv or its scripts.
 
-**Filename** uses the basename of the first stored local target, including
+A row's hover text adds the basename of the first stored local target, including
 its extension. Folders and playlists use their own names, regardless of which
 item mpv loaded inside them. A single network entry uses a safe captured
 filename when available, otherwise a recognisable media basename from its URL.
 A network batch uses its first submitted target's recognisable media basename,
-without borrowing the filename of a later accepted item. Network targets
-without a useful filename keep the existing redacted URL label. No mode makes
-a network request or reads a target from disk to construct its label. Internet
-shortcuts retain their resolved URL because the shortcut filename is not stored.
+without borrowing the filename of a later accepted item. Hover text omits a
+filename that is missing or matches the title. Labels never require a network
+request or a read of the target. Internet shortcuts retain their resolved URL
+because the shortcut filename is not stored.
 
-Single-item rows show the selected display title above the redacted target label;
-batches retain their item count. URL/path-like title sources are discarded
-in all modes. Descriptive slash titles such as `AC/DC: Live at Donington`
+Single-item rows show the label above the redacted target label;
+batches retain their item count. URL/path-like title sources are discarded.
+Descriptive slash titles such as `AC/DC: Live at Donington`
 remain valid. Explicit path roots, backslash paths, relative media paths, and
 compact paths with multiple slashes are rejected. Source title and filename
 fields are single-line text bounded at 1024 characters, show names at 200, and
@@ -583,11 +579,9 @@ contain `?`, `#`, and `@`, because canonical episode names such as
 `Who Are You?` do. Values that look like URLs or paths are discarded. A pending
 record can delay handoff by up to one second; see [Success](#success).
 
-**Full Title** shows the stored `fullTitle` when present, otherwise the
-captured media title, embedded title, or filename as described above. **Short
-Title** shows the stored `shortTitle` when present, otherwise the local
-resolver. **Filename** ignores the record. History stored
-before this record existed has no such fields and keeps its local labels.
+Rows show the stored `fullTitle` when present, then `shortTitle`, and otherwise
+use the rules above. History stored before this record existed has no such fields
+and keeps its local labels.
 
 ## Configuration folder behavior
 

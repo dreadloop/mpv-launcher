@@ -118,16 +118,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         viewModel.reopenMostRecentLaunch()
     }
 
-    @objc func selectRecentTitleDisplayMode(_ sender: NSMenuItem) {
-        guard let rawValue = sender.representedObject as? String,
-              let mode = MPVRecentTitle.DisplayMode(rawValue: rawValue) else { return }
-        viewModel.selectRecentTitleDisplayMode(mode)
-    }
-
-    @objc func cycleRecentTitleDisplayMode(_ sender: Any?) {
-        viewModel.cycleRecentTitleDisplayMode()
-    }
-
     @objc func openMPVConfigFolder(_ sender: Any?) {
         viewModel.openMPVConfigDirectory()
     }
@@ -138,15 +128,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         if menuItem.action == #selector(reopenMostRecentLaunch(_:)) {
             return viewModel.hasRecentLaunches
-        }
-        if menuItem.action == #selector(selectRecentTitleDisplayMode(_:)) {
-            guard let rawValue = menuItem.representedObject as? String,
-                  let mode = MPVRecentTitle.DisplayMode(rawValue: rawValue) else { return false }
-            menuItem.state = viewModel.recentTitleDisplayMode == mode ? .on : .off
-            return viewModel.canSelectRecentTitleDisplayMode
-        }
-        if menuItem.action == #selector(cycleRecentTitleDisplayMode(_:)) {
-            return viewModel.canSelectRecentTitleDisplayMode
         }
         return true
     }

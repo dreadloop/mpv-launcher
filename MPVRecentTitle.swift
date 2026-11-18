@@ -3,22 +3,6 @@ import Foundation
 /// Local, deterministic history labels. These fields are display evidence,
 /// never playback targets; no service lookup or neighbouring-history inference.
 enum MPVRecentTitle {
-    /// Raw values are stored preferences and predate the visible names
-    /// Full Title (`mediaTitle`) and Short Title (`smartTitle`).
-    enum DisplayMode: String, CaseIterable, Sendable {
-        case filename
-        case mediaTitle
-        case smartTitle
-
-        var next: Self {
-            switch self {
-            case .filename: .mediaTitle
-            case .mediaTitle: .smartTitle
-            case .smartTitle: .filename
-            }
-        }
-    }
-
     // Scalar observers avoid sending unrelated comments, descriptions, or
     // other large tag values through the bounded launch-monitoring socket.
     static let metadataKeys = [
@@ -151,47 +135,53 @@ enum MPVRecentTitle {
         return text
     }
 
+    /// The one label a history row shows: a script's canonical name, then a
+    /// real title, then a cleaned filename. Episode names are kept when known.
     static func resolved(
         _ rawSources: Sources,
-        mode: DisplayMode = .smartTitle,
         currentYear: Int = Calendar.current.component(.year, from: Date())
     ) -> String? {
         let sources = rawSources.normalized
+        if let identity = sources.fullTitle ?? sources.shortTitle { return identity }
         let title = sources.mediaTitle ?? sources.metadataTitle
-        switch mode {
-        case .filename: return sanitized(sources.filename)
-        case .mediaTitle: return sources.fullTitle ?? sanitized(title ?? sources.filename)
-        case .smartTitle:
-            if let shortTitle = sources.shortTitle { return shortTitle }
-        }
         let titleEpisode = title.flatMap { parseEpisode($0, currentYear: currentYear) }
         let fileEpisode = sources.filename.flatMap { parseEpisode($0, currentYear: currentYear) }
 
         if let titleEpisode {
             if let show = titleEpisode.show {
-                return episodeLabel(show: show, code: titleEpisode.code)
+                return episodeLabel(show: show, code: titleEpisode.code, name: titleEpisode.name)
             }
             // Never graft the show from a conflicting filename onto a tag.
             if let fileEpisode, fileEpisode.code == titleEpisode.code,
                let show = fileEpisode.show {
-                return episodeLabel(show: show, code: titleEpisode.code)
+                return episodeLabel(show: show, code: titleEpisode.code,
+                                    name: titleEpisode.name ?? fileEpisode.name)
             }
             if let metadataEpisode = sources.metadataTitle.flatMap({ parseEpisode($0, currentYear: currentYear) }),
                metadataEpisode.code == titleEpisode.code, let show = metadataEpisode.show {
-                return episodeLabel(show: show, code: titleEpisode.code)
+                return episodeLabel(show: show, code: titleEpisode.code,
+                                    name: titleEpisode.name ?? metadataEpisode.name)
             }
             if let show = sources.showName,
                titleEpisode.agrees(with: sources) {
-                return episodeLabel(show: show, code: titleEpisode.code)
+                return episodeLabel(
+                    show: show, code: titleEpisode.code,
+                    name: titleEpisode.name ?? taggedEpisodeName(
+                        sources, show: show, code: titleEpisode.code,
+                        fileEpisode: fileEpisode, currentYear: currentYear
+                    )
+                )
             }
-            return sanitized(titleEpisode.code)
+            return withEpisodeName(sanitized(titleEpisode.code), titleEpisode.name)
         }
 
         // A descriptive title (especially movies/music) outranks a filename.
         // Structured TV tags are stronger evidence when the title is merely
         // the episode name; require both explicit season and episode numbers.
         if let show = sources.showName, let code = metadataCode(sources) {
-            return episodeLabel(show: show, code: code)
+            return episodeLabel(show: show, code: code, name: taggedEpisodeName(
+                sources, show: show, code: code, fileEpisode: fileEpisode, currentYear: currentYear
+            ))
         }
         if let mediaTitle = sources.mediaTitle, let filename = sources.filename,
            let movieTitle = filenameDerivedMovieTitle(mediaTitle, filename: filename, currentYear: currentYear) {
@@ -210,7 +200,10 @@ enum MPVRecentTitle {
         }
         if let title { return movieFilenameTitle(title, currentYear: currentYear) ?? sanitized(title) }
         if let fileEpisode, let show = fileEpisode.show {
-            return episodeLabel(show: show, code: fileEpisode.code)
+            return episodeLabel(show: show, code: fileEpisode.code, name: fileEpisode.name)
+        }
+        if let fileEpisode, fileEpisode.name != nil {
+            return withEpisodeName(sanitized(fileEpisode.code), fileEpisode.name)
         }
         return sources.filename.flatMap { movieFilenameTitle($0, currentYear: currentYear) } ?? sanitized(sources.filename)
     }
@@ -233,18 +226,62 @@ enum MPVRecentTitle {
         return safeText(name, limit: 1024)
     }
 
-    private static func episodeLabel(show: String, code: String) -> String? {
+    private static func episodeLabel(show: String, code: String, name: String?) -> String? {
         guard let safeShow = sanitized(show), let safeCode = sanitized(code) else { return nil }
         // Reserve room for the episode identity before clipping a long show name.
         let showLimit = 200 - safeCode.count - 3
         guard showLimit > 0 else { return safeCode }
-        let name: String
+        let shownShow: String
         if safeShow.count > showLimit {
-            name = String(safeShow.prefix(showLimit - 1)).trimmingCharacters(in: .whitespaces) + "…"
+            shownShow = String(safeShow.prefix(showLimit - 1)).trimmingCharacters(in: .whitespaces) + "…"
         } else {
-            name = safeShow
+            shownShow = safeShow
         }
-        return "\(name) - \(safeCode)"
+        return withEpisodeName("\(shownShow) - \(safeCode)", name)
+    }
+
+    private static func withEpisodeName(_ label: String?, _ name: String?) -> String? {
+        guard let label, let name else { return label }
+        return sanitized("\(label) - \(name)") ?? label
+    }
+
+    /// With show and episode tags, a title tag usually holds the episode's
+    /// name, otherwise a matching filename may. Release names and the filename
+    /// itself don't qualify as a title tag's name.
+    private static func taggedEpisodeName(
+        _ sources: Sources, show: String, code: String, fileEpisode: Episode?, currentYear: Int
+    ) -> String? {
+        for title in [sources.metadataTitle, sources.mediaTitle].compactMap({ $0 }) {
+            guard case .absent = episodeEvidence(title), match(anyEpisodePattern, title) == nil,
+                  !hasMediaExtension(title),
+                  movieFilenameTitle(title, currentYear: currentYear, allowSpacedReleaseName: true) == nil,
+                  sources.filename.map({ comparableStem($0) != comparableStem(title) }) ?? true,
+                  let name = withoutShow(title, show: show).flatMap(sanitized) else { continue }
+            return name
+        }
+        return fileEpisode?.code == code ? fileEpisode?.name : nil
+    }
+
+    /// `Show - Pilot` names the episode `Pilot`; `Show (2020)` names only the show.
+    private static func withoutShow(_ title: String, show: String) -> String? {
+        guard let match = title.range(of: show, options: [.anchored, .caseInsensitive]) else { return title }
+        let rest = title[match.upperBound...]
+        if rest.isEmpty || rest.hasPrefix(" (") { return nil }
+        for separator in [" - ", " – ", " — ", ": "] where rest.hasPrefix(separator) {
+            return String(rest.dropFirst(separator.count))
+        }
+        return title
+    }
+
+    /// Text after a spaced separator names the episode unless it is release
+    /// detail, as in `Show - S01E02 - 1080p WEB-DL.mkv`.
+    private static func labeledEpisodeName(_ suffix: String) -> String? {
+        guard match(labelSeparatorPattern, suffix) != nil else { return nil }
+        let name = String(suffix.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, match(movieReleasePattern, name) == nil,
+              match(movieReleaseTailPattern, name) == nil,
+              !name.contains(where: { "[]{}".contains($0) }) else { return nil }
+        return sanitized(name)
     }
 
     private static func metadataCode(_ sources: Sources) -> String? {
@@ -258,6 +295,7 @@ enum MPVRecentTitle {
         let season: Int
         let episodes: [Int]
         let rangeEnd: Int?
+        let name: String?
 
         var code: String {
             let start = String(format: "S%02d", season)
@@ -450,17 +488,18 @@ enum MPVRecentTitle {
         return nil
     }
 
+    private static func comparableStem(_ text: String) -> String {
+        let path = text as NSString
+        let stem = videoExtensions.contains(path.pathExtension.lowercased())
+            ? path.deletingPathExtension : text
+        return stem.replacingOccurrences(of: #"[ ._-]+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces).lowercased()
+    }
+
     private static func filenameDerivedMovieTitle(_ title: String, filename: String, currentYear: Int) -> String? {
         guard let movieTitle = movieFilenameTitle(filename, currentYear: currentYear),
               movieFilenameTitle(title, currentYear: currentYear, allowSpacedReleaseName: true) == movieTitle,
               sanitized(title) != movieTitle else { return nil }
-        func comparableStem(_ text: String) -> String {
-            let path = text as NSString
-            let stem = videoExtensions.contains(path.pathExtension.lowercased())
-                ? path.deletingPathExtension : text
-            return stem.replacingOccurrences(of: #"[ ._-]+"#, with: " ", options: .regularExpression)
-                .trimmingCharacters(in: .whitespaces).lowercased()
-        }
         let fileStem = comparableStem(filename)
         let titleStem = comparableStem(title)
         guard fileStem == titleStem || fileStem.hasPrefix(titleStem + " ") else { return nil }
@@ -505,7 +544,8 @@ enum MPVRecentTitle {
     private static func parseEpisode(_ text: String, currentYear: Int) -> Episode? {
         guard case .parsed(let episode) = episodeEvidence(text) else { return nil }
         return Episode(show: episode.show.map { displayShow($0, currentYear: currentYear) },
-                       season: episode.season, episodes: episode.episodes, rangeEnd: episode.rangeEnd)
+                       season: episode.season, episodes: episode.episodes, rangeEnd: episode.rangeEnd,
+                       name: episode.name)
     }
 
     /// Release names add a premiere year to separate remakes
@@ -601,6 +641,7 @@ enum MPVRecentTitle {
             if !rest.isEmpty { show = rest }
         }
         return .parsed(Episode(show: show.isEmpty ? nil : show, season: season,
-                               episodes: episodes, rangeEnd: rangeEnd))
+                               episodes: episodes, rangeEnd: rangeEnd,
+                               name: labeledEpisodeName(suffix)))
     }
 }

@@ -1590,28 +1590,31 @@ struct MPVLaunchPersistence {
         private enum CodingKeys: String, CodingKey { case targets, titleSources }
 
         var displayTitle: String? {
-            displayTitle(mode: .smartTitle)
+            MPVRecentTitle.resolved(sourcesWithTargetFilename)
         }
 
-        func displayTitle(mode: MPVRecentTitle.DisplayMode) -> String? {
-            if mode == .filename, let target = targets.first {
-                // Filename mode describes the submitted item, not a file that
-                // mpv happened to accept inside a folder or later in a batch.
-                if target.hasPrefix("/") {
-                    return MPVRecentTitle.sanitized(URL(fileURLWithPath: target).lastPathComponent)
-                }
-                if let url = URL(string: target), MPVProcessManager.isLocalFileURL(url) {
-                    return MPVRecentTitle.sanitized(url.lastPathComponent)
-                }
-                if targets.count > 1 {
-                    return MPVRecentTitle.filename(fromTarget: target).flatMap(MPVRecentTitle.sanitized)
-                }
+        /// The submitted item's name, not a file that mpv happened to accept
+        /// inside a folder or later in a batch.
+        var displayFilename: String? {
+            guard let target = targets.first else { return nil }
+            if target.hasPrefix("/") {
+                return MPVRecentTitle.sanitized(URL(fileURLWithPath: target).lastPathComponent)
             }
+            if let url = URL(string: target), MPVProcessManager.isLocalFileURL(url) {
+                return MPVRecentTitle.sanitized(url.lastPathComponent)
+            }
+            let filename = targets.count > 1
+                ? MPVRecentTitle.filename(fromTarget: target)
+                : sourcesWithTargetFilename.filename
+            return filename.flatMap(MPVRecentTitle.sanitized)
+        }
+
+        private var sourcesWithTargetFilename: MPVRecentTitle.Sources {
             var sources = titleSources?.normalized ?? MPVRecentTitle.Sources()
             if targets.count == 1, sources.filename == nil, let target = targets.first {
                 sources.filename = MPVRecentTitle.filename(fromTarget: target)
             }
-            return MPVRecentTitle.resolved(sources, mode: mode)
+            return sources
         }
 
         init(from decoder: Decoder) throws {
@@ -1670,10 +1673,7 @@ struct MPVLaunchPersistence {
         let history = recentLaunches
         let previous = history.first { $0.targets == cleanedTargets }
         let sources = titleSources?.normalized
-        // A record can supply only a full title, which Short Title never shows.
-        let usableSources = sources.flatMap {
-            (MPVRecentTitle.resolved($0) ?? MPVRecentTitle.resolved($0, mode: .mediaTitle)) == nil ? nil : $0
-        }
+        let usableSources = sources.flatMap { MPVRecentTitle.resolved($0) == nil ? nil : $0 }
         let launch: RecentLaunch
         if historyMode == .reopen, let previous {
             // Load-time title reports can be weaker or belong to a different

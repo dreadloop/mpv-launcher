@@ -384,11 +384,10 @@ struct LaunchPersistenceTests {
         fixture.defaults.set(originalData, forKey: MPVLaunchPersistence.recentLaunchesKey)
         let launches = fixture.store.recentLaunches
         #expect(launches[0].titleSources == .init(mediaTitle: "S01E30", filename: "Example.Show.S01E30.mkv"))
-        #expect(launches[0].displayTitle(mode: .mediaTitle) == "S01E30")
         #expect(launches[0].displayTitle == "Example Show - S01E30")
         // A malformed identity field drops only that field.
         #expect(launches[1].titleSources == .init(mediaTitle: "Pilot", fullTitle: "Example Show - S01E30 - Who Are You?"))
-        #expect(launches[1].displayTitle(mode: .mediaTitle) == "Example Show - S01E30 - Who Are You?")
+        #expect(launches[1].displayTitle == "Example Show - S01E30 - Who Are You?")
         #expect(fixture.defaults.data(forKey: MPVLaunchPersistence.recentLaunchesKey) == originalData)
     }
 
@@ -402,7 +401,6 @@ struct LaunchPersistenceTests {
         )
         fixture.store.store(["test:identity"], titleSources: identity)
         fixture.store.store(["test:plain"], titleSources: .init(mediaTitle: "Plain Movie"))
-        // Short Title never shows a full-title-only record, but Full Title does.
         fixture.store.store(["test:full-only"], titleSources: .init(fullTitle: "Movie (2020)"))
         #expect(fixture.store.recentLaunches.map(\.titleSources) == [
             .init(fullTitle: "Movie (2020)"), .init(mediaTitle: "Plain Movie"), identity

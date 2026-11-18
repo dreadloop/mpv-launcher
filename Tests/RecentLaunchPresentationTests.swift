@@ -69,18 +69,17 @@ struct RecentLaunchPresentationTests {
         #expect(description.subtitle == "example.com/watch")
     }
 
-    @Test("Identity titles label rows in Full and Short Title modes only")
+    @Test("Identity titles label rows with their full name")
     func identityTitleRows() {
         let launch = MPVLaunchPersistence.RecentLaunch(
             targets: ["https://example.com/Example.Show.S01E02.mkv?token=secret"],
             titleSources: .init(mediaTitle: "Pilot", fullTitle: "Example Show - S01E02 - Who Are You?",
                                 shortTitle: "Example Show - S01E02")
         )
-        let full = RecentLaunchPresentation.description(for: launch, mode: .mediaTitle)
-        #expect(full.title == "Example Show - S01E02 - Who Are You?")
-        #expect(full.subtitle == "example.com/Example.Show.S01E02.mkv")
-        #expect(RecentLaunchPresentation.description(for: launch, mode: .smartTitle).title == "Example Show - S01E02")
-        #expect(RecentLaunchPresentation.description(for: launch, mode: .filename).title == "Example.Show.S01E02.mkv")
+        #expect(RecentLaunchPresentation.description(for: launch) == .init(
+            title: "Example Show - S01E02 - Who Are You?",
+            subtitle: "example.com/Example.Show.S01E02.mkv"
+        ))
     }
 
     @Test("Batch titles retain the submitted item count")
@@ -98,13 +97,13 @@ struct RecentLaunchPresentationTests {
     ])
     func rejectsUnsafeTitle(_ title: String) {
         #expect(MPVRecentTitle.sanitized(title) == nil)
-        for mode in MPVRecentTitle.DisplayMode.allCases {
-            let description = RecentLaunchPresentation.description(for: .init(
-                targets: ["https://example.com/watch?token=secret"],
-                titleSources: .init(mediaTitle: title, filename: title, metadataTitle: title)
-            ), mode: mode)
-            #expect(description == .init(title: "example.com/watch", subtitle: nil))
-        }
+        let launch = MPVLaunchPersistence.RecentLaunch(
+            targets: ["https://example.com/watch?token=secret"],
+            titleSources: .init(mediaTitle: title, filename: title, metadataTitle: title)
+        )
+        #expect(RecentLaunchPresentation.description(for: launch)
+            == .init(title: "example.com/watch", subtitle: nil))
+        #expect(RecentLaunchPresentation.hoverText(for: launch) == "example.com/watch")
     }
 
     @Test("Titles are single-line bounded text")
@@ -163,10 +162,10 @@ struct RecentLaunchPresentationTests {
             .title == "Disclosure Day (2026)")
     }
 
-    @Test("Script titles are shortened independently while preserving stored evidence", arguments: [
-        ("Show - S01E02 - Pilot", "Show - S01E02"),
-        ("Show — S01E02 — Pilot", "Show - S01E02"),
-        ("Show - S01E02-E04 - Pilot", "Show - S01E02-04")
+    @Test("Script titles keep their episode names while preserving stored evidence", arguments: [
+        ("Show - S01E02 - Pilot", "Show - S01E02 - Pilot"),
+        ("Show — S01E02 — Pilot", "Show - S01E02 - Pilot"),
+        ("Show - S01E02-E04 - Pilot", "Show - S01E02-04 - Pilot")
     ])
     func scriptTitles(_ reported: String, _ expected: String) throws {
         let sources = MPVRecentTitle.Sources(mediaTitle: reported)
@@ -196,118 +195,67 @@ struct RecentLaunchPresentationTests {
         #expect(descriptive.displayTitle == "My Extended Edition")
     }
 
-    @Test("Disabling parsing preserves captured episode and movie wording", arguments: [
-        ("Show - S01E02 - Pilot", "Show - S01E02"),
-        ("Show.S01E02.1080p.WEB-DL.mkv", "Show - S01E02"),
-        ("Movie.2020.1080p.BluRay.x264-GROUP.mkv", "Movie (2020)")
-    ])
-    func switchesTitleFormatting(_ captured: String, _ parsed: String) {
-        let sources = MPVRecentTitle.Sources(mediaTitle: captured, metadataTitle: "Embedded title")
-        let launch = MPVLaunchPersistence.RecentLaunch(
-            targets: ["https://example.com/watch?token=secret#chapter"], titleSources: sources
-        )
-        #expect(RecentLaunchPresentation.description(for: launch).title == parsed)
-        #expect(RecentLaunchPresentation.description(for: launch, mode: .mediaTitle)
-            == .init(title: captured, subtitle: "example.com/watch"))
-        #expect(RecentLaunchPresentation.description(for: launch).title == parsed)
-        #expect(launch.titleSources == sources)
+    @Test("Episode labels split before their code so rows can keep it visible")
+    func episodeTitleParts() throws {
+        let parts = try #require(RecentLaunchPresentation.episodeTitleParts("Show (2020) - S01E02-04 - Pilot"))
+        #expect(parts.show == "Show (2020)")
+        #expect(parts.episode == " - S01E02-04 - Pilot")
+        #expect(RecentLaunchPresentation.episodeTitleParts("Movie Title (2026)") == nil)
+        #expect(RecentLaunchPresentation.episodeTitleParts("S01E02 - Pilot") == nil)
     }
 
-    @Test("Unparsed labels keep descriptive titles and use safe source fallbacks")
-    func unparsedSourcePrecedence() {
-        let filename = "Show.S01E02.1080p.mkv"
-        let target = "/tmp/" + filename
-        let sources = MPVRecentTitle.Sources(
-            mediaTitle: "Pilot", filename: filename, metadataTitle: "Embedded Pilot",
-            showName: "Show", season: "1", episode: "2"
-        )
-        let launch = MPVLaunchPersistence.RecentLaunch(targets: [target], titleSources: sources)
-        #expect(launch.displayTitle == "Show - S01E02")
-        #expect(launch.displayTitle(mode: .mediaTitle) == "Pilot")
-        #expect(MPVRecentTitle.resolved(.init(filename: filename, metadataTitle: "Embedded Pilot"),
-            mode: .mediaTitle) == "Embedded Pilot")
-        #expect(MPVRecentTitle.resolved(.init(mediaTitle: "https://example.com/?secret=1", filename: filename),
-            mode: .mediaTitle) == filename)
-        #expect(RecentLaunchPresentation.description(for: .init(targets: [target]), mode: .mediaTitle)
-            == .init(title: filename, subtitle: "/tmp"))
-        #expect(RecentLaunchPresentation.description(for: .init(targets: [target, "test:other"],
-            titleSources: .init(filename: "Accepted.S01E03.mkv")), mode: .mediaTitle)
-            == .init(title: "Accepted.S01E03.mkv", subtitle: "2 items"))
-        #expect(RecentLaunchPresentation.description(for: .init(targets: [target, "test:other"],
-            titleSources: .init(showName: "Show", season: "1", episode: "2")), mode: .mediaTitle)
-            == .init(title: filename, subtitle: "2 items"))
-    }
-
-    @Test("Unparsed titles remain sanitized and bounded before display")
-    func boundsUnparsedTitles() {
-        var sources = MPVRecentTitle.Sources()
-        sources.mediaTitle = "  Pilot\n  Title\t "
-        #expect(MPVRecentTitle.resolved(sources, mode: .mediaTitle) == "Pilot Title")
-        sources.mediaTitle = String(repeating: "漢", count: 300)
-        #expect(MPVRecentTitle.resolved(sources, mode: .mediaTitle)?.count == 200)
-        sources.mediaTitle = String(repeating: "漢", count: 300) + "?token=secret"
-        #expect(MPVRecentTitle.resolved(sources, mode: .mediaTitle) == nil)
-    }
-
-    @Test("Filename mode uses local submitted names even when captured names differ", arguments: [
+    @Test("Hover text adds the submitted filename to the full label", arguments: [
         ("/tmp/Submitted.Movie.2020.1080p.mkv", "Submitted.Movie.2020.1080p.mkv"),
         ("file:///tmp/Playlist%20Name.m3u", "Playlist Name.m3u"),
         ("/tmp/Series Folder", "Series Folder")
     ])
-    func submittedFilenames(_ target: String, _ expected: String) {
+    func hoverNamesSubmittedItem(_ target: String, _ filename: String) {
         let sources = MPVRecentTitle.Sources(mediaTitle: "Pilot", filename: "Accepted.S01E02.mkv",
             showName: "Show", season: "1", episode: "2")
         let launch = MPVLaunchPersistence.RecentLaunch(targets: [target], titleSources: sources)
-        #expect(RecentLaunchPresentation.description(for: launch, mode: .filename)
-            == .init(title: expected, subtitle: "/tmp"))
-        #expect(launch.displayTitle(mode: .mediaTitle) == "Pilot")
-        #expect(launch.displayTitle(mode: .smartTitle) == "Show - S01E02")
+        #expect(RecentLaunchPresentation.description(for: launch)
+            == .init(title: "Show - S01E02 - Pilot", subtitle: "/tmp"))
+        #expect(RecentLaunchPresentation.hoverText(for: launch) == "Show - S01E02 - Pilot\n\(filename)")
         #expect(launch.titleSources == sources)
     }
 
-    @Test("Network filename mode uses safe filenames and redacted URL fallbacks")
-    func networkFilenames() {
+    @Test("Network hover text uses safe filenames and omits a missing or repeated one")
+    func networkHover() {
         let target = "mpv://https://user:password@example.com/watch?token=secret#chapter"
-        let sources = MPVRecentTitle.Sources(mediaTitle: "Descriptive Movie", filename: "Movie.2020.1080p.mkv")
-        let launch = MPVLaunchPersistence.RecentLaunch(targets: [target], titleSources: sources)
-        #expect(RecentLaunchPresentation.description(for: launch, mode: .filename)
-            == .init(title: "Movie.2020.1080p.mkv", subtitle: "mpv://example.com/watch"))
-        #expect(RecentLaunchPresentation.description(for: .init(targets: [target],
-            titleSources: .init(mediaTitle: "Descriptive Movie")), mode: .filename)
-            == .init(title: "mpv://example.com/watch", subtitle: nil))
-        #expect(RecentLaunchPresentation.description(for: .init(targets: [
+        #expect(RecentLaunchPresentation.hoverText(for: .init(targets: [target],
+            titleSources: .init(mediaTitle: "Descriptive Movie", filename: "Movie.2020.1080p.mkv")))
+            == "Descriptive Movie\nMovie.2020.1080p.mkv")
+        #expect(RecentLaunchPresentation.hoverText(for: .init(targets: [target],
+            titleSources: .init(mediaTitle: "Descriptive Movie"))) == "Descriptive Movie")
+        #expect(RecentLaunchPresentation.hoverText(for: .init(targets: [
             "https://example.com/Movie.2020.1080p.mkv?token=secret"
-        ]), mode: .filename).title == "Movie.2020.1080p.mkv")
+        ])) == "Movie (2020)\nMovie.2020.1080p.mkv")
+        #expect(RecentLaunchPresentation.hoverText(for: .init(targets: ["/tmp/Plain"])) == "Plain")
     }
 
-    @Test("Filename batches describe the first submitted target without borrowing accepted metadata")
-    func filenameBatches() {
+    @Test("Batch hover text names the first submitted target, not accepted metadata")
+    func batchHover() {
         let sources = MPVRecentTitle.Sources(mediaTitle: "Accepted Title", filename: "Accepted.mkv")
-        let launch = MPVLaunchPersistence.RecentLaunch(targets: ["/tmp/First.mkv", "/tmp/Second.mkv"],
-            titleSources: sources)
-        #expect(RecentLaunchPresentation.description(for: launch, mode: .filename)
-            == .init(title: "First.mkv", subtitle: "2 items"))
-        let networkBatch = MPVLaunchPersistence.RecentLaunch(targets: [
-            "https://user:password@example.com/watch?token=secret", "/tmp/Second.mkv"
-        ], titleSources: sources)
-        #expect(RecentLaunchPresentation.description(for: networkBatch, mode: .filename)
-            == .init(title: "example.com/watch", subtitle: "2 items"))
-        #expect(RecentLaunchPresentation.description(for: networkBatch, mode: .mediaTitle).title
-            == "Accepted Title")
+        #expect(RecentLaunchPresentation.hoverText(for: .init(
+            targets: ["/tmp/First.mkv", "/tmp/Second.mkv"], titleSources: sources
+        )) == "Accepted Title\nFirst.mkv")
+        #expect(RecentLaunchPresentation.hoverText(for: .init(
+            targets: ["https://user:password@example.com/watch?token=secret", "/tmp/Second.mkv"],
+            titleSources: sources
+        )) == "Accepted Title")
     }
 
-    @Test("Single local rows show the abbreviated folder in every title mode",
-          arguments: MPVRecentTitle.DisplayMode.allCases)
-    func localFolderSubtitle(_ mode: MPVRecentTitle.DisplayMode) {
+    @Test("Single local rows show the abbreviated folder")
+    func localFolderSubtitle() {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         for target in [home + "/Movies/Show/HOME VIDEO.mkv", home + "/Movies/Show/Movie.2020.1080p.mkv"] {
-            #expect(RecentLaunchPresentation.description(for: .init(targets: [target]), mode: mode)
+            #expect(RecentLaunchPresentation.description(for: .init(targets: [target]))
                 .subtitle == "~/Movies/Show")
         }
-        #expect(RecentLaunchPresentation.description(for: .init(targets: ["file:///tmp/Clip%20One.mkv"]), mode: mode)
+        #expect(RecentLaunchPresentation.description(for: .init(targets: ["file:///tmp/Clip%20One.mkv"]))
             .subtitle == "/tmp")
         // Tilde paths are not local targets, so there is no safe folder to show.
-        #expect(RecentLaunchPresentation.description(for: .init(targets: ["~/Movies/clip.mkv"]), mode: mode)
+        #expect(RecentLaunchPresentation.description(for: .init(targets: ["~/Movies/clip.mkv"]))
             .subtitle == nil)
     }
 

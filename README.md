@@ -111,7 +111,6 @@ before sharing a download.
 | Reopen a recent launch | Click a row under **Recently Opened** | — |
 | Reopen the most recent launch | **File → Reopen Most Recent** | <kbd>⌘R</kbd> |
 | Manage recent launches | **Show All** or **File → Recently Opened** | <kbd>⇧⌘R</kbd> |
-| Choose history labels | Document, tag, or wand segment on the Recently Opened page, or **File → History Labels** | <kbd>⇧⌘T</kbd> cycles modes |
 | Copy a recent URL or reveal a local item | Right-click or Control-click a Recently Opened row | — |
 | Forget recent launches | Hover a row and click its ×, or use **Clear History…** on the Recently Opened page | — |
 | Reopen a recent local file or folder | Right-click the launcher's Dock icon, then choose the item | — |
@@ -128,15 +127,11 @@ Right-click or Control-click a **Recently Opened** row to open its batch, copy
 a URL, reveal a file or folder in Finder, or remove the batch from history.
 A successful reopen moves the batch to the top of the list and keeps its stored
 title sources. Failed or canceled
-attempts preserve its position. The three glyphs at the bottom left of the
-Recently Opened page choose
-**Filename** (document), **Full Title** (tag), or **Short Title** (wand).
-Hover over a segment to see its name. Full Title keeps the complete name, such
-as an episode name. Short Title shows a compact label such as `Show - S01E02`
-or `Movie (2020)`. Short Title is the default; your choice
-is remembered and updates existing rows immediately. All modes keep the same
-privacy filters. Network entries without a useful filename retain a redacted
-URL label.
+attempts preserve its position. Rows show the fullest useful name: an mpv
+script's title, then a real title from mpv or the file, then a cleaned filename
+such as `Show - S01E02` or `Movie (2020)`. Long names shorten without hiding an episode code, and
+hovering over a row shows the whole name and the filename. Network entries
+without a useful name keep a redacted URL label.
 For a batch, each target has a numbered submenu
 in its original order.
 **Copy URL** copies the complete stored URL, including any credentials, query

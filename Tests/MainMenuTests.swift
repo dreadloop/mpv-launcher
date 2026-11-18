@@ -59,7 +59,6 @@ struct MainMenuTests {
             "Open URL from Clipboard",
             "Recently Opened",
             "Reopen Most Recent",
-            "History Labels",
             "Close Window"
         ])
         #expect(items.filter { $0.submenu == nil }.dropLast().allSatisfy { $0.target != nil })
@@ -77,17 +76,6 @@ struct MainMenuTests {
         let reopenMostRecent = try #require(items.first { $0.title == "Reopen Most Recent" })
         #expect(reopenMostRecent.keyEquivalent == "r")
         #expect(reopenMostRecent.keyEquivalentModifierMask == [.command])
-        let labelMenu = try #require(items.first { $0.title == "History Labels" }?.submenu)
-        #expect(labelMenu.items.filter { !$0.isSeparatorItem }.map(\.title)
-            == ["Filename", "Full Title", "Short Title", "Next Mode"])
-        for (item, mode) in zip(labelMenu.items.prefix(3), MPVRecentTitle.DisplayMode.allCases) {
-            #expect(item.action == #selector(AppDelegate.selectRecentTitleDisplayMode(_:)))
-            #expect(item.representedObject as? String == mode.rawValue)
-        }
-        let nextMode = try #require(labelMenu.items.last)
-        #expect(nextMode.action == #selector(AppDelegate.cycleRecentTitleDisplayMode(_:)))
-        #expect(nextMode.keyEquivalent == "t")
-        #expect(nextMode.keyEquivalentModifierMask == [.command, .shift])
     }
 
     @Test("Edit menu exposes standard nil-target text actions")
