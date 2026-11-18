@@ -63,7 +63,6 @@ enum MPVPlayerBundle {
     }
 
     static func executable(for mpv: URL, roots: [URL]) throws -> URL {
-        try validateExecutable(mpv)
         var attempts: [PreparationFailure.Attempt] = []
         for root in roots {
             do { return try executable(for: mpv, root: root) }

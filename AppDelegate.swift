@@ -50,12 +50,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         MPVLaunchSession.terminatePendingChildren()
     }
 
-    func application(_ sender: NSApplication, openFiles filenames: [String]) {
-        guard !filenames.isEmpty else { return }
-        showLauncherWindow()
-        viewModel.launch(filenames)
-    }
-
     func application(_ application: NSApplication, open urls: [URL]) {
         guard !urls.isEmpty else { return }
         showLauncherWindow()

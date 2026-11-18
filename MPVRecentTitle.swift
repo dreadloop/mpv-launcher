@@ -61,8 +61,6 @@ enum MPVRecentTitle {
                  fullTitle: fullTitle, shortTitle: shortTitle)
         }
 
-        var isEmpty: Bool { self == Self() }
-
         static func metadata(_ tags: [String: String]) -> Self {
             // Only retain recognised display fields, not arbitrary tags (which
             // can contain URLs, comments, credentials, or very large values).
@@ -351,7 +349,6 @@ enum MPVRecentTitle {
         "mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "wmv", "mpg", "mpeg"
     ]
     private static let nameSeparators = CharacterSet(charactersIn: " ._-–—")
-    private static let releaseSeparators = CharacterSet(charactersIn: " ._-[](){}")
     // Strong evidence can start a release suffix. Edition and language words
     // alone cannot, and four-digit years never belong to the suffix grammar.
     private static let resolutionTokens = #"[0-9]{3,4}x[0-9]{3,4}|480[pi]|576[pi]|720[pi]|1080[pi]|1440[pi]|2160[pi]|4320[pi]|4k|8k|UHD"#

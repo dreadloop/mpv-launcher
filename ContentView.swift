@@ -1123,15 +1123,12 @@ private struct LauncherPage: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 ActionTile("Open File…", systemImage: "folder", action: viewModel.openFilePicker)
-                    .keyboardShortcut("o", modifiers: .command)
                     .help("Choose files or folders to open in mpv")
 
                 ActionTile("Open URL…", systemImage: "link", action: viewModel.showURLInput)
-                    .keyboardShortcut("o", modifiers: [.command, .shift])
                     .help("Enter a URL to open in mpv")
 
                 ActionTile("Paste URL", systemImage: "doc.on.clipboard", action: viewModel.launchURLFromClipboard)
-                    .keyboardShortcut("u", modifiers: .command)
                     .accessibilityHint("Opens the URL on the clipboard in mpv")
                     .help("Open the URL on the clipboard in mpv")
             }
@@ -1620,7 +1617,7 @@ private struct PageFooter<Content: View>: View {
         }
         .controlSize(.large)
         // macOS 26 draws large buttons as capsules by default; match the
-        // rectangular tiles, URL sheet buttons, and segmented control.
+        // rectangular tiles and URL sheet buttons.
         .buttonBorderShape(.roundedRectangle)
         .frame(maxWidth: .infinity)
         .padding(.bottom, 20)
