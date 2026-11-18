@@ -493,6 +493,7 @@ final class LauncherViewModel: ObservableObject {
     func openFilePicker() {
         invalidateRecentAction()
         cancelPendingDrop()
+        dismissInputAlerts()
         inputID = UUID()
         let operationID = inputID
         if let urls = dependencies.chooseFiles(), inputID == operationID, !urls.isEmpty {
@@ -501,15 +502,20 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func showURLInput() {
+        guard !isShowingURLSheet else { return }
         invalidateRecentAction()
         inputID = UUID()
         cancelPendingDrop()
         inputURL = ""
+        dismissInputAlerts()
+        isShowingURLSheet = true
+    }
+
+    private func dismissInputAlerts() {
         clearPendingPartialLaunch()
         isShowingConfigCreationAlert = false
         isShowingConfigDirectoryError = false
         isShowingClearRecentConfirmation = false
-        isShowingURLSheet = true
     }
 
     func launchURLFromClipboard() {
@@ -522,7 +528,7 @@ final class LauncherViewModel: ObservableObject {
                 targets: [],
                 error: MPVLaunchFailure(
                     title: "No URL on clipboard",
-                    message: "Copy a URL, then try Paste URL again.",
+                    message: "Copy a URL, then try again.",
                     details: nil
                 )
             )
@@ -1627,10 +1633,11 @@ private struct RecentLaunchKeyMonitor: NSViewRepresentable {
                 onMove?(.up)
             case 125:
                 onMove?(.down)
+            // A held key must not launch again or keep deleting history.
             case 36, 76:
-                onOpen?()
+                if !event.isARepeat { onOpen?() }
             case 51:
-                onRemove?()
+                if !event.isARepeat { onRemove?() }
             case 53:
                 onEscape?()
             default:
@@ -1940,7 +1947,15 @@ private struct LaunchFailureView: View {
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .onExitCommand(perform: onBack)
+        // No control has focus here, so onExitCommand would never run.
+        .background {
+            Button("", action: onBack)
+                .keyboardShortcut(.cancelAction)
+                .frame(width: 0, height: 0)
+                .opacity(0)
+                .focusable(false)
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -2043,7 +2058,7 @@ private struct URLInputSheet: View {
             }
         }
         .padding(18)
-        .frame(width: 400)
+        .frame(width: 300)
         .onAppear { isURLFieldFocused = true }
     }
 

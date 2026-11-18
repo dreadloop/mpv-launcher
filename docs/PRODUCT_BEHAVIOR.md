@@ -308,7 +308,7 @@ centers its title and message above a fixed Retry/Back footer. Details appear
 in a selectable box sized to their text, up to a scrolling maximum, with a
 floating copy button that briefly shows a checkmark after a successful copy.
 When details are present, a long message truncates in the middle after four
-lines.
+lines. Return and Escape both choose Back.
 
 ### Cancellation
 

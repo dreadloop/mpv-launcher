@@ -48,6 +48,34 @@ struct LauncherRecentListTests {
         #expect(await TestSupport.waitUntil { list.opened == ["/tmp/item-1.mkv"] })
     }
 
+    @Test("Key repeat cannot remove or open more rows")
+    func keyRepeatDoesNotRepeatActions() async throws {
+        let list = try await HostedList(rowCount: 3)
+        defer { list.close() }
+
+        await list.press(.down)
+        await list.press(.backspace, isRepeat: true)
+        await list.press(.returnKey, isRepeat: true)
+        #expect(list.removed.isEmpty && list.opened.isEmpty)
+
+        await list.press(.backspace)
+        await list.press(.backspace, isRepeat: true)
+        #expect(list.removed == ["/tmp/item-0.mkv"])
+    }
+
+    @Test("Escape returns from the failure page")
+    func escapeLeavesFailurePage() async throws {
+        let list = try await HostedList(rowCount: 1)
+        defer { list.close() }
+
+        await list.press(.down)
+        await list.press(.returnKey)
+        #expect(await TestSupport.waitUntil { list.isShowingFailure })
+        try await Task.sleep(nanoseconds: 50_000_000)
+        await list.press(.escape)
+        #expect(await TestSupport.waitUntil { !list.isShowingFailure })
+    }
+
     @Test("Backspace removes the selected row and selects the next one")
     func backspaceAdvances() async throws {
         let list = try await HostedList(rowCount: 3)
@@ -339,11 +367,19 @@ private final class HostedList {
         )
     }
 
+    var isShowingFailure: Bool {
+        if case .failure = model.launchState { return true }
+        return false
+    }
+
     func press(
         _ key: Key,
         in window: NSWindow? = nil,
-        modifiers: NSEvent.ModifierFlags = []
+        modifiers: NSEvent.ModifierFlags = [],
+        isRepeat: Bool = false
     ) async {
+        // SwiftUI matches keyboard shortcuts by character, not key code.
+        let characters = key == .escape ? "\u{1B}" : ""
         let event = NSEvent.keyEvent(
             with: .keyDown,
             location: .zero,
@@ -351,12 +387,19 @@ private final class HostedList {
             timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: (window ?? hostingWindow).windowNumber,
             context: nil,
-            characters: "",
-            charactersIgnoringModifiers: "",
-            isARepeat: false,
+            characters: characters,
+            charactersIgnoringModifiers: characters,
+            isARepeat: isRepeat,
             keyCode: key.rawValue
         )
-        if let event { NSApplication.shared.sendEvent(event) }
+        if let event {
+            // This window is not key, so AppKit would not route a shortcut to it.
+            if key == .escape, window == nil, isShowingFailure {
+                _ = hostingWindow.performKeyEquivalent(with: event)
+            } else {
+                NSApplication.shared.sendEvent(event)
+            }
+        }
         // SwiftUI applies the selection change on its next update.
         try? await Task.sleep(nanoseconds: 30_000_000)
     }

@@ -741,7 +741,7 @@ struct LauncherViewModelTests {
         guard case .failure(_, let error) = model.launchState else {
             Issue.record("Expected the empty-clipboard failure"); return
         }
-        #expect(error.message == "Copy a URL, then try Paste URL again.")
+        #expect(error.message == "Copy a URL, then try again.")
         #expect(!model.copyFailureDetails())
         #expect(writes.count == 2)
     }
@@ -782,6 +782,30 @@ struct LauncherViewModelTests {
             Issue.record("Expected the launcher after Back or Cancel"); return
         }
         #expect(model.recentLaunches == recorder.recentLaunches)
+    }
+
+    @Test("Reopening Open URL keeps the current draft")
+    func openURLKeepsDraft() {
+        let model = LauncherViewModel(dependencies: LaunchRecorder().dependencies())
+        model.showURLInput()
+        model.inputURL = "https://example.com/draft"
+        model.showURLInput()
+        #expect(model.inputURL == "https://example.com/draft")
+        #expect(model.isShowingURLSheet)
+    }
+
+    @Test("The file picker replaces a pending mixed-batch alert")
+    func pickerDismissesMixedBatchAlert() async {
+        let recorder = LaunchRecorder()
+        var dependencies = recorder.dependencies()
+        dependencies.chooseFiles = { nil }
+        let model = LauncherViewModel(dependencies: dependencies)
+        model.launch(["test:valid", "/missing/\(UUID().uuidString)"])
+        #expect(await TestSupport.waitUntil { model.isShowingPartialValidationAlert })
+        model.openFilePicker()
+        #expect(!model.isShowingPartialValidationAlert)
+        model.openRemainingItems()
+        #expect(recorder.launches.isEmpty)
     }
 
     @Test("URL-sheet paste uses the injected clipboard")
