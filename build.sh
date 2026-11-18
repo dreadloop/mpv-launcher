@@ -133,7 +133,7 @@ cp -X Info.plist "${STAGED_BUNDLE}/Contents/Info.plist"
 
 SDK_PATH=$(xcrun --show-sdk-path)
 
-swiftc -O -parse-as-library \
+swiftc -O -whole-module-optimization -parse-as-library \
   -swift-version 6 \
   -sdk "${SDK_PATH}" \
   -target arm64-apple-macosx14.0 \
