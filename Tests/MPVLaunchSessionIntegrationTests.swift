@@ -152,6 +152,45 @@ struct MPVLaunchSessionIntegrationTests {
 
     }
 
+    @Test("A file with no selected audio or video track is not accepted")
+    func demuxerWithoutPlayableTracks() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let target = try validatedTarget("integration://demuxer-without-tracks")
+        var didBecomeReady = false
+        var failure: MPVLaunchFailure?
+        let launched = MPVProcessManager.launch(
+            validatedTargets: [target],
+            executableURL: fixture.rawExecutableURL,
+            playerBundleRoots: [fixture.directoryURL.appendingPathComponent("Players")],
+            persistenceOverride: fixture.persistence,
+            onReady: { didBecomeReady = true }, onFailure: { failure = $0 }
+        )
+        let session = try #require(launched)
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(await TestSupport.waitUntil { failure != nil })
+        #expect(!didBecomeReady)
+        #expect(failure?.details?.contains("no audio or video data played") == true)
+        #expect(fixture.persistence.recentLaunches.isEmpty)
+    }
+
+    @Test("A selected track recovers a load that finished before IPC connected")
+    func selectedTrackRecoversEarlyLoad() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var didBecomeReady = false
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL, targets: ["integration://loaded-before-connection"],
+            environment: fixture.environment, onReady: { _ in didBecomeReady = true },
+            onFailure: { _ in Issue.record("Unexpected failure") }
+        )
+        try session.start()
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(await TestSupport.waitUntil { didBecomeReady })
+    }
+
     @Test("Retains a failed entry until idle and surfaces diagnostics")
     func allFailedLaunch() async throws {
         let fixture = try Fixture()

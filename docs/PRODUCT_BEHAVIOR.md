@@ -213,8 +213,8 @@ until the child exits or its termination grace task finishes.
 
 ### Success
 
-A `file-loaded` event or successful `file-format` probe proves that mpv accepted
-a target. After that:
+A `file-loaded` event or a selected audio or video track proves that mpv accepted
+a target. An opened file with neither, such as a subtitle-only file, is not accepted. After that:
 
 - a visible layer-zero mpv window completes the launch immediately;
 - otherwise a 750 ms fallback completes it for audio-only targets and

@@ -80,7 +80,7 @@ private func receiveMonitoringRequests(from descriptor: Int32) -> Bool {
     _ = setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
     var data = Data()
     var buffer = [UInt8](repeating: 0, count: 4096)
-    while data.filter({ $0 == 10 }).count < 19, data.count < 16_384 {
+    while data.filter({ $0 == 10 }).count < 20, data.count < 16_384 {
         let count = Darwin.read(descriptor, &buffer, buffer.count)
         guard count > 0 else { return false }
         data.append(buffer, count: count)
@@ -106,7 +106,8 @@ private func receiveMonitoringRequests(from descriptor: Int32) -> Bool {
         "observe_property 14 metadata/by-key/episodenumber",
         "observe_property 15 metadata/by-key/episode",
         "observe_property 16 user-data/media-identity",
-        "get_property file-format", "get_property idle-active", "observe_property 1 idle-active"
+        "get_property current-tracks/video/id", "get_property current-tracks/audio/id",
+        "get_property idle-active", "observe_property 1 idle-active"
     ])
 }
 
@@ -202,6 +203,17 @@ case "integration://stubborn":
         try? Data().write(to: URL(fileURLWithPath: record + ".ready"))
     }
     while true { pause() }
+case "integration://demuxer-without-tracks":
+    // Real mpv opens a subtitle-only file, selects no audio or video, then fails.
+    send([
+        #"{"request_id":1,"error":"property unavailable"}"#,
+        #"{"request_id":3,"error":"property unavailable"}"#,
+        #"{"event":"start-file"}"#,
+        #"{"event":"end-file","reason":"error","file_error":"no audio or video data played"}"#
+    ], to: client)
+    exit(2)
+case "integration://loaded-before-connection":
+    send([#"{"request_id":1,"error":"property unavailable"}"#, #"{"request_id":3,"error":"success","data":1}"#], to: client)
 case "integration://immediate-success":
     send([#"{"event":"file-loaded"}"#], to: client)
     exit(0)

@@ -316,7 +316,8 @@ The actual socket is created by mpv. A detached task retries connecting every
 
 1. requests warning and error `log-message` events;
 2. observes `media-title` and `filename` for recent-launch labels;
-3. probes `file-format` to recover a load that completed before connection;
+3. probes the selected video and audio tracks to recover a load that completed
+   before connection;
 4. probes `idle-active` to recover an early all-failed state;
 5. observes future `idle-active` changes;
 6. observes whitelisted `metadata/by-key/<key>` display tags, without requesting
@@ -342,8 +343,9 @@ became false.
 
 ### Success detection
 
-An IPC `file-loaded` event or successful `file-format` probe sets
-`didLoadFile`. Only then does the app start polling the on-screen window list.
+An IPC `file-loaded` event or a selected audio or video track sets
+`didLoadFile`. The probe does not use `file-format`, which mpv can report for a
+file that never gets a playable track. Only then does the app start polling the on-screen window list.
 This avoids global window polling while a slow network target is loading.
 
 Success completes on the first of:

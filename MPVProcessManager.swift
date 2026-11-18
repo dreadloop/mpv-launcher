@@ -451,8 +451,9 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     }
 
     private enum IPCRequestID {
-        static let fileFormatProbe = 1
+        static let videoTrackProbe = 1
         static let idleStateProbe = 2
+        static let audioTrackProbe = 3
     }
 
     private enum IPCObserverID {
@@ -959,9 +960,15 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             [
                 "command": ["observe_property", IPCObserverID.filename, "filename"]
             ],
+            // Do not probe file-format: mpv reports it once a demuxer opens,
+            // even for a file that then fails with no playable track.
             [
-                "command": ["get_property", "file-format"],
-                "request_id": IPCRequestID.fileFormatProbe
+                "command": ["get_property", "current-tracks/video/id"],
+                "request_id": IPCRequestID.videoTrackProbe
+            ],
+            [
+                "command": ["get_property", "current-tracks/audio/id"],
+                "request_id": IPCRequestID.audioTrackProbe
             ],
             [
                 "command": ["get_property", "idle-active"],
@@ -1153,11 +1160,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             return nil
         }
 
-        if event["request_id"] as? Int == IPCRequestID.fileFormatProbe {
-            if event["error"] as? String == "success" {
-                return .fileLoaded
-            }
-            return nil
+        if let requestID = event["request_id"] as? Int,
+           requestID == IPCRequestID.videoTrackProbe || requestID == IPCRequestID.audioTrackProbe {
+            return event["error"] as? String == "success" && event["data"] is NSNumber
+                ? .fileLoaded : nil
         }
 
         // mpv leaves idle before loading a submitted playlist. Before any

@@ -9,12 +9,10 @@ struct MPVIPCEventParsingTests {
         #expect(parse(#"{"event":"file-loaded"}"#) == .fileLoaded)
     }
 
-    @Test("Recognizes a successful file-format probe")
-    func parsesFileFormatProbe() {
-        #expect(
-            parse(#"{"request_id":1,"error":"success","data":"matroska"}"#)
-                == .fileLoaded
-        )
+    @Test("A selected audio or video track recovers an early load", arguments: [1, 3])
+    func parsesSelectedTrackProbe(_ requestID: Int) {
+        #expect(parse(#"{"request_id":\#(requestID),"error":"success","data":1}"#) == .fileLoaded)
+        #expect(parse(#"{"request_id":\#(requestID),"error":"success","data":null}"#) == nil)
     }
 
     @Test("Recognizes idle probe and observed idle state")
