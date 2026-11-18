@@ -426,6 +426,18 @@ invalidates pending reveals. Other alerts, including the clear confirmation,
 prevent recent target actions.
 Menus never read or resolve shortcuts.
 
+The launcher's Dock menu lists recent local files and folders through the macOS
+recent-documents list, including while the app isn't running. After mpv accepts
+a batch, its local items join that list with the first item on top; URLs and
+resolved `.webloc` targets don't appear. Failed and canceled launches add
+nothing. macOS limits the list to its recent-items count, which is 10 by default,
+and omits items it can't find. Choosing an item submits it as a new one-item
+batch, like **Open With**. Removing a **Recently Opened** batch with local items
+rebuilds the list from the remaining history, and **Clear History** empties it.
+A batch that ages out of the 25-batch history stays listed until newer items
+displace it or the list is rebuilt. History from before this feature enters the
+list only at the next rebuild.
+
 The stored values are local but not redacted. They may include private paths,
 URL query strings, fragments, credentials, or access tokens. Labels on the
 **Recently Opened** page omit URL credentials, queries, and fragments.

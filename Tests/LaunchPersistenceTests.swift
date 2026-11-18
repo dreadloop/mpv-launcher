@@ -123,6 +123,69 @@ struct LaunchPersistenceTests {
         #expect(fixture.defaults.object(forKey: MPVLaunchPersistence.recentLaunchesKey) == nil)
     }
 
+    @Test("An accepted batch adds only its local items, first item first")
+    @MainActor
+    func addsAcceptedLocalItemsToRecentDocuments() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        fixture.store.store([
+            "/media/one.mp4",
+            "https://example.com/video?token=private",
+            "file:///media/two.mp4",
+            "/media/one.mp4"
+        ])
+
+        #expect(fixture.documents.added == [[
+            URL(fileURLWithPath: "/media/one.mp4"),
+            URL(fileURLWithPath: "/media/two.mp4")
+        ]])
+        #expect(fixture.documents.replaced.isEmpty)
+    }
+
+    @Test("Removing a local batch rebuilds recent documents from remaining history")
+    @MainActor
+    func removalRebuildsRecentDocuments() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        fixture.store.store(["/media/old.mp4", "/media/shared.mp4"])
+        fixture.store.store(["https://example.com/video"])
+        fixture.store.store(["/media/shared.mp4", "/media/new.mp4"])
+        fixture.store.store(["/media/removed.mp4"])
+
+        fixture.store.remove(.init(targets: ["/media/removed.mp4"]))
+
+        #expect(fixture.documents.replaced == [[
+            URL(fileURLWithPath: "/media/shared.mp4"),
+            URL(fileURLWithPath: "/media/new.mp4"),
+            URL(fileURLWithPath: "/media/old.mp4")
+        ]])
+    }
+
+    @Test("Removing a URL leaves recent documents alone")
+    @MainActor
+    func urlRemovalKeepsRecentDocuments() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        fixture.store.store(["/media/one.mp4"])
+        fixture.store.store(["https://example.com/video"])
+
+        fixture.store.remove(.init(targets: ["https://example.com/video"]))
+
+        #expect(fixture.documents.replaced.isEmpty)
+    }
+
+    @Test("Clearing history empties recent documents")
+    @MainActor
+    func clearingEmptiesRecentDocuments() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        fixture.store.store(["/media/one.mp4"])
+
+        fixture.store.clear()
+
+        #expect(fixture.documents.replaced == [[]])
+    }
+
     @Test("Clearing purges obsolete private targets without reading or migrating them", arguments: [false, true])
     @MainActor
     func clearsObsoletePrivateTargets(_ hasCurrentHistory: Bool) throws {
@@ -353,16 +416,30 @@ struct LaunchPersistenceTests {
     }
 
     @MainActor
+    private final class RecentDocumentsRecorder {
+        var added: [[URL]] = []
+        var replaced: [[URL]] = []
+    }
+
+    @MainActor
     private struct Fixture {
         let suiteName: String
         let defaults: UserDefaults
         let store: MPVLaunchPersistence
+        let documents = RecentDocumentsRecorder()
 
         init() throws {
             suiteName = "MPVLauncherTests.\(UUID().uuidString)"
             defaults = try #require(UserDefaults(suiteName: suiteName))
             defaults.removePersistentDomain(forName: suiteName)
-            store = MPVLaunchPersistence(defaults: defaults)
+            let documents = documents
+            store = MPVLaunchPersistence(
+                defaults: defaults,
+                recentDocuments: MPVRecentDocumentList(
+                    add: { documents.added.append($0) },
+                    replace: { documents.replaced.append($0) }
+                )
+            )
         }
 
         func cleanup() {

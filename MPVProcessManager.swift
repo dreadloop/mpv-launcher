@@ -1527,6 +1527,44 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
 }
 
+/// The system list behind a pinned app's Dock menu, which the Dock shows even
+/// while the launcher isn't running. URLs are ordered newest first.
+@MainActor
+struct MPVRecentDocumentList {
+    var add: @MainActor ([URL]) -> Void
+    var replace: @MainActor ([URL]) -> Void
+
+    static let system = Self(add: addToSystemList, replace: replaceSystemList)
+
+    private static var replacement: Task<Void, Never>?
+
+    private static func addToSystemList(_ urls: [URL]) {
+        let controller = NSDocumentController.shared
+        for url in urls.prefix(controller.maximumRecentDocumentCount).reversed() {
+            controller.noteNewRecentDocumentURL(url)
+        }
+    }
+
+    private static func replaceSystemList(_ urls: [URL]) {
+        replacement?.cancel()
+        replacement = nil
+        let controller = NSDocumentController.shared
+        controller.clearRecentDocuments(nil)
+        guard !urls.isEmpty else { return }
+        // AppKit has no call to remove one item, and it finishes clearing
+        // asynchronously: items added right after a clear can disappear.
+        replacement = Task { @MainActor in
+            var attempts = 0
+            while !controller.recentDocumentURLs.isEmpty, attempts < 200 {
+                attempts += 1
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            guard !Task.isCancelled else { return }
+            addToSystemList(urls)
+        }
+    }
+}
+
 @MainActor
 struct MPVLaunchPersistence {
     enum HistoryMode: Equatable, Sendable {
@@ -1585,6 +1623,25 @@ struct MPVLaunchPersistence {
     }
 
     let defaults: UserDefaults
+    // Only the app's own store publishes to the system list. Tests and other
+    // isolated stores must not touch the user's Dock menu.
+    var recentDocuments: MPVRecentDocumentList?
+
+    init(defaults: UserDefaults, recentDocuments: MPVRecentDocumentList? = nil) {
+        self.defaults = defaults
+        self.recentDocuments = recentDocuments
+    }
+
+    /// Local items in newest-first order. URLs and resolved `.webloc` targets
+    /// have no place in the system list, which holds only files and folders.
+    static func recentDocumentURLs(in launches: [RecentLaunch]) -> [URL] {
+        var seen = Set<URL>()
+        return launches.flatMap(\.targets).compactMap { target in
+            guard case .reveal(let url) = RecentTargetAction.classify(target),
+                  seen.insert(url).inserted else { return nil }
+            return url
+        }
+    }
 
     var recentLaunches: [RecentLaunch] {
         if let data = defaults.data(forKey: Self.recentLaunchesKey),
@@ -1630,14 +1687,18 @@ struct MPVLaunchPersistence {
         }
         let updated = [launch] + history.filter { $0.targets != cleanedTargets }
         write(Array(updated.prefix(Self.maximumRecentLaunchCount)))
+        recentDocuments?.add(Self.recentDocumentURLs(in: [launch]))
     }
 
     func remove(_ launch: RecentLaunch) {
         write(recentLaunches.filter { $0.targets != launch.targets })
+        guard !Self.recentDocumentURLs(in: [launch]).isEmpty else { return }
+        recentDocuments?.replace(Self.recentDocumentURLs(in: recentLaunches))
     }
 
     func clear() {
         defaults.removeObject(forKey: Self.recentLaunchesKey)
+        recentDocuments?.replace([])
         // Delete private residue without restoring obsolete reads or migration.
         defaults.removeObject(forKey: "lastMPVLaunchTarget")
         defaults.removeObject(forKey: "lastMPVLaunchTargets")
@@ -1684,7 +1745,7 @@ enum MPVProcessManager {
 
     private nonisolated static let maximumWeblocSize = 1_048_576
     private static var persistence: MPVLaunchPersistence {
-        MPVLaunchPersistence(defaults: .standard)
+        MPVLaunchPersistence(defaults: .standard, recentDocuments: .system)
     }
 
     static var recentLaunches: [MPVLaunchPersistence.RecentLaunch] {

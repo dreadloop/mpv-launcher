@@ -318,6 +318,7 @@ Use the rows related to the code you changed:
 | Title lifecycle | Launch a failed entry followed by an episode, then a playlist that advances immediately after its first accepted item | Failed/next entries cannot supply the accepted item's title evidence; complete targets still persist |
 | Removed history metadata | Inspect a current-format batch with only an old `title` field, then one with `titleSources` | The old field is ignored; sources still supply labels; targets and order remain intact; new records omit `title` |
 | Recent privacy | Launch a URL containing sensitive components and inspect **Recently Opened** | The stored URL reopens exactly; its label omits credentials, query, and fragment |
+| Dock recent documents | With the launcher pinned, open a local file and a URL, quit, then right-click the Dock icon and choose the file; afterward remove its **Recently Opened** row, then use **Clear History** | Only the file is listed, including while the app isn't running; choosing it opens it in mpv; removal and clearing take it out of the menu |
 | Config directory | Test with `~/.config/mpv` present | Finder opens it |
 | Missing config | Test without that directory in an isolated account | App asks before creation |
 | Finder integration | Use **Open With** on a media file | Existing/new launcher window handles the file |

@@ -539,6 +539,15 @@ The main-window shortcut reloads the collection and opens its newest batch
 through the same path. Individual removal rewrites the bounded collection;
 clearing removes the history key and obsolete single-launch keys.
 
+The app's store also publishes local targets to `NSDocumentController`'s recent
+documents through `MPVRecentDocumentList`, which supplies the Dock menu while
+the launcher isn't running. Accepted launches only add items, and those writes
+survive the immediate termination after handoff. AppKit can't remove one item,
+so removal clears the list and adds the remaining history. Clearing finishes
+asynchronously and can drop items added right after it, so the rebuild waits
+until the list reads empty. Stores created without the list, including tests,
+never touch the user's Dock menu.
+
 Recent row context menus live in `ContentView.swift`. The pure
 `RecentTargetAction` classifier distinguishes local paths and file URLs from non-file
 URLs without filesystem reads or shortcut resolution. Local actions require an

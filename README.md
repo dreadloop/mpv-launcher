@@ -114,6 +114,7 @@ before sharing a download.
 | Choose history labels | Document, tag, or wand segment on the Recently Opened page, or **File → History Labels** | <kbd>⇧⌘T</kbd> cycles modes |
 | Copy a recent URL or reveal a local item | Right-click or Control-click a Recently Opened row | — |
 | Forget recent launches | Hover a row and click its ×, or use **Clear History…** on the Recently Opened page | — |
+| Reopen a recent local file or folder | Right-click the launcher's Dock icon, then choose the item | — |
 
 You can also:
 
@@ -201,6 +202,10 @@ queries, and fragments. Remove one entry from the **Recently Opened** page, or
 use **Clear History** there to remove the entire history. Labels use captured
 title sources when available, otherwise a filename or redacted target label.
 Older title-only metadata is ignored.
+
+Accepted local files and folders also enter the macOS recent-documents list
+that the Dock menu shows. Removing an entry or clearing history updates that
+list too.
 
 While a launch is pending, mpv Launcher keeps a small in-memory tail of mpv
 warning and error messages. It displays that text only if the launch fails and
