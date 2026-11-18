@@ -65,4 +65,92 @@ struct MPVLaunchEnvironmentTests {
         #expect(!session.isProcessRunning)
         #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
+
+    @Test("A child started from / runs in the home folder")
+    func movesChildOutOfRoot() async throws {
+        let fixture = try WorkingDirectoryFixture()
+        defer { fixture.remove() }
+        let lines = try await fixture.childLines(inherited: "/", home: fixture.home.path)
+        #expect(lines.contains("CWD=\(try Self.physicalPath(fixture.home.path))"))
+        #expect(lines.contains("PWD=\(fixture.home.path)"))
+    }
+
+    @Test("A child started from / stays there without a usable home folder",
+          arguments: [HomeCase.missing, .file, .relative, .unset])
+    func keepsRootWithoutUsableHome(_ homeCase: HomeCase) async throws {
+        let fixture = try WorkingDirectoryFixture()
+        defer { fixture.remove() }
+        let current = FileManager.default.currentDirectoryPath
+        let lines = try await fixture.childLines(inherited: "/", home: fixture.path(for: homeCase))
+        #expect(lines.contains("CWD=\(try Self.physicalPath(current))"))
+    }
+
+    @Test("A child started elsewhere keeps that directory")
+    func keepsOtherWorkingDirectory() async throws {
+        let fixture = try WorkingDirectoryFixture()
+        defer { fixture.remove() }
+        let current = FileManager.default.currentDirectoryPath
+        let lines = try await fixture.childLines(inherited: current, home: fixture.home.path)
+        #expect(lines.contains("CWD=\(try Self.physicalPath(current))"))
+    }
+
+    enum HomeCase: Sendable, CaseIterable {
+        case missing, file, relative, unset
+    }
+
+    private static func physicalPath(_ path: String) throws -> String {
+        let resolved = try #require(realpath(path, nil))
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+
+    /// Runs a script through the real `Process` boundary. It exits without
+    /// loading anything, so its output arrives in the failure details.
+    private struct WorkingDirectoryFixture {
+        let directory: URL
+        let home: URL
+        let executable: URL
+
+        init() throws {
+            directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("MPVWorkingDirectory-\(UUID().uuidString)")
+            home = directory.appendingPathComponent("home")
+            executable = directory.appendingPathComponent("print-directory")
+            try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+            try Data("#!/bin/sh\necho \"CWD=$(/bin/pwd -P)\"\necho \"PWD=$PWD\"\n".utf8).write(to: executable)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        }
+
+        func path(for homeCase: HomeCase) -> String? {
+            switch homeCase {
+            case .missing: directory.appendingPathComponent("missing").path
+            case .file: executable.path
+            case .relative: "home"
+            case .unset: nil
+            }
+        }
+
+        @MainActor
+        func childLines(inherited: String, home: String?) async throws -> Set<String> {
+            var environment = ProcessInfo.processInfo.environment
+            environment["HOME"] = home
+            var failure: MPVLaunchFailure?
+            let session = try MPVLaunchSession(
+                executableURL: executable,
+                targets: ["test:working-directory"],
+                environment: environment,
+                currentDirectoryPath: inherited,
+                onReady: { _ in },
+                onFailure: { failure = $0 }
+            )
+            defer { session.cancelForApplicationTermination() }
+            try session.start()
+            #expect(await TestSupport.waitUntil { failure != nil })
+            return Set(try #require(failure?.details).components(separatedBy: .newlines))
+        }
+
+        func remove() {
+            try? FileManager.default.removeItem(at: directory)
+        }
+    }
 }

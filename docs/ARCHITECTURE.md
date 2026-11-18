@@ -205,6 +205,10 @@ on the app process's `PATH`. The child environment prepends common Homebrew
 environment.
 `childSearchPath` omits empty inherited components, including a missing or empty
 `PATH`, so helper lookup never implicitly searches the working directory.
+`MPVLaunchSession` replaces an inherited `/` with `HOME` and updates `PWD` to
+match, because mpv's `working-directory` property prefers `PWD`. It passes no
+`--screenshot-dir`, which would override the user's configuration. See the
+[launch contract](PRODUCT_BEHAVIOR.md#launch-lifecycle).
 
 `MPVPlayerBundle` provides a persistent, minimal `mpv.app` under
 `~/Library/Application Support/MPV Launcher Players/<path-and-metadata-hash>/`.

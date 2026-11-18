@@ -269,6 +269,7 @@ Use the rows related to the code you changed:
 | Keyboard focus | With macOS keyboard navigation on, Tab through the launcher tiles, **Clear History…**, recent rows and their remove controls, and the failure copy button | No control shows a focus ring when the window opens; after the first Tab, each control shows a visible ring; Space activates it; clicking empty space, including inside the recent panel, or the title bar clears the ring; the window still drags by its title bar |
 | Standard menus | Use ⌘W, ⌘M, ⌘H, ⌥⌘H, **Show All**, and **Window → Bring All to Front** | Standard AppKit behavior; ⌘W closes the window and quits the app |
 | File input | Pick one readable media file | One mpv process starts; launcher closes after acceptance |
+| Screenshot location | With no `screenshot-dir` or pseudo-GUI mode in a disposable mpv configuration, open the app from Finder, launch a video, and press `s` | The screenshot saves in the home folder |
 | Batch input | Pick multiple valid files | Original order is preserved in one mpv playlist |
 | Mixed batch | Submit one valid and one missing path | Prompt names the invalid item; **Open Remaining** launches only the valid item |
 | All-invalid batch | Submit only missing paths | No mpv process starts; a failure is shown |

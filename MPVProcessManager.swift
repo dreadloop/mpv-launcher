@@ -551,6 +551,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         executableURL: URL,
         targets: [String],
         environment: [String: String],
+        currentDirectoryPath: String = FileManager.default.currentDirectoryPath,
         captureIdentity: @escaping @MainActor (pid_t) -> MPVChildIdentity? = { MPVChildIdentity.capture(pid: $0) },
         signalChild: @escaping SignalChild = { $0.send($1) },
         windowIsVisible: @escaping @MainActor (pid_t) -> Bool = { MPVLaunchSession.hasVisibleWindow(processIdentifier: $0) },
@@ -595,6 +596,13 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         // Its executable bundle path establishes the separate macOS identity.
         childEnvironment.removeValue(forKey: "__CFBundleIdentifier")
         childEnvironment.removeValue(forKey: "XPC_SERVICE_NAME")
+        if let directory = Self.childWorkingDirectory(
+            inherited: currentDirectoryPath, home: environment["HOME"]
+        ) {
+            process.currentDirectoryURL = directory
+            // mpv's working-directory property prefers PWD over the real directory.
+            childEnvironment["PWD"] = directory.path
+        }
         process.environment = childEnvironment
         // mpv reports some startup errors on stdout (including option errors),
         // and native runtime failures may use stderr. Both share one bound.
@@ -607,6 +615,21 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         // observing session is retained by its watcher until explicit cleanup.
         Darwin.unlink(ipcURL.path)
         Darwin.rmdir(ipcDirectoryURL.path)
+    }
+
+    /// LaunchServices starts apps in the read-only `/`, where mpv cannot save
+    /// screenshots by default. A command-line `--screenshot-dir` would override
+    /// the user's config, so move the child instead. An unusable home keeps the
+    /// inherited directory because an invalid one would stop mpv from starting.
+    private static func childWorkingDirectory(inherited: String, home: String?) -> URL? {
+        guard inherited == "/", let home, home.hasPrefix("/"), home != "/" else { return nil }
+        let fileManager = FileManager.default
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: home, isDirectory: &isDirectory),
+              isDirectory.boolValue,
+              fileManager.isExecutableFile(atPath: home)
+        else { return nil }
+        return URL(fileURLWithPath: home, isDirectory: true)
     }
 
     private static func describe(_ targets: [String]) -> String {

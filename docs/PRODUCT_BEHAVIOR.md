@@ -217,6 +217,12 @@ load observation, cancellation, and the five-second startup deadline continue
 to run when the app is not frontmost. Cancellation keeps a separate activity
 until the child exits or its termination grace task finishes.
 
+macOS starts apps opened from Finder or the Dock in `/`, which is read-only. In
+that case mpv starts in the home folder, so screenshots save there unless the
+mpv configuration sets `screenshot-dir` or pseudo-GUI mode. If the launcher
+started anywhere else, or the home folder is unusable, mpv inherits the
+launcher's working directory.
+
 ### Success
 
 A `file-loaded` event or a selected audio or video track proves that mpv accepted
