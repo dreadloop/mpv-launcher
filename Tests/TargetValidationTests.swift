@@ -20,6 +20,19 @@ struct TargetValidationTests {
         #expect(target.resolved == file.path)
     }
 
+    @Test("Exact paths and file URLs keep a filename's trailing space")
+    @MainActor
+    func preservesTrailingSpaceInFilename() throws {
+        let directory = try TestSupport.temporaryDirectory()
+        defer { TestSupport.removeTemporaryItem(directory) }
+        let spaced = directory.appendingPathComponent("movie.mkv ")
+        try Data("spaced".utf8).write(to: spaced)
+        try Data("plain".utf8).write(to: directory.appendingPathComponent("movie.mkv"))
+
+        #expect(try #require(try success(MPVProcessManager.validatedTarget(spaced.path))).resolved == spaced.path)
+        #expect(try #require(try success(MPVProcessManager.validatedTarget(spaced.absoluteString))).resolved == spaced.path)
+    }
+
     @Test("Accepts local file URL schemes and authorities without losing spaces",
           arguments: ["file", "FILE", "FiLe"])
     func localFileURLVariants(_ scheme: String) throws {

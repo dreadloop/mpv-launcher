@@ -120,10 +120,12 @@ is checked serially and stops before checking further items after cancellation.
 Raw null characters, including decoded nulls in file URLs and shortcut values,
 are rejected before filesystem/process use. Other rules run in this order:
 
-1. Trim surrounding whitespace and newlines.
+1. Keep an absolute path unchanged if that exact directory entry exists.
+   Otherwise, trim surrounding whitespace and newlines.
 2. Convert a valid file URL to a path, accepting scheme capitalization and
    requiring an absolute path with an empty or `localhost` host. Reject other
-   hosts, credentials, and ports rather than discarding them.
+   hosts, credentials, and ports rather than discarding them. Whitespace decoded
+   from the URL stays in the filename.
 3. Expand a leading `~/`.
 4. If the normalized value ends in `.webloc` (case-insensitive) and points to an
    existing non-directory, resolve its `URL` property. Apply the same file-URL

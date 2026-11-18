@@ -1835,9 +1835,14 @@ enum MPVProcessManager {
         let input = target.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !target.contains("\0") else { return .failure(Self.invalidNULTarget) }
         let normalized: String
-        switch localFileTarget(input) {
-        case .success(let value): normalized = normalizedTarget(value)
-        case .failure(let failure): return .failure(failure)
+        if let exactPath = existingAbsolutePath(target) {
+            normalized = exactPath
+        } else {
+            switch localFileTarget(input) {
+            // A decoded file URL is exact; whitespace in it belongs to the name.
+            case .success(let value): normalized = value == input ? normalizedTarget(input) : value
+            case .failure(let failure): return .failure(failure)
+            }
         }
         guard !normalized.contains("\0") else { return .failure(Self.invalidNULTarget) }
         // Dock entries for URLs are shortcuts without the extension.
@@ -1938,6 +1943,14 @@ enum MPVProcessManager {
             ))
         }
         return .success(trimmedURL)
+    }
+
+    /// Picker, Finder, and history paths are exact. Typed or dropped text that
+    /// does not name an entry as written still gets normal trimming.
+    private nonisolated static func existingAbsolutePath(_ target: String) -> String? {
+        guard target.hasPrefix("/") else { return nil }
+        var info = stat()
+        return Darwin.lstat(target, &info) == 0 ? target : nil
     }
 
     /// A regular file read may return fewer bytes than requested without EOF.
