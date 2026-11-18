@@ -453,4 +453,13 @@ struct MPVRecentTitleTests {
         }
         #expect(elapsed < .milliseconds(250))
     }
+
+    @Test("Title words and resolutions are not read as episode codes", arguments: [
+        ("10x10.2018.1080p.WEB-DL.mkv", "10x10 (2018)"),
+        ("Movie.2020.1920x1080.x264.mkv", "Movie (2020)"),
+        ("Samsung S21 Edge Review.mp4", "Samsung S21 Edge Review")
+    ])
+    func avoidsFalseEpisodeCodes(_ filename: String, _ expected: String) {
+        #expect(MPVRecentTitle.resolved(.init(mediaTitle: filename, filename: filename)) == expected)
+    }
 }

@@ -252,7 +252,7 @@ enum MPVRecentTitle {
         _ sources: Sources, show: String, code: String, fileEpisode: Episode?, currentYear: Int
     ) -> String? {
         for title in [sources.metadataTitle, sources.mediaTitle].compactMap({ $0 }) {
-            guard case .absent = episodeEvidence(title), match(anyEpisodePattern, title) == nil,
+            guard case .absent = episodeEvidence(title), !hasEpisodeMarker(title),
                   !hasMediaExtension(title),
                   movieFilenameTitle(title, currentYear: currentYear, allowSpacedReleaseName: true) == nil,
                   sources.filename.map({ comparableStem($0) != comparableStem(title) }) ?? true,
@@ -321,7 +321,10 @@ enum MPVRecentTitle {
     // Read the entire numeric token before applying bounds. A regex restricted
     // to valid widths can otherwise accept the prefix of a malformed token.
     private static let episodeStartPattern = try! NSRegularExpression(pattern:
-        #"(?i)(?<![\p{L}\p{N}])(?:S([0-9]+)[ ._-]*E([0-9]*)|([0-9]+)x([0-9]+))"#)
+        #"(?i)(?<![\p{L}\p{N}])(?:S([0-9]+)[ ._-]*E([0-9]+|(?!\p{L}))|([0-9]+)x([0-9]+))"#)
+    // A leading NxM followed by a year names a title, as in 10x10.2018.
+    private static let dimensionTitlePattern = try! NSRegularExpression(pattern:
+        #"(?i)^[0-9]{1,2}x[0-9]{2,3}(?=[ ._(\[-]+(?:19|20)[0-9]{2}(?![0-9]))"#)
     private static let repeatedEpisodePattern = try! NSRegularExpression(pattern: #"(?i)^[ ._]*([ex])([0-9]+)"#)
     private static let alternateRangePattern = try! NSRegularExpression(pattern: #"(?i)^-([0-9]+)x([0-9]+)"#)
     private static let episodeRangePattern = try! NSRegularExpression(pattern: #"(?i)^-E?([0-9]+)"#)
@@ -351,7 +354,7 @@ enum MPVRecentTitle {
     private static let releaseSeparators = CharacterSet(charactersIn: " ._-[](){}")
     // Strong evidence can start a release suffix. Edition and language words
     // alone cannot, and four-digit years never belong to the suffix grammar.
-    private static let resolutionTokens = #"480[pi]|576[pi]|720[pi]|1080[pi]|1440[pi]|2160[pi]|4320[pi]|4k|8k|UHD"#
+    private static let resolutionTokens = #"[0-9]{3,4}x[0-9]{3,4}|480[pi]|576[pi]|720[pi]|1080[pi]|1440[pi]|2160[pi]|4320[pi]|4k|8k|UHD"#
     private static let sourceCodecTokens =
         #"WEB[ ._-]*DL|WEB[ ._-]*Rip|(?:UHD)?Blu[ ._-]*Ray|BDRip|BRRip|DVD[ ._-]*Rip|HDTV|PDTV|REMUX|[xH][ ._-]*26[45]|HEVC|AVC|AV1|XviD|DivX|DDP?[0-9]{1,2}(?:[ ._-][0-9])?|E[ ._-]*AC3|AC3|TRUE[ ._-]*HD|DTS(?:[ ._-]*HD)?|AAC[0-9]{0,2}|FLAC|HDCAM|HDTS|CAMRip|TeleSync|DVDScr|HDRip|UHDRip"#
     private static let movieReleaseTokens = resolutionTokens + "|" + sourceCodecTokens
@@ -383,7 +386,11 @@ enum MPVRecentTitle {
     private static let showYearPattern = try! NSRegularExpression(pattern:
         #"^(.*\S)\s+(?:\(([0-9]{4})\)|\[([0-9]{4})\]|\{([0-9]{4})\}|([0-9]{4}))$"#)
     private static let anyEpisodePattern = try! NSRegularExpression(pattern:
-        #"(?i)S[0-9]+[ ._-]*E[0-9]*|[0-9]{1,2}x[0-9]{2,3}"#)
+        #"(?i)S[0-9]+[ ._-]*E(?:[0-9]+|(?!\p{L}))|(?<![0-9])[0-9]{1,2}x[0-9]{2,3}(?![0-9])"#)
+
+    private static func hasEpisodeMarker(_ text: String) -> Bool {
+        match(anyEpisodePattern, text) != nil && match(dimensionTitlePattern, text) == nil
+    }
 
     private static func fullRange(_ text: String) -> NSRange {
         NSRange(location: 0, length: (text as NSString).length)
@@ -517,7 +524,7 @@ enum MPVRecentTitle {
         if hasMediaExtension(text), !hasVideoExtension { return nil }
         let stem = hasVideoExtension ? path.deletingPathExtension : text
         let value = stem as NSString
-        guard case .absent = episodeEvidence(stem), match(anyEpisodePattern, stem) == nil else { return nil }
+        guard case .absent = episodeEvidence(stem), !hasEpisodeMarker(stem) else { return nil }
         let release = releaseStart(in: stem, currentYear: currentYear)
         guard hasVideoExtension || (release != nil
             && (stem.contains(".") || stem.contains("_") || allowSpacedReleaseName)) else { return nil }
@@ -565,7 +572,12 @@ enum MPVRecentTitle {
     private static func episodeEvidence(_ text: String) -> EpisodeEvidence {
         let stem = hasMediaExtension(text) ? (text as NSString).deletingPathExtension : text
         let value = stem as NSString
-        let starts = episodeStartPattern.matches(in: stem, range: fullRange(stem))
+        guard match(dimensionTitlePattern, stem) == nil else { return .absent }
+        // Two long numbers joined by x are a resolution such as 1920x1080.
+        let starts = episodeStartPattern.matches(in: stem, range: fullRange(stem)).filter { start in
+            start.range(at: 3).location == NSNotFound
+                || start.range(at: 3).length < 3 || start.range(at: 4).length < 3
+        }
         guard let start = starts.first else { return .absent }
         let alternate = start.range(at: 1).location == NSNotFound
         let seasonText = value.substring(with: start.range(at: alternate ? 3 : 1))

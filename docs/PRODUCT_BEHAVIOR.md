@@ -475,7 +475,8 @@ Without a record, the launcher's local title resolver applies these rules:
   Repeated episode numbers and increasing episode ranges are retained, including
   `1x02x03` and same-season `1x02-1x04` ranges. A positive version suffix such as
   `S01E02v2` is omitted. Single-digit alternate forms such as `1x2` remain
-  unsupported. Malformed continuations, backward or equal-ended ranges,
+  unsupported. A leading `10x10` before a year is a title, a resolution such as
+  `1920x1080` is release detail, and `S21 Edge` is not an episode code. Malformed continuations, backward or equal-ended ranges,
   cross-season ranges, and separate episode markers keep their original label.
 - A complete `Show - S01E02 - Episode Name` title supplies its own structure,
   even without a filename or TV tags, and history keeps the episode name. Spaced
