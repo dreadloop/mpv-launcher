@@ -1458,10 +1458,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         phase = .failed
 
         // Drain already-buffered output after the child exits, before cleanup.
-        // Post-connection failures already have warning/error log events and
-        // mpv echoes those on its terminal streams, so the tail is pre-connection
-        // only to avoid duplicating the same text twice.
-        let startupOutputTail = didConnectToIPC
+        // mpv echoes warning/error log events on its terminal streams, so use
+        // the tail only when those events supplied nothing, including a failure
+        // that happened before log subscription took effect.
+        let startupOutputTail = didConnectToIPC && diagnosticLog.renderedText != nil
             ? nil
             : startupOutput.snapshot()
 

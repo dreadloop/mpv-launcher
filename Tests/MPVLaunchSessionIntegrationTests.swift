@@ -311,6 +311,23 @@ struct MPVLaunchSessionIntegrationTests {
         ))
     }
 
+    @Test("A connected failure without log events keeps mpv's startup output")
+    func connectedFailureKeepsStartupOutput() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var failure: MPVLaunchFailure?
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL, targets: ["integration://failure-output-only"],
+            environment: fixture.environment,
+            onReady: { _ in Issue.record("Unexpected readiness") }, onFailure: { failure = $0 }
+        )
+        try session.start()
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(await TestSupport.waitUntil { failure != nil })
+        #expect(failure?.details?.contains("mpv startup output:\nFailed to recognize file format.") == true)
+    }
+
     @Test("Bounds the startup output tail and keeps its final lines")
     func startupFailureTailIsBounded() async throws {
         let fixture = try Fixture()

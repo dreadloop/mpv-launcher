@@ -281,12 +281,12 @@ If the launch fails, those human-readable messages are appended to the existing
 structured failure reason in the selectable details area. They are hints for
 the user and are never parsed to determine launch success or failure.
 
-Failures that happen before IPC connects include a bounded tail of mpv's
-combined stdout/stderr (at most 16 KiB) under an "mpv startup output:" heading in
-the same details area; this is how configuration parse errors, unknown
-options, and startup crashes become visible. Failures after the connection
-keep using only the warning and error log events, so the same text never
-appears twice. The startup tail is shown only while presenting that failure;
+Failures that happen before IPC connects, or before any warning or error log
+event arrives, include a bounded tail of mpv's combined stdout/stderr (at most
+16 KiB) under an "mpv startup output:" heading in the same details area; this is
+how configuration parse errors, unknown options, and startup crashes become
+visible. Failures with log events use only those events, so mpv's echoed text
+does not appear twice. The startup tail is shown only while presenting that failure;
 like the in-memory log tail it is discarded afterwards and never written to
 preferences or another file. Text from either source comes from mpv and may
 contain private paths, URLs, query parameters, or tokens. Startup capture is

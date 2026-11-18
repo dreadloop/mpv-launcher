@@ -426,6 +426,9 @@ case "integration://failure":
         #"{"event":"log-message","prefix":"fixture","level":"error","text":"fixture diagnostic\n"}"#,
         #"{"event":"property-change","id":1,"name":"idle-active","data":true}"#
     ], to: client)
+case "integration://failure-output-only":
+    FileHandle.standardOutput.write(Data("Failed to recognize file format.\n".utf8))
+    send([#"{"event":"property-change","id":1,"name":"idle-active","data":true}"#], to: client)
 case "integration://oversized-message":
     var data = Data(repeating: 0x20, count: 1_048_577)
     data.append(0x0A)

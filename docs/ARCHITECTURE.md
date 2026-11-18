@@ -386,13 +386,13 @@ termination remain authoritative. On failure, the tail is appended to the
 structured reason; on success or cancellation it is discarded. Because the
 text may repeat private paths or URLs supplied to mpv, it is never persisted.
 
-Failures that occur before the IPC connection is established additionally
-include a bounded tail of mpv's captured stdout/stderr (at most 16 KiB,
+Failures that occur before the IPC connection is established, or that have no
+warning or error log event, additionally include a bounded tail of mpv's captured stdout/stderr (at most 16 KiB,
 decoded without splitting multi-byte characters) under an "mpv startup
 output:" heading. This is what makes configuration parse errors, unknown
-options, and startup crashes visible. Failures after connection use only the
-warning and error log events so the same text never appears twice; mpv echoes
-those events on its terminal streams too. Captured bytes are discarded on completion.
+options, and startup crashes visible. Failures with log events use only those
+events so the same text does not appear twice; mpv echoes them on its terminal
+streams too. Captured bytes are discarded on completion.
 A crash can leave the IPC directory behind, so the next launcher startup
 best-effort removes, on a detached utility task, verified `mpvl-<uid>-<UUID>` directories whose newest
 directory or expected-child timestamp is more than 24 hours old. The only
