@@ -238,14 +238,6 @@ final class LauncherViewModel: ObservableObject {
     @Published var inputURL = ""
     @Published var isTargeted = false
     @Published var hasRecentLaunches: Bool
-    @Published var isShowingRecentLaunchesPage = false {
-        didSet {
-            if !isShowingRecentLaunchesPage {
-                invalidateRecentAction()
-                isShowingClearRecentConfirmation = false
-            }
-        }
-    }
     @Published var isShowingClearRecentConfirmation = false
     struct RecentActionError {
         let title: String
@@ -600,27 +592,6 @@ final class LauncherViewModel: ObservableObject {
         return true
     }
 
-    var canShowRecentLaunches: Bool {
-        guard hasRecentLaunches else { return false }
-        if case .loading = launchState { return pendingDropID != nil }
-        return true
-    }
-
-    func showRecentLaunches() {
-        guard canShowRecentLaunches else { return }
-        invalidateRecentAction()
-        inputID = UUID()
-        cancelPendingDrop()
-        reloadRecentLaunches()
-        guard hasRecentLaunches else { return }
-        launchState = .idle
-        isShowingRecentLaunchesPage = true
-    }
-
-    func dismissRecentLaunches() {
-        isShowingRecentLaunchesPage = false
-    }
-
     /// A launch at startup may be opening a Dock link, so reconciling waits
     /// until validation has read it.
     func reconcileRecentDocumentsIfIdle() {
@@ -638,7 +609,6 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func reopenRecentLaunch(_ recentLaunch: MPVLaunchPersistence.RecentLaunch) {
-        isShowingRecentLaunchesPage = false
         launch(recentLaunch.targets, historyMode: .reopen)
     }
 
@@ -703,7 +673,6 @@ final class LauncherViewModel: ObservableObject {
     }
 
     private func canPerformRecentAction(for launch: MPVLaunchPersistence.RecentLaunch) -> Bool {
-        // Rows on the launcher and the history page offer the same actions.
         guard case .idle = launchState else { return false }
         // History deduplicates ordered target arrays. Optional display titles
         // can change without changing the batch's identity.
@@ -778,7 +747,6 @@ final class LauncherViewModel: ObservableObject {
         cancelActiveLaunch()
         clearPendingPartialLaunch()
         isShowingURLSheet = false
-        isShowingRecentLaunchesPage = false
         isShowingClearRecentConfirmation = false
         isShowingConfigCreationAlert = false
         isShowingConfigDirectoryError = false
@@ -1126,23 +1094,12 @@ enum RecentLaunchPresentation {
     }
 }
 
-/// Keyboard selection for a Recently Opened list. The launcher starts with no
-/// row so a stray Return or Backspace can't open or remove anything.
+/// Keyboard selection for the Recently Opened list. It starts with no row so a
+/// stray Return or Backspace can't open or remove anything.
 struct RecentListSelection: Equatable {
     typealias Launch = MPVLaunchPersistence.RecentLaunch
 
-    enum Start: Equatable {
-        case firstRow
-        case noRow
-    }
-
-    let start: Start
     private(set) var launch: Launch?
-
-    init(start: Start, launches: [Launch]) {
-        self.start = start
-        launch = start == .firstRow ? launches.first : nil
-    }
 
     mutating func move(_ direction: MoveCommandDirection, in launches: [Launch]) {
         guard let launch, let index = launches.firstIndex(of: launch) else {
@@ -1164,12 +1121,13 @@ struct RecentListSelection: Equatable {
     }
 
     mutating func reconcile(with launches: [Launch]) {
-        if let launch, launches.contains(launch) { return }
-        launch = start == .firstRow ? launches.first : nil
+        if let launch, !launches.contains(launch) {
+            self.launch = nil
+        }
     }
 
     mutating func didRemove(_ removed: Launch, at index: Int, remaining: [Launch]) {
-        guard start == .firstRow || removed == launch else { return }
+        guard removed == launch else { return }
         launch = remaining.isEmpty ? nil : remaining[min(index, remaining.count - 1)]
     }
 }
@@ -1182,14 +1140,10 @@ struct ContentView: View {
         Group {
             switch viewModel.launchState {
             case .idle:
-                if viewModel.isShowingRecentLaunchesPage {
-                    RecentlyOpenedPage(viewModel: viewModel)
-                } else {
-                    LauncherPage(
-                        viewModel: viewModel,
-                        backgroundClickCount: backgroundClickCount
-                    )
-                }
+                LauncherPage(
+                    viewModel: viewModel,
+                    backgroundClickCount: backgroundClickCount
+                )
             case .loading(_, let displayTargets, let status):
                 LoadingView(
                     item: RecentLaunchPresentation.pendingItem(for: displayTargets),
@@ -1404,23 +1358,8 @@ private struct LauncherPage: View {
 
             RecentLaunchList(
                 viewModel: viewModel,
-                start: .noRow,
-                contentPadding: 3,
                 selectionClearCount: backgroundClickCount
-            ) {
-                VStack(spacing: 6) {
-                    Image(systemName: "tray.and.arrow.down")
-                        .font(.system(size: 22))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
-                    Text("Drop files, folders, or links\nanywhere in this window")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(RecentListBackground())
-            }
+            )
         }
     }
 }
@@ -1529,100 +1468,18 @@ private extension RecentLaunchPresentation.Kind {
     }
 }
 
-private struct RecentlyOpenedPage: View {
+private struct RecentLaunchList: View {
     @ObservedObject var viewModel: LauncherViewModel
+    let selectionClearCount: Int
 
-    var body: some View {
-        VStack(spacing: 10) {
-            ZStack {
-                Text("Recently Opened")
-                    .font(.title3.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
-
-                HStack {
-                    Button(action: viewModel.dismissRecentLaunches) {
-                        Label("Back", systemImage: "chevron.left")
-                            .padding(.vertical, 6)
-                            .padding(.trailing, 8)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Return to the launcher")
-
-                    Spacer()
-                }
-            }
-
-            RecentLaunchList(
-                viewModel: viewModel,
-                start: .firstRow,
-                contentPadding: 4,
-                onEscape: viewModel.dismissRecentLaunches
-            ) {
-                VStack(spacing: 8) {
-                    Image(systemName: "clock")
-                        .font(.system(size: 28))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
-                    Text("No recently opened items")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-
-            if !viewModel.recentLaunches.isEmpty {
-                HStack {
-                    Spacer()
-
-                    Button("Clear History…", action: viewModel.confirmClearRecentLaunches)
-                        .controlSize(.small)
-                        .help("Remove every item from Recently Opened")
-                }
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 2)
-        .padding(.bottom, 14)
-        .onExitCommand(perform: viewModel.dismissRecentLaunches)
-    }
-}
-
-private struct RecentLaunchList<EmptyContent: View>: View {
-    @ObservedObject private var viewModel: LauncherViewModel
-    private let contentPadding: CGFloat
-    private let onEscape: (() -> Void)?
-    private let selectionClearCount: Int
-    private let emptyContent: EmptyContent
-
-    @State private var selection: RecentListSelection
-
-    /// Without `onEscape`, Escape clears the selection.
-    init(
-        viewModel: LauncherViewModel,
-        start: RecentListSelection.Start,
-        contentPadding: CGFloat,
-        onEscape: (() -> Void)? = nil,
-        selectionClearCount: Int = 0,
-        @ViewBuilder emptyContent: () -> EmptyContent
-    ) {
-        self.viewModel = viewModel
-        self.contentPadding = contentPadding
-        self.onEscape = onEscape
-        self.selectionClearCount = selectionClearCount
-        self.emptyContent = emptyContent()
-        _selection = State(initialValue: RecentListSelection(
-            start: start,
-            launches: viewModel.recentLaunches
-        ))
-    }
+    @State private var selection = RecentListSelection()
 
     var body: some View {
         // The key monitor sits outside the branches so Escape still works after
         // the last row is removed.
         ZStack {
             if viewModel.recentLaunches.isEmpty {
-                emptyContent
+                emptyState
             } else {
                 rows
             }
@@ -1632,7 +1489,7 @@ private struct RecentLaunchList<EmptyContent: View>: View {
                 onMove: { selection.move($0, in: viewModel.recentLaunches) },
                 onOpen: openSelection,
                 onRemove: removeSelection,
-                onEscape: handleEscape
+                onEscape: { selection.clear() }
             )
             .frame(width: 0, height: 0)
         )
@@ -1642,6 +1499,21 @@ private struct RecentLaunchList<EmptyContent: View>: View {
         .onChange(of: selectionClearCount) {
             selection.clear()
         }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "tray.and.arrow.down")
+                .font(.system(size: 22))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+            Text("Drop files, folders, or links\nanywhere in this window")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RecentListBackground())
     }
 
     private var rows: some View {
@@ -1663,7 +1535,7 @@ private struct RecentLaunchList<EmptyContent: View>: View {
                         .id(launch)
                     }
                 }
-                .padding(contentPadding)
+                .padding(3)
             }
             .scrollBounceBehavior(.basedOnSize)
             .onChange(of: selection.launch) { _, launch in
@@ -1685,14 +1557,6 @@ private struct RecentLaunchList<EmptyContent: View>: View {
     private func removeSelection() {
         guard let launch = selection.launch else { return }
         remove(launch)
-    }
-
-    private func handleEscape() {
-        if let onEscape {
-            onEscape()
-        } else {
-            selection.clear()
-        }
     }
 
     private func remove(_ launch: MPVLaunchPersistence.RecentLaunch) {

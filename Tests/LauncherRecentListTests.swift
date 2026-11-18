@@ -178,21 +178,6 @@ struct LauncherRecentListTests {
         #expect(await TestSupport.waitUntil { !list.hasAttachedSheet })
     }
 
-    @Test("The history page starts on the newest row and Escape leaves it")
-    func historyPageKeys() async throws {
-        let list = try await HostedList(rowCount: 2)
-        defer { list.close() }
-        list.model.showRecentLaunches()
-        #expect(await TestSupport.waitUntil { list.model.isShowingRecentLaunchesPage })
-        try await Task.sleep(nanoseconds: 50_000_000)
-
-        await list.press(.backspace)
-        #expect(list.removed == ["/tmp/item-0.mkv"])
-
-        await list.press(.escape)
-        #expect(!list.model.isShowingRecentLaunchesPage)
-    }
-
     private func measuredList(rowCount: Int) async throws -> ListMetrics {
         let list = try await HostedList(rowCount: rowCount)
         defer { list.close() }

@@ -88,8 +88,7 @@ has no window control because the launcher lists recent rows directly.
 It is disabled when no accepted launch is stored. It remains enabled during
 validation and process loading, and replaces pending work.
 **Open mpv’s config folder** remains in the **mpv Launcher** application menu.
-`RecentlyOpenedPage`
-remains in the source, but no control opens it. See the product contract for drop behavior.
+See the product contract for drop behavior.
 
 Finder file events and URL events reuse the same view model and batch pipeline.
 The delegate does not launch one process per target.
@@ -148,9 +147,8 @@ starts the existing startup timeout before any file loads.
 
 Retry retains the original history mode, including validation failures
 and mixed batches. The URL sheet is attached to the stable root view so File
-menu commands work from history, loading, and failure. Canceling URL entry
-preserves the underlying launch or page. Submitted input clears the history-page
-flag before validation, so later failure/cancellation returns to the launcher.
+menu commands work from the launcher, loading, and failure. Canceling URL entry
+preserves the underlying launch or screen.
 Validation completion is deferred while
 a newer URL sheet is open, so it cannot dismiss the draft, start a process, or
 present a competing mixed-batch prompt. Sheet cancellation applies the retained
@@ -557,9 +555,8 @@ caller cancellation. A syscall cannot be interrupted this way; the probe retains
 its single outstanding slot until the worker returns and rejects further checks
 while that slot is occupied. Late completions cannot resume the caller twice.
 Clipboard and Finder operations run on the main
-actor. Launcher rows and history-page rows share `RecentLaunchRow`, so both
-offer these actions. Reveal completions check the action ID, input ID, idle
-state, and continued presence of the batch. Navigation, replacement input, another target action,
+actor. Each launcher row is a `RecentLaunchRow` and offers these actions. Reveal completions check the action ID, input ID, idle
+state, and continued presence of the batch. Replacement input, another target action,
 history removal or clearing, config-folder interaction, or shutdown discards
 obsolete results. Input entry points clear recent-action errors, and other
 alerts, including the **Clear History…** confirmation, prevent recent actions.

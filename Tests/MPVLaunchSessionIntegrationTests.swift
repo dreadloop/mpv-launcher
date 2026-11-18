@@ -654,7 +654,6 @@ struct MPVLaunchSessionIntegrationTests {
             fixture: fixture, onLaunch: { launchedSession = $0 }, onHandoff: { ready = true }
         )
         let model = LauncherViewModel(dependencies: dependencies)
-        model.showRecentLaunches()
         model.reopenRecentLaunch(previous[1])
         #expect(await TestSupport.waitUntil { launchedSession != nil })
         let session = try #require(launchedSession)

@@ -470,17 +470,14 @@ struct LauncherViewModelTests {
         #expect(recorder.terminationCount == 1)
     }
 
-    @Test("Showing Recents exposes the stored history")
-    func showsRecentLaunches() async {
+    @Test("The view model exposes the stored history")
+    func exposesRecentLaunches() async {
         let recorder = LaunchRecorder()
         recorder.recentLaunches = [.init(targets: ["test:one"])]
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
         )
 
-        viewModel.showRecentLaunches()
-
-        #expect(viewModel.isShowingRecentLaunchesPage)
         #expect(viewModel.recentLaunches == recorder.recentLaunches)
     }
 
@@ -542,10 +539,9 @@ struct LauncherViewModelTests {
         #expect(recorder.launches[0].targets == ["test:older", "test:second"])
         #expect(recorder.launches[0].historyMode == .reopen)
         #expect(viewModel.recentLaunches == recorder.recentLaunches)
-        #expect(!viewModel.isShowingRecentLaunchesPage)
     }
 
-    @Test("Removing recent batches updates history and keeps the page open")
+    @Test("Removing recent batches updates history")
     func removesRecentBatches() async {
         let recorder = LaunchRecorder()
         let newest = MPVLaunchPersistence.RecentLaunch(
@@ -558,19 +554,15 @@ struct LauncherViewModelTests {
         let viewModel = LauncherViewModel(
             dependencies: recorder.dependencies()
         )
-        viewModel.showRecentLaunches()
 
         viewModel.removeRecentLaunch(newest)
 
-        #expect(viewModel.isShowingRecentLaunchesPage)
         #expect(recorder.removeCount == 1)
         #expect(viewModel.recentLaunches.first?.targets == ["test:older"])
 
-        viewModel.showRecentLaunches()
         viewModel.removeRecentLaunch(older)
 
         #expect(!viewModel.hasRecentLaunches)
-        #expect(viewModel.isShowingRecentLaunchesPage)
         #expect(viewModel.recentLaunches.isEmpty)
     }
 
@@ -626,12 +618,10 @@ struct LauncherViewModelTests {
             dependencies: recorder.dependencies()
         )
 
-        viewModel.showRecentLaunches()
         viewModel.clearRecentLaunches()
 
         #expect(recorder.clearCount == 1)
         #expect(!viewModel.hasRecentLaunches)
-        #expect(viewModel.isShowingRecentLaunchesPage)
     }
     @Test("Retry retains the reopen policy")
     func recentRetryRetainsPolicy() async {
@@ -756,16 +746,14 @@ struct LauncherViewModelTests {
         #expect(writes.count == 2)
     }
 
-    @Test("Submitting new input from history returns Cancel and failure Back to the launcher", arguments: ["failure", "cancel", "invalid", "clipboard", "drop"])
-    func submittedInputLeavesHistory(_ outcome: String) async {
+    @Test("Submitted input returns Cancel and failure Back to the launcher", arguments: ["failure", "cancel", "invalid", "clipboard", "drop"])
+    func submittedInputReturnsToLauncher(_ outcome: String) async {
         let recorder = LaunchRecorder()
         recorder.recentLaunches = [.init(targets: ["test:recent"])]
         let model = LauncherViewModel(dependencies: recorder.dependencies())
-        model.showRecentLaunches()
         model.showURLInput()
         model.inputURL = "https://example.com/draft"
         model.isShowingURLSheet = false
-        #expect(model.isShowingRecentLaunchesPage)
         switch outcome {
         case "clipboard": model.launchURLFromClipboard()
         case "drop":
@@ -784,7 +772,6 @@ struct LauncherViewModelTests {
                 model.cancelLaunch()
             }
         }
-        #expect(!model.isShowingRecentLaunchesPage)
         if outcome != "cancel" {
             guard case .failure = model.launchState else {
                 Issue.record("Expected input or session failure"); return
@@ -794,11 +781,10 @@ struct LauncherViewModelTests {
         guard case .idle = model.launchState else {
             Issue.record("Expected the launcher after Back or Cancel"); return
         }
-        #expect(!model.isShowingRecentLaunchesPage)
         #expect(model.recentLaunches == recorder.recentLaunches)
     }
 
-    @Test("URL-sheet paste uses the injected clipboard and retains the underlying page")
+    @Test("URL-sheet paste uses the injected clipboard")
     func pastesURLDraft() {
         let recorder = LaunchRecorder()
         recorder.recentLaunches = [.init(targets: ["test:recent"])]
@@ -806,11 +792,10 @@ struct LauncherViewModelTests {
         var clipboard: String? = "  example.com/video  \n"
         dependencies.clipboardText = { clipboard }
         let model = LauncherViewModel(dependencies: dependencies)
-        model.showRecentLaunches()
         model.showURLInput()
         model.pasteURLFromClipboard()
         #expect(model.inputURL == "example.com/video")
-        #expect(model.isShowingURLSheet && model.isShowingRecentLaunchesPage)
+        #expect(model.isShowingURLSheet)
         #expect(recorder.launches.isEmpty)
         clipboard = nil
         model.pasteURLFromClipboard()
@@ -862,15 +847,11 @@ struct LauncherViewModelTests {
         }
     }
 
-    @Test("URL sheet presentation does not replace history, loading or failure")
+    @Test("URL sheet presentation does not replace loading or failure")
     func urlSheetPreservesUnderlyingState() async {
         let recorder = LaunchRecorder()
         recorder.recentLaunches = [.init(targets: ["test:recent"])]
         let model = LauncherViewModel(dependencies: recorder.dependencies())
-        model.showRecentLaunches()
-        model.showURLInput()
-        #expect(model.isShowingURLSheet && model.isShowingRecentLaunchesPage)
-        model.isShowingURLSheet = false
         model.launch("test:pending")
         #expect(await TestSupport.waitUntil { !model.isValidating })
         model.showURLInput()
@@ -920,23 +901,6 @@ struct LauncherViewModelTests {
         await drainMainQueue()
         #expect(!model.isShowingPartialValidationAlert)
         #expect(recorder.launches.map(\.targets) == (replace ? [["test:new"]] : []))
-    }
-
-    @Test("Recents is disabled during launch and navigates immediately from failure")
-    func recentsAcrossScreens() async {
-        let recorder = LaunchRecorder()
-        recorder.recentLaunches = [.init(targets: ["test:recent"])]
-        let model = LauncherViewModel(dependencies: recorder.dependencies())
-        model.launch("test:pending")
-        #expect(await TestSupport.waitUntil { !model.isValidating })
-        #expect(!model.canShowRecentLaunches)
-        model.showRecentLaunches()
-        #expect(!model.isShowingRecentLaunchesPage)
-        recorder.failLaunch(at: 0, with: .init(title: "Failed", message: "fixture", details: nil))
-        #expect(model.canShowRecentLaunches)
-        model.showRecentLaunches()
-        #expect(model.isShowingRecentLaunchesPage)
-        guard case .idle = model.launchState else { Issue.record("History remained hidden"); return }
     }
 
     @Test("Validation outcomes wait for a newer URL draft", arguments: ["valid", "invalid", "mixed"])

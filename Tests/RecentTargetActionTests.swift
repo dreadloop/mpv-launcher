@@ -127,41 +127,38 @@ struct RecentTargetActionViewModelTests {
         let url = "mpv://https://user:password@example.com/a%2Fb?token=secret#chapter"
         let fixture = Fixture(targets: ["/tmp/movie.mkv", url, "custom:payload"])
         let model = fixture.makeModel()
-        model.showRecentLaunches()
         let history = model.recentLaunches
         await model.performRecentTargetAction(for: fixture.launch, at: 1)
         await model.performRecentTargetAction(for: fixture.launch, at: 2)
         #expect(fixture.clipboardWrites == [url, "custom:payload"])
         #expect(fixture.existenceChecks.isEmpty && fixture.reveals.isEmpty)
         #expect(fixture.launchCount == 0 && fixture.mutationCount == 0 && fixture.terminationCount == 0)
-        #expect(model.recentLaunches == history && model.isShowingRecentLaunchesPage)
+        #expect(model.recentLaunches == history)
         #expect(model.recentActionError == nil)
     }
 
-    @Test("Clipboard failure leaves the history page open")
+    @Test("Clipboard failure leaves history unchanged")
     func clipboardFailure() async {
         let fixture = Fixture(targets: ["https://example.com/watch"])
         fixture.clipboardSucceeds = false
         let model = fixture.makeModel()
-        model.showRecentLaunches()
         await model.performRecentTargetAction(for: fixture.launch, at: 0)
         #expect(model.recentActionError?.title == "Couldn’t copy URL")
-        #expect(model.isShowingRecentLaunchesPage && model.recentLaunches == [fixture.launch])
+        #expect(model.recentLaunches == [fixture.launch])
         #expect(fixture.launchCount == 0 && fixture.mutationCount == 0)
         model.recentActionError = nil
         #expect(model.recentActionError == nil)
     }
 
-    @Test("Launcher rows offer the same actions without opening the history page")
+    @Test("A batch offers copy and reveal for its own items")
     func launcherRowActions() async {
         let fixture = Fixture(targets: ["https://example.com/watch", "/tmp/movie.mkv"])
         let model = fixture.makeModel()
-        #expect(!model.isShowingRecentLaunchesPage)
         await model.performRecentTargetAction(for: fixture.launch, at: 0)
         await model.performRecentTargetAction(for: fixture.launch, at: 1)
         #expect(fixture.clipboardWrites == ["https://example.com/watch"])
         #expect(fixture.reveals == [URL(fileURLWithPath: "/tmp/movie.mkv", isDirectory: false)])
-        #expect(!model.isShowingRecentLaunchesPage && model.recentActionError == nil)
+        #expect(model.recentActionError == nil)
         #expect(fixture.launchCount == 0 && fixture.mutationCount == 0)
     }
 
@@ -171,7 +168,6 @@ struct RecentTargetActionViewModelTests {
         let model = fixture.makeModel()
         model.confirmClearRecentLaunches()
         #expect(model.isShowingClearRecentConfirmation && fixture.mutationCount == 0)
-        #expect(!model.isShowingRecentLaunchesPage)
         await model.performRecentTargetAction(for: fixture.launch, at: 0)
         #expect(fixture.clipboardWrites.isEmpty)
 
@@ -205,7 +201,7 @@ struct RecentTargetActionViewModelTests {
     }
 
     enum ErrorReplacement: CaseIterable {
-        case navigation, picker, urlSheet, config, shutdown
+        case picker, urlSheet, config, shutdown
     }
 
     @Test("Other entry points clear a displayed recent-action error", arguments: ErrorReplacement.allCases)
@@ -213,11 +209,9 @@ struct RecentTargetActionViewModelTests {
         let fixture = Fixture(targets: ["https://example.com/watch"])
         fixture.clipboardSucceeds = false
         let model = fixture.makeModel()
-        model.showRecentLaunches()
         await model.performRecentTargetAction(for: fixture.launch, at: 0)
         #expect(model.recentActionError != nil)
         switch replacement {
-        case .navigation: model.dismissRecentLaunches()
         case .picker: model.openFilePicker()
         case .urlSheet: model.showURLInput()
         case .config: model.openMPVConfigDirectory()
@@ -230,7 +224,6 @@ struct RecentTargetActionViewModelTests {
     func preventsAlertCollision() async {
         let fixture = Fixture(targets: ["https://example.com/watch"])
         let model = fixture.makeModel()
-        model.showRecentLaunches()
         model.isShowingConfigCreationAlert = true
         await model.performRecentTargetAction(for: fixture.launch, at: 0)
         model.isShowingConfigCreationAlert = false
@@ -248,13 +241,12 @@ struct RecentTargetActionViewModelTests {
     func revealsLocalItem(_ target: String) async {
         let fixture = Fixture(targets: ["https://example.com/watch", target])
         let model = fixture.makeModel()
-        model.showRecentLaunches()
         #expect(fixture.existenceChecks.isEmpty)
         await model.performRecentTargetAction(for: fixture.launch, at: 1)
         #expect(fixture.existenceChecks.count == 1)
         #expect(fixture.reveals == fixture.existenceChecks)
         #expect(fixture.clipboardWrites.isEmpty && fixture.launchCount == 0 && fixture.mutationCount == 0)
-        #expect(model.recentActionError == nil && model.isShowingRecentLaunchesPage)
+        #expect(model.recentActionError == nil)
         #expect(model.recentLaunches == [fixture.launch])
     }
 
@@ -263,15 +255,14 @@ struct RecentTargetActionViewModelTests {
         let fixture = Fixture(targets: ["/missing/movie.mkv"])
         fixture.exists = { _ in false }
         let model = fixture.makeModel()
-        model.showRecentLaunches()
         await model.performRecentTargetAction(for: fixture.launch, at: 0)
         #expect(model.recentActionError?.title == "Couldn’t reveal item")
         #expect(fixture.reveals.isEmpty && fixture.mutationCount == 0 && fixture.launchCount == 0)
-        #expect(model.recentLaunches == [fixture.launch] && model.isShowingRecentLaunchesPage)
+        #expect(model.recentLaunches == [fixture.launch])
     }
 
     enum SupersedingAction: CaseIterable {
-        case navigation, urlSheet, picker, newInput, removal, clearing, shutdown, copy, config, cancellation
+        case urlSheet, picker, newInput, removal, clearing, shutdown, copy, config, cancellation
     }
 
     @Test("Delayed reveal results cannot affect superseding work",
@@ -281,13 +272,9 @@ struct RecentTargetActionViewModelTests {
         var continuation: CheckedContinuation<Bool, Never>?
         fixture.exists = { _ in await withCheckedContinuation { continuation = $0 } }
         let model = fixture.makeModel()
-        model.showRecentLaunches()
         let task = Task { await model.performRecentTargetAction(for: fixture.launch, at: 0) }
         #expect(await TestSupport.waitUntil { continuation != nil })
         switch action {
-        case .navigation:
-            model.dismissRecentLaunches()
-            model.showRecentLaunches()
         case .urlSheet:
             model.showURLInput()
             model.isShowingURLSheet = false
@@ -297,13 +284,11 @@ struct RecentTargetActionViewModelTests {
             model.launch("test:new")
             model.cancelLaunch()
         case .removal:
+            fixture.keepsHistory = true
             model.removeRecentLaunch(fixture.launch)
-            fixture.history = [fixture.launch]
-            model.showRecentLaunches()
         case .clearing:
+            fixture.keepsHistory = true
             model.clearRecentLaunches()
-            fixture.history = [fixture.launch]
-            model.showRecentLaunches()
         case .shutdown:
             model.prepareForApplicationTermination()
         case .copy:
@@ -327,7 +312,6 @@ struct RecentTargetActionViewModelTests {
     func unresolvedStoredPath(_ target: String) async {
         let fixture = Fixture(targets: [target])
         let model = fixture.makeModel()
-        model.showRecentLaunches()
         await model.performRecentTargetAction(for: fixture.launch, at: 0)
         #expect(fixture.existenceChecks.isEmpty && fixture.reveals.isEmpty && fixture.clipboardWrites.isEmpty)
         #expect(model.recentActionError == nil && fixture.launchCount == 0 && fixture.mutationCount == 0)
@@ -338,7 +322,6 @@ struct RecentTargetActionViewModelTests {
     func unavailableActions() async {
         let fixture = Fixture(targets: ["", "https://", "file:///tmp/%00"])
         let model = fixture.makeModel()
-        model.showRecentLaunches()
         for index in [-1, 0, 1, 2, 3] {
             await model.performRecentTargetAction(for: fixture.launch, at: index)
         }
@@ -360,6 +343,9 @@ struct RecentTargetActionViewModelTests {
         var launchCount = 0
         var mutationCount = 0
         var terminationCount = 0
+        // The batch stays listed after a mutation, so only the action's own
+        // invalidation can stop a delayed result.
+        var keepsHistory = false
 
         init(targets: [String]) {
             launch = .init(targets: targets)
@@ -373,9 +359,14 @@ struct RecentTargetActionViewModelTests {
                 recentLaunches: { self.history },
                 removeRecentLaunch: { launch in
                     self.mutationCount += 1
-                    self.history.removeAll { $0.targets == launch.targets }
+                    if !self.keepsHistory {
+                        self.history.removeAll { $0.targets == launch.targets }
+                    }
                 },
-                clearRecentLaunches: { self.mutationCount += 1; self.history = [] },
+                clearRecentLaunches: {
+                    self.mutationCount += 1
+                    if !self.keepsHistory { self.history = [] }
+                },
                 terminateApplication: { self.terminationCount += 1 },
                 activateApplication: {},
                 clipboardText: { nil },
