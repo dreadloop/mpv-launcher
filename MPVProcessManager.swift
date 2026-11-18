@@ -2038,14 +2038,16 @@ enum MPVProcessManager {
         }
 
         let fileManager = FileManager.default
-        if fileManager.fileExists(atPath: resolved) {
-            guard fileManager.isReadableFile(atPath: resolved) else {
-                return .failure(MPVLaunchFailure(
-                    title: "Item isn’t readable",
-                    message: "mpv Launcher couldn’t read “\(resolved)”.",
-                    details: "Check the item’s permissions and try again."
-                ))
-            }
+        let unreadableItem = MPVLaunchFailure(
+            title: "Item isn’t readable",
+            message: "mpv Launcher couldn’t read “\(resolved)”.",
+            details: "Check the item’s permissions and try again."
+        )
+        var info = stat()
+        let itemExists = stat(resolved, &info) == 0
+        let lookupError = errno
+        if itemExists {
+            guard fileManager.isReadableFile(atPath: resolved) else { return .failure(unreadableItem) }
             return .success(ValidatedTarget(
                 original: target,
                 resolved: resolved.hasPrefix("/") ? resolved : fileManager.currentDirectoryPath + "/" + resolved
@@ -2053,6 +2055,7 @@ enum MPVProcessManager {
         }
 
         if resolved.hasPrefix("/") || resolved.hasPrefix("./") || resolved.hasPrefix("../") {
+            if lookupError == EACCES || lookupError == EPERM { return .failure(unreadableItem) }
             return .failure(MPVLaunchFailure(
                 title: "Item not found",
                 message: "The selected item couldn’t be found.",

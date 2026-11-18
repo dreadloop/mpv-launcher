@@ -134,7 +134,8 @@ are rejected before filesystem/process use. Other rules run in this order:
 6. If the result exists on disk, require it to be readable and accept it. Anchor relative local paths to
    the current working directory without resolving symlinks.
 7. If it looks like an absolute or explicitly relative path (`/`, `./`, or
-   `../`) but does not exist, report **Item not found**.
+   `../`) but cannot be found, report **Item not found**. If permissions block
+   the lookup, report **Item isn’t readable**.
 8. Otherwise require a URL scheme.
 9. For HTTP(S), FTP(S), RTMP, and RTSP, also require a host.
 10. Require Foundation to be able to construct a URL from the full string.

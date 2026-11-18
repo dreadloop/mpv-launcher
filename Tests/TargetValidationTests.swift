@@ -99,6 +99,24 @@ struct TargetValidationTests {
         #expect(failure.details == path)
     }
 
+    @Test("Reports a blocked parent folder as a permission problem")
+    @MainActor
+    func reportsBlockedParentAsUnreadable() throws {
+        let directory = try TestSupport.temporaryDirectory()
+        let blocked = directory.appendingPathComponent("blocked")
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: false)
+        let file = blocked.appendingPathComponent("movie.mkv")
+        try Data().write(to: file)
+        #expect(chmod(blocked.path, 0) == 0)
+        defer {
+            chmod(blocked.path, 0o700)
+            TestSupport.removeTemporaryItem(directory)
+        }
+
+        let failure = try #require(try failure(MPVProcessManager.validatedTarget(file.path)))
+        #expect(failure.title == "Item isn’t readable")
+    }
+
     @Test("Classifies a bare missing filename as an incomplete URL")
     @MainActor
     func rejectsBareMissingFilename() throws {
