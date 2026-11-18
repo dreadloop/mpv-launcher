@@ -1881,7 +1881,7 @@ private struct URLInputSheet: View {
             }
         }
         .padding(18)
-        .frame(width: 300)
+        .frame(width: 400)
         .onAppear { isURLFieldFocused = true }
     }
 
