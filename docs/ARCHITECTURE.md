@@ -17,6 +17,7 @@ observable behavior. This document explains how the implementation produces it.
 | `MPVProcessManager.swift` | Target normalization/resolution/validation, mpv discovery, persistence, child-process launch, IPC observation, cleanup |
 | `MPVPlayerBundle.swift` | Executable validation and atomic preparation, verification, and bounded recovery of player identity bundles |
 | `MPVRecentDocuments.swift` | Dock recent-documents updates and private link files for URLs |
+| `MPVRecentPresentation.swift` | Pure recent-item labels, target classification, and row actions shared by UI, history, and Dock code |
 | `MPVRecentTitle.swift` | Bounded title-source fields and pure, conservative movie and show/episode resolution |
 | `MPVStartupOutputCapture.swift` | Bounded in-memory startup output capture with a safe post-handoff writer |
 | `Info.plist` | Bundle identity, deployment target, icon, document types, URL scheme |
@@ -542,7 +543,7 @@ reconcile can rename or delete the file. Stores
 created without the list, including tests, never touch the user's Dock menu.
 
 Recent row context menus live in `ContentView.swift`. The pure
-`RecentTargetAction` classifier distinguishes local paths and file URLs from non-file
+`RecentTargetAction` classifier in `MPVRecentPresentation.swift` distinguishes local paths and file URLs from non-file
 URLs without filesystem reads or shortcut resolution. Local actions require an
 absolute path or an absolute file URL; unresolved stored paths have no action.
 The classifier retains URL text for copying and supplies ordered menu items with

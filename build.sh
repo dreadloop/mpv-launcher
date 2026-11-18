@@ -140,6 +140,7 @@ swiftc -O -parse-as-library \
   -module-cache-path "${MODULE_CACHE_DIR}" \
   MPVProcessManager.swift \
   MPVRecentDocuments.swift \
+  MPVRecentPresentation.swift \
   MPVRecentTitle.swift \
   MPVPlayerBundle.swift \
   MPVStartupOutputCapture.swift \

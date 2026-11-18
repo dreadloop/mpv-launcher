@@ -34,6 +34,7 @@ Xcode setup before testing.
 ├── ContentView.swift          UI and LauncherViewModel
 ├── MPVProcessManager.swift    validation, process launch, IPC, persistence
 ├── MPVRecentDocuments.swift   Dock recent documents and private URL links
+├── MPVRecentPresentation.swift recent labels and target actions
 ├── MPVRecentTitle.swift       bounded title evidence and local movie/episode labels
 ├── MPVPlayerBundle.swift      separate player application identity
 ├── MPVStartupOutputCapture.swift bounded in-memory startup capture
