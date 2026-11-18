@@ -1741,6 +1741,9 @@ enum MPVProcessManager {
     }
 
     private nonisolated static let maximumWeblocSize = 1_048_576
+    /// Foundation raises an uncatchable exception above 4,096 process arguments,
+    /// and the launcher adds two of its own.
+    static let maximumTargetCount = 4_094
     private static var persistence: MPVLaunchPersistence {
         MPVLaunchPersistence(defaults: .standard, recentDocuments: .system)
     }
@@ -1826,6 +1829,11 @@ enum MPVProcessManager {
             return trimmed
         }
 
+        // URLComponents rejects some text with an explicit scheme, such as a
+        // host containing a space. Let validation report it unchanged.
+        guard trimmed.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*://"#, options: .regularExpression) == nil else {
+            return trimmed
+        }
         return "https://\(trimmed)"
     }
 
@@ -2063,6 +2071,14 @@ enum MPVProcessManager {
             ))
         }
 
+        guard !resolved.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
+            return .failure(MPVLaunchFailure(
+                title: "Invalid URL",
+                message: "The URL contains a line break or another control character.",
+                details: "Enter one URL at a time."
+            ))
+        }
+
         guard let components = URLComponents(string: resolved),
               let scheme = components.scheme,
               !scheme.isEmpty else {
@@ -2113,6 +2129,15 @@ enum MPVProcessManager {
                 title: "Nothing to open",
                 message: "Choose files or folders, or enter a URL.",
                 details: nil
+            ))
+            return nil
+        }
+
+        guard validatedTargets.count <= maximumTargetCount else {
+            onFailure(MPVLaunchFailure(
+                title: "Too many items",
+                message: "mpv Launcher can open up to \(maximumTargetCount.formatted()) items at once.",
+                details: "Choose fewer items and try again."
             ))
             return nil
         }

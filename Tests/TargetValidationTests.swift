@@ -117,6 +117,15 @@ struct TargetValidationTests {
         #expect(failure.title == "Item isn’t readable")
     }
 
+    @Test("Rejects URLs with a space in the host or a line break",
+          arguments: ["http://exa mple.com/a", "https://a.example/x\nhttps://b.example/y", "https://a.example/\tb"])
+    @MainActor
+    func rejectsMalformedURLText(_ input: String) throws {
+        let normalized = MPVProcessManager.normalizedWebURLInput(input)
+        let failure = try #require(try failure(MPVProcessManager.validatedTarget(normalized)))
+        #expect(failure.title == "Invalid URL")
+    }
+
     @Test("Classifies a bare missing filename as an incomplete URL")
     @MainActor
     func rejectsBareMissingFilename() throws {

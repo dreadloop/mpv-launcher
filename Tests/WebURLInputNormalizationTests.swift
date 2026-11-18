@@ -18,6 +18,11 @@ struct WebURLInputNormalizationTests {
         #expect(MPVProcessManager.normalizedWebURLInput(input) == input)
     }
 
+    @Test("Does not add HTTPS to malformed text with an explicit scheme")
+    func preservesMalformedExplicitScheme() {
+        #expect(MPVProcessManager.normalizedWebURLInput("http://exa mple.com/a") == "http://exa mple.com/a")
+    }
+
     @Test("Adds HTTPS to a scheme-less web address")
     func addsHTTPSForSchemeLessWebAddress() {
         #expect(

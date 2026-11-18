@@ -136,7 +136,8 @@ are rejected before filesystem/process use. Other rules run in this order:
 7. If it looks like an absolute or explicitly relative path (`/`, `./`, or
    `../`) but cannot be found, report **Item not found**. If permissions block
    the lookup, report **Item isn’t readable**.
-8. Otherwise require a URL scheme.
+8. Otherwise reject line breaks and other control characters, then require a
+   URL scheme.
 9. For HTTP(S), FTP(S), RTMP, and RTSP, also require a host.
 10. Require Foundation to be able to construct a URL from the full string.
 
@@ -175,6 +176,8 @@ A directory whose name ends in `.webloc` is passed through as a directory.
   items, reports any additional count, and asks whether to open the valid
   remainder.
 - Accepted targets keep their original order.
+- A batch can launch at most 4,094 accepted items, the limit imposed by
+  Foundation's process arguments. A larger batch fails before mpv starts.
 - One mpv process receives the accepted values after a `--` argument separator,
   so the values form one playlist and cannot be interpreted as launcher-added
   mpv options.

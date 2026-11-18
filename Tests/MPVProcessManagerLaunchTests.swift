@@ -21,6 +21,23 @@ struct MPVProcessManagerLaunchTests {
         #expect(receivedFailure?.title == "Nothing to open")
     }
 
+    @Test("A batch above the process argument limit fails before launch")
+    func rejectsOversizedBatch() throws {
+        guard case .success(let target) = MPVProcessManager.validatedTarget("test:item") else {
+            Issue.record("Expected a valid synthetic target")
+            return
+        }
+        var receivedFailure: MPVLaunchFailure?
+        let session = MPVProcessManager.launch(
+            validatedTargets: Array(repeating: target, count: MPVProcessManager.maximumTargetCount + 1),
+            executableURL: URL(fileURLWithPath: "/nonexistent/mpv"),
+            onReady: { Issue.record("Unexpected readiness") },
+            onFailure: { receivedFailure = $0 }
+        )
+        #expect(session == nil)
+        #expect(receivedFailure?.title == "Too many items")
+    }
+
     @Test("A process-start error reports failure and preserves storage")
     func reportsProcessStartFailure() throws {
         let suiteName = "MPVLauncherStartFailure.\(UUID().uuidString)"
