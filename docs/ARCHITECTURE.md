@@ -110,7 +110,7 @@ types alone never enable Dock URL drops.
 - modal sheets and alerts;
 - the active `MPVLaunchSession`;
 - a validated batch waiting for the user's mixed-input decision; and
-- the recent-launch collection and its in-window page state.
+- the recent-launch collection.
 
 Calling `launch` first cancels an existing active session and discards any
 pending mixed-batch decision. It validates targets once off the main actor, keeps
@@ -124,8 +124,8 @@ Validation tasks are canceled and guarded by the session ID before and after
 awaiting each result. The live validator runs filesystem work in a detached task;
 it cannot interrupt a filesystem syscall already in progress. Each drop has an operation ID; callbacks from replaced or canceled operations
 are ignored. Collection uses the loading surface so Cancel also works before
-providers finish. Opening the picker, URL sheet, or history abandons pending
-drop collection. The modal picker snapshots a separate input ID and discards its selection if
+providers finish. Opening the picker or URL sheet abandons pending drop
+collection. The modal picker snapshots a separate input ID and discards its selection if
 new input, cancellation, another input surface, or shutdown superseded it during
 the modal loop. An existing session failing does not invalidate that selection.
 Session callbacks are
@@ -518,7 +518,7 @@ load can report weaker titles or accept a different playlist item, so promotion
 does not merge evidence across launches. A batch absent from history, including
 a valid remainder, uses the normal recording rules with its own accepted-item
 sources. Failure and cancellation leave history untouched.
-The main-window shortcut reloads the collection and opens its newest batch
+The **Reopen Most Recent** menu command reloads the collection and opens its newest batch
 through the same path. Individual removal rewrites the bounded collection;
 clearing removes the history key and obsolete single-launch keys.
 
@@ -592,8 +592,8 @@ blocked socket read can still be interrupted during cancellation.
 
 ## Testing boundaries
 
-Production behavior remains on the same paths used by the app, with three
-narrow seams for deterministic testing:
+Production behavior remains on the same paths used by the app, with narrow seams
+for deterministic testing. The main ones are:
 
 - `MPVLaunchOutcomeTracker` owns the pure load/failure/termination decisions
   used by `MPVLaunchSession`.

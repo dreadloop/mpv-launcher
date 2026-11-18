@@ -221,7 +221,7 @@ are checked explicitly.
 
 ### A URL is rejected
 
-Use **Open URL…** or the clipboard URL button if you want the app to add
+Use **Open URL…** or **Paste URL** if you want the app to add
 `https://`. URLs delivered through other entry points need a scheme. HTTP(S),
 FTP(S), RTMP, and RTSP URLs also need a host name.
 

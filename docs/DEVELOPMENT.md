@@ -66,7 +66,7 @@ This command:
    creates a fresh temporary bundle in the output directory;
 2. copies `Info.plist`, the checked-in `Assets.car` and `AppIcon.icns`, and
    `LICENSE` into the bundle;
-3. compiles the seven production Swift sources with optimization, Swift 6, the
+3. compiles the production Swift sources with whole-module optimization, Swift 6, the
    active macOS SDK, and an `arm64-apple-macosx14.0` target;
 4. replaces the previous recognized bundle only after compilation succeeds; and
 5. asks LaunchServices to refresh the local app registration.
@@ -312,13 +312,13 @@ Use the rows related to the code you changed:
 | Recent Finder reveal | Reveal a file, a folder, a valid symlink, and a broken symlink; then try a missing item | Finder selects the requested entry in its containing folder; missing items produce a dismissible error and remain in history |
 | Unsupported stored paths | Inspect a synthetic history entry with `watch?token=secret`, `./movie.mkv`, or `~/Movies/movie.mkv` | There is no copy or reveal action; labels do not expose a private query or fragment |
 | Recent error replacement | Show a recent-action error, then use the File menu to open the picker or URL sheet, or use the app menu to open the config folder | The recent error clears before the other interaction; Cancel does not restore that error |
-| Delayed recent reveal | Start a reveal on an unavailable or slow volume, then leave history, submit new input, or remove the batch | A stale result does not open Finder or display an error; launcher input remains responsive |
+| Delayed recent reveal | Start a reveal on an unavailable or slow volume, then submit new input or remove the batch | A stale result does not open Finder or display an error; launcher input remains responsive |
 | Context menu removal and opening | Remove a batch using its menu, navigate with arrow keys, and use the menu to reopen an older batch | Removal retains the existing selection/focus behavior; Open in mpv moves the entire batch to the top only after success |
 | History retry | Reopen an older entry, fail, then retry successfully | Failure preserves history; successful Retry moves the accepted batch to the top and preserves its stored title |
 | Recent title retention | Reopen an older batch with rich title sources while mpv reports only an episode code | Successful reopening promotes the batch and retains its captured sources |
 | Partial history reopen | Reopen a batch with a missing item, then choose Open Remaining; repeat with 25 stored batches | Only the accepted remainder is promoted or recorded after success; original entries keep their data until normal oldest-entry eviction |
 | Recent titles | Open an episode release filename, a bare episode tag with a descriptive filename, explicit show/season/episode tags, and movie release filenames with and without a year; then inspect history | Episode entries use `Show - S01E02` when supported by evidence; movie filenames show readable title/year labels; URL/path fallbacks stay redacted and handoff does not wait without a pending identity record |
-| Script-formatted episode titles | Open a video that reports `Show - S01E02 - Pilot`, then one with an episode range; inspect history without relying on complete TV tags | History omits the episode name, retains the code or range, and does not wait for a script's later `media-title` updates |
+| Script-formatted episode titles | Open a video that reports `Show - S01E02 - Pilot`, then one with an episode range; inspect history without relying on complete TV tags | History keeps the episode name and the code or range, and does not wait for a script's later `media-title` updates |
 | Expanded filename rules | Open files with bracketed episode markers, `S.W.A.T.` initials, and movie edition/language labels in a bracketed technical suffix | Brackets do not enter the show name; initials retain their dots; confirmed movie suffix labels are omitted; descriptive title words survive |
 | Ambiguous episode and movie evidence | Inspect malformed ranges, multiple episode markers, conflicting partial TV tags, yearless edition words, unknown movie suffixes, and out-of-range years | Safe original episode labels survive; conflicting tags do not supply a show; uncertain movie words and numbers stay in the title |
 | Movie ambiguity | Open movies with descriptive metadata, numeric titles such as `1917` or `Class of 1984`, and unknown suffix words | Good metadata and numeric title words survive; unknown suffixes are preserved |
@@ -402,7 +402,7 @@ version, confirm that Swift Testing and the macOS 14 build target still work.
 Keep presentation in `ContentView`, put behavior and state in
 `LauncherViewModel`, and reuse the existing validation/launch pipeline. Add a
 keyboard shortcut, accessibility label, and help text when appropriate. Check
-the fixed 340×338 window at macOS 14-compatible APIs and in both light and dark
+the fixed 340×358 window at macOS 14-compatible APIs and in both light and dark
 appearance.
 
 ### Changing input or validation
@@ -539,8 +539,7 @@ in the task handoff or PR description, not this guide.
   resolves as a shortcut. Null-bearing targets must fail before launch.
 - Test a disconnected control socket, successful reconnection, slow connected
   media, immediate load-and-exit, and a child that permanently ignores SIGTERM.
-- In the app, check history navigation from failure, disabled history navigation
-  during loading, selected accessibility state, and long scrollable failures.
+- In the app, check selected accessibility state and long scrollable failures.
 
 ### Lifecycle regressions
 

@@ -64,7 +64,7 @@ controls. Only the floating, icon-only copy button is circular.
 | Entry point | Value passed into validation | Multi-item behavior |
 | --- | --- | --- |
 | File picker | File-system paths | One batch |
-| Finder / LaunchServices files | File-system paths | One batch |
+| Finder / LaunchServices files | Absolute file URL string | One batch per open event |
 | macOS open-URL event | Absolute URL string, with file authority preserved | One batch |
 | Web link dropped on the Dock icon | Absolute URL string, delivered as a `kAEGetURL` Apple event | One batch per dropped link |
 | Drag and drop onto the launcher page | Absolute URL string, with file authority preserved; plain text → unchanged text | One batch after every provider loads |
@@ -380,7 +380,7 @@ that appears on hover or keyboard focus, with a descriptive accessibility label.
 An individual remove control forgets one batch. **Clear History…** asks for
 confirmation; its **Clear History** button forgets all batches by removing the
 history key. New input, the URL sheet, or the config-folder
-interaction dismisses the confirmation without clearing. It also deletes the obsolete
+interaction dismisses the confirmation without clearing. Clearing also deletes the obsolete
 `lastMPVLaunchTarget` and `lastMPVLaunchTargets` keys, which can contain private
 targets. The app never reads or migrates those keys.
 
@@ -439,7 +439,7 @@ recognized link files inside private link folders. The Dock doesn't notice
 renamed or deleted files, so the launcher can't change the list while quitting
 after a handoff. At its next startup, it rebuilds the list if link files or Dock
 entries differ from history. That applies updated labels, removes links that aged
-out, and adds history from before this feature. A startup with a pending launch
+out, and adds URLs from older history. A startup with a pending launch
 does this after validation, before mpv starts, and **Retry** then uses the link's
 URL.
 
@@ -452,8 +452,7 @@ the optional `user-data/media-identity` record, and individual display metadata
 tags when available. It does not observe the
 complete metadata map, so unrelated large comments and descriptions do not enter
 the launch-monitoring socket. Unsupported tag observations do not fail a launch.
-Recent labels use spaced hyphens between a batch count and its title, and
-between a show name and its episode code. Hyphens are conventional and use
+Recent labels use spaced hyphens between a show name and its episode code. Hyphens are conventional and use
 less horizontal space. Input parsing still accepts hyphens and Unicode dashes.
 Each row has one label, chosen in this order:
 
@@ -545,8 +544,8 @@ filename that is missing or matches the title. Labels never require a network
 request or a read of the target. Internet shortcuts retain their resolved URL
 because the shortcut filename is not stored.
 
-Single-item rows show the label above the redacted target label;
-batches retain their item count. URL/path-like title sources are discarded.
+Single network rows show the label above the redacted target label, local rows
+show their folder, and batches show their item count. URL/path-like title sources are discarded.
 Descriptive slash titles such as `AC/DC: Live at Donington`
 remain valid. Explicit path roots, backslash paths, relative media paths, and
 compact paths with multiple slashes are rejected. Source title and filename
@@ -676,9 +675,9 @@ wrapped launch is stored in its `mpv://…` form for **Recently Opened**.
   bounds, mixed-batch decisions, history persistence, drop providers, launch
   outcomes, IPC parsing and diagnostics, and real child-process/Unix-socket
   success, failure, cancellation, and cleanup using a synthetic mpv helper.
-  Real mpv playback, mpv's own protocol implementation, Finder,
-  LaunchServices, system window detection, and AppKit presentation remain
-  manual checks.
+  Optional smoke tests can exercise the installed mpv. Real playback, mpv's own
+  protocol implementation, Finder, LaunchServices, system window detection, and
+  most AppKit presentation remain manual checks.
 
 ## Regression checklist
 
