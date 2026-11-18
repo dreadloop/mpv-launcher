@@ -216,7 +216,8 @@ until the child exits or its termination grace task finishes.
 A `file-loaded` event or a selected audio or video track proves that mpv accepted
 a target. An opened file with neither, such as a subtitle-only file, is not accepted. After that:
 
-- a visible layer-zero mpv window completes the launch immediately;
+- a visible layer-zero mpv window completes the launch, checked from 150 ms after
+  the load so title metadata reported just after it can arrive;
 - otherwise a 750 ms fallback completes it for audio-only targets and
   `force-window=no` configurations; or
 - an extremely short target that exits after loading is still treated as

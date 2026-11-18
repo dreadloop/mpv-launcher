@@ -345,8 +345,9 @@ became false.
 
 An IPC `file-loaded` event or a selected audio or video track sets
 `didLoadFile`. The probe does not use `file-format`, which mpv can report for a
-file that never gets a playable track. Only then does the app start polling the on-screen window list.
-This avoids global window polling while a slow network target is loading.
+file that never gets a playable track. After a 150 ms settle for metadata that
+follows `file-loaded`, the app polls the on-screen window list. This avoids
+global window polling while a slow network target is loading.
 
 Success completes on the first of:
 

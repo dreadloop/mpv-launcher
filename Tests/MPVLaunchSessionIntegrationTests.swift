@@ -549,6 +549,24 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
+    @Test("An existing window waits for metadata reported just after load")
+    func existingWindowKeepsLateMetadata() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var sources: MPVRecentTitle.Sources?
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL, targets: ["integration://episode-late"],
+            environment: fixture.environment, windowIsVisible: { _ in true },
+            metadataSettleNanoseconds: 500_000_000,
+            onReady: { sources = $0 }, onFailure: { _ in Issue.record("Unexpected failure") }
+        )
+        try session.start()
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(await TestSupport.waitUntil { sources != nil })
+        #expect(sources.flatMap { MPVRecentTitle.resolved($0) } == "Example Show - S01E30")
+    }
+
     @Test("Handoff waits briefly for a pending identity record to settle",
           arguments: ["identity-resolves", "identity-pending", "identity-settled", "identity-next-file"])
     func pendingIdentityWait(_ scenario: String) async throws {

@@ -483,6 +483,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     /// settle. A lookup slower than this keeps the best names available.
     static let canonicalTitleWaitNanoseconds: UInt64 = 1_000_000_000
 
+    /// mpv reports tags and script updates just after file-loaded. A window that
+    /// already exists must not end observation before they arrive.
+    static let loadedMetadataSettleNanoseconds: UInt64 = 150_000_000
+
     enum IPCEvent: Equatable, Sendable {
         case fileLoaded
         case fileStarted
@@ -508,6 +512,8 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private let process: Process
     private let captureIdentity: @MainActor (pid_t) -> MPVChildIdentity?
     private let signalChild: SignalChild
+    private let windowIsVisible: @MainActor (pid_t) -> Bool
+    private let metadataSettleNanoseconds: UInt64
     private let beginActivity: @MainActor (String) -> NSObjectProtocol
     private let endActivity: @MainActor (NSObjectProtocol) -> Void
     private let ipcDirectoryURL: URL
@@ -546,6 +552,8 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         environment: [String: String],
         captureIdentity: @escaping @MainActor (pid_t) -> MPVChildIdentity? = { MPVChildIdentity.capture(pid: $0) },
         signalChild: @escaping SignalChild = { $0.send($1) },
+        windowIsVisible: @escaping @MainActor (pid_t) -> Bool = { MPVLaunchSession.hasVisibleWindow(processIdentifier: $0) },
+        metadataSettleNanoseconds: UInt64 = MPVLaunchSession.loadedMetadataSettleNanoseconds,
         beginActivity: @escaping @MainActor (String) -> NSObjectProtocol = {
             ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: $0)
         },
@@ -558,6 +566,8 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     ) throws {
         self.captureIdentity = captureIdentity
         self.signalChild = signalChild
+        self.windowIsVisible = windowIsVisible
+        self.metadataSettleNanoseconds = metadataSettleNanoseconds
         self.beginActivity = beginActivity
         self.endActivity = endActivity
         self.targetDescription = Self.describe(targets)
@@ -844,11 +854,13 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
     private func watchForMPVWindow() {
         guard windowTask == nil else { return }
+        let settle = metadataSettleNanoseconds
         windowTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: settle) } catch { return }
             while !Task.isCancelled {
                 guard let self, self.phase == .observing else { return }
                 if self.process.isRunning,
-                   self.hasVisibleWindow(processIdentifier: self.process.processIdentifier) {
+                   self.windowIsVisible(self.process.processIdentifier) {
                     self.reachReadiness()
                     return
                 }
@@ -1507,7 +1519,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         startupOutput.stop()
     }
 
-    private func hasVisibleWindow(processIdentifier: Int32) -> Bool {
+    private static func hasVisibleWindow(processIdentifier: Int32) -> Bool {
         guard let windows = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID
