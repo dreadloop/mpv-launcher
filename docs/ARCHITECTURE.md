@@ -16,6 +16,7 @@ observable behavior. This document explains how the implementation produces it.
 | `ContentView.swift` | UI, `LauncherViewModel`, launch-state transitions, input gathering, partial-validation prompts, config-folder actions |
 | `MPVProcessManager.swift` | Target normalization/resolution/validation, mpv discovery, persistence, child-process launch, IPC observation, cleanup |
 | `MPVPlayerBundle.swift` | Executable validation and atomic preparation, verification, and bounded recovery of player identity bundles |
+| `MPVRecentDocuments.swift` | Dock recent-documents updates and private link files for URLs |
 | `MPVRecentTitle.swift` | Bounded title-source fields and pure, conservative movie and show/episode resolution |
 | `MPVStartupOutputCapture.swift` | Bounded in-memory startup output capture with a safe post-handoff writer |
 | `Info.plist` | Bundle identity, deployment target, icon, document types, URL scheme |
@@ -520,14 +521,23 @@ The main-window shortcut reloads the collection and opens its newest batch
 through the same path. Individual removal rewrites the bounded collection;
 clearing removes the history key and obsolete single-launch keys.
 
-The app's store also publishes local targets to `NSDocumentController`'s recent
-documents through `MPVRecentDocumentList`, which supplies the Dock menu while
-the launcher isn't running. Accepted launches only add items, and those writes
-survive the immediate termination after handoff. AppKit can't remove one item,
-so removal clears the list and adds the remaining history. Clearing finishes
-asynchronously and can drop items added right after it, so the rebuild waits
-until the list reads empty. Stores created without the list, including tests,
-never touch the user's Dock menu.
+The app's store also publishes targets to `NSDocumentController`'s recent
+documents through `MPVRecentDocumentList`, which supplies the Dock menu while the
+launcher isn't running. The list accepts files, so `MPVRecentLinks` writes each
+listed URL to an extensionless property-list file named after its label. The Dock
+displays complete filenames, including `.webloc`. `targetResolution` reads files
+directly inside a link folder through the existing `.webloc` path, so a Dock click
+launches and stores the URL.
+
+Accepted launches only add items, and those writes survive the immediate
+termination after handoff. AppKit can't remove one item, and the Dock keeps old
+names after a file changes, so `replace` clears the list, updates link files, and
+adds the listed documents again. Clearing finishes asynchronously and can drop
+items added right after it, so the rebuild waits until the list reads empty.
+`reconcile` runs at an idle startup and rebuilds only when link files or listed
+entries differ from history. Cleanup recognizes only regular files in owned,
+digest-named directories and never follows a symlink. It skips a pending startup launch, which may be reading a link. Stores
+created without the list, including tests, never touch the user's Dock menu.
 
 Recent row context menus live in `ContentView.swift`. The pure
 `RecentTargetAction` classifier distinguishes local paths and file URLs from non-file

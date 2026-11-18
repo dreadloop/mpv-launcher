@@ -130,6 +130,7 @@ final class LauncherViewModel: ObservableObject {
             MPVLaunchPersistence.RecentLaunch
         ) -> Void
         var clearRecentLaunches: @MainActor () -> Void
+        var reconcileRecentDocuments: @MainActor () -> Void = {}
         var terminateApplication: @MainActor () -> Void
         var activateApplication: @MainActor () -> Void
         var loadDropTarget: @MainActor (
@@ -182,6 +183,7 @@ final class LauncherViewModel: ObservableObject {
                 recentLaunches: { MPVProcessManager.recentLaunches },
                 removeRecentLaunch: MPVProcessManager.removeRecentLaunch,
                 clearRecentLaunches: MPVProcessManager.clearRecentLaunches,
+                reconcileRecentDocuments: MPVProcessManager.reconcileRecentDocuments,
                 terminateApplication: { NSApp.terminate(nil) },
                 activateApplication: {
                     NSApp.activate(ignoringOtherApps: true)
@@ -612,6 +614,12 @@ final class LauncherViewModel: ObservableObject {
 
     func dismissRecentLaunches() {
         isShowingRecentLaunchesPage = false
+    }
+
+    /// A launch at startup may be opening a Dock link, so its file stays put.
+    func reconcileRecentDocumentsIfIdle() {
+        guard case .idle = launchState else { return }
+        dependencies.reconcileRecentDocuments()
     }
 
     func reopenMostRecentLaunch() {

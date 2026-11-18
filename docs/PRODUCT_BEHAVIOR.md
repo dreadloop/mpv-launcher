@@ -72,6 +72,7 @@ controls. Only the floating, icon-only copy button is circular.
 | URL sheet | Trimmed text, with `https://` added if no scheme exists | Single target |
 | **Paste URL** button | Trimmed clipboard text, with `https://` added if no scheme exists | Single target |
 | Reopen Most Recent | Newest stored resolved strings | One batch; moves to the front after success |
+| Dock menu recent item | File-system path, or the URL inside a private link file | One item |
 | Recently Opened row, on the launcher or history page | Selected stored resolved strings | One batch; moves to the front after success |
 
 Only the explicit URL sheet and **Paste URL** add a missing web scheme.
@@ -157,6 +158,9 @@ An existing regular `.webloc` file:
   and
 - contributes the resolved URL, not the shortcut's file path, to mpv and
   **Recently Opened**.
+
+The private link files behind Dock menu URLs follow the same rules, although they
+have no extension. Other files without an extension remain ordinary media targets.
 
 A directory whose name ends in `.webloc` is passed through as a directory.
 
@@ -415,17 +419,26 @@ invalidates pending reveals. Other alerts, including the clear confirmation,
 prevent recent target actions.
 Menus never read or resolve shortcuts.
 
-The launcher's Dock menu lists recent local files and folders through the macOS
+The launcher's Dock menu lists recent files, folders, and URLs through the macOS
 recent-documents list, including while the app isn't running. After mpv accepts
-a batch, its local items join that list with the first item on top; URLs and
-resolved `.webloc` targets don't appear. Failed and canceled launches add
-nothing. macOS limits the list to its recent-items count, which is 10 by default,
-and omits items it can't find. Choosing an item submits it as a new one-item
-batch, like **Open With**. Removing a **Recently Opened** batch with local items
-rebuilds the list from the remaining history, and **Clear History** empties it.
-A batch that ages out of the 25-batch history stays listed until newer items
-displace it or the list is rebuilt. History from before this feature enters the
-list only at the next rebuild.
+a batch, its items join that list with the first item on top. Failed and canceled
+launches add nothing. macOS limits the list to its recent-items count, which is
+10 by default, and omits items it can't find. Choosing an item submits it as a new
+one-item batch, like **Open With**.
+
+The list holds only files, so each listed URL has a private link file. A single
+URL uses its **Recently Opened** label; a URL in a batch uses its own filename or
+redacted URL label. Dock labels are limited to 64 characters and keep an episode
+code. Local files keep their actual filenames. Link folders use mode `0700`, link
+files use `0600`, and both are excluded from backups and Spotlight.
+
+Removing a batch rebuilds the list from the remaining history, and
+**Clear History** empties it and deletes every link file. Cleanup removes only
+recognized link files inside private link folders. The Dock doesn't notice
+renamed or deleted files, so the launcher can't change the list while quitting
+after a handoff. When it next opens without a pending launch, it rebuilds the list
+if link files or Dock entries differ from history. That applies updated labels, removes links that
+aged out, and adds history from before this feature.
 
 The stored values are local but not redacted. They may include private paths,
 URL query strings, fragments, credentials, or access tokens. Labels on the

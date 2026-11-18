@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         showLauncherWindow()
+        viewModel.reconcileRecentDocumentsIfIdle()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

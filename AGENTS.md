@@ -89,6 +89,9 @@ product behavior.
   persistence, process/IPC lifecycle.
 - `MPVPlayerBundle.swift`: executable validation and private, persistent player
   identity bundles. Keep the executable symlink unresolved at process launch.
+- `MPVRecentDocuments.swift`: Dock recent documents and private URL link files.
+  Keep link folders `0700`, files `0600`, cleanup limited to recognized links,
+  and rebuilds out of the post-handoff path.
 - `MPVStartupOutputCapture.swift`: bounded in-memory stdout/stderr capture and
   descriptor ownership; writes must remain nonblocking and SIGPIPE-safe after
   the launcher exits.

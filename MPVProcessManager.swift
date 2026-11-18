@@ -1527,44 +1527,6 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
 }
 
-/// The system list behind a pinned app's Dock menu, which the Dock shows even
-/// while the launcher isn't running. URLs are ordered newest first.
-@MainActor
-struct MPVRecentDocumentList {
-    var add: @MainActor ([URL]) -> Void
-    var replace: @MainActor ([URL]) -> Void
-
-    static let system = Self(add: addToSystemList, replace: replaceSystemList)
-
-    private static var replacement: Task<Void, Never>?
-
-    private static func addToSystemList(_ urls: [URL]) {
-        let controller = NSDocumentController.shared
-        for url in urls.prefix(controller.maximumRecentDocumentCount).reversed() {
-            controller.noteNewRecentDocumentURL(url)
-        }
-    }
-
-    private static func replaceSystemList(_ urls: [URL]) {
-        replacement?.cancel()
-        replacement = nil
-        let controller = NSDocumentController.shared
-        controller.clearRecentDocuments(nil)
-        guard !urls.isEmpty else { return }
-        // AppKit has no call to remove one item, and it finishes clearing
-        // asynchronously: items added right after a clear can disappear.
-        replacement = Task { @MainActor in
-            var attempts = 0
-            while !controller.recentDocumentURLs.isEmpty, attempts < 200 {
-                attempts += 1
-                try? await Task.sleep(for: .milliseconds(5))
-            }
-            guard !Task.isCancelled else { return }
-            addToSystemList(urls)
-        }
-    }
-}
-
 @MainActor
 struct MPVLaunchPersistence {
     enum HistoryMode: Equatable, Sendable {
@@ -1635,15 +1597,30 @@ struct MPVLaunchPersistence {
         self.recentDocuments = recentDocuments
     }
 
-    /// Local items in newest-first order. URLs and resolved `.webloc` targets
-    /// have no place in the system list, which holds only files and folders.
-    static func recentDocumentURLs(in launches: [RecentLaunch]) -> [URL] {
-        var seen = Set<URL>()
-        return launches.flatMap(\.targets).compactMap { target in
-            guard case .reveal(let url) = RecentTargetAction.classify(target),
-                  seen.insert(url).inserted else { return nil }
-            return url
+    /// Dock menu entries in newest-first order. A batch's title can belong to
+    /// any accepted item, so its URLs are labeled from their own targets.
+    static func recentDocuments(in launches: [RecentLaunch]) -> [MPVRecentDocument] {
+        var seen = Set<String>()
+        return launches.flatMap { launch in
+            launch.targets.compactMap { target -> MPVRecentDocument? in
+                switch RecentTargetAction.classify(target) {
+                case .reveal(let url):
+                    return seen.insert(url.path).inserted ? .file(url) : nil
+                case .copyURL(let url):
+                    guard seen.insert(url).inserted else { return nil }
+                    let source = launch.targets.count == 1 ? launch : RecentLaunch(targets: [target])
+                    return .link(url: url, label: source.displayTitle
+                        ?? RecentLaunchPresentation.targetLabel(target))
+                case nil:
+                    return nil
+                }
+            }
         }
+    }
+
+    /// Repairs names, aged-out links, and history that predates a Dock entry.
+    func reconcileRecentDocuments() {
+        recentDocuments?.reconcile(Self.recentDocuments(in: recentLaunches))
     }
 
     var recentLaunches: [RecentLaunch] {
@@ -1687,13 +1664,13 @@ struct MPVLaunchPersistence {
         }
         let updated = [launch] + history.filter { $0.targets != cleanedTargets }
         write(Array(updated.prefix(Self.maximumRecentLaunchCount)))
-        recentDocuments?.add(Self.recentDocumentURLs(in: [launch]))
+        recentDocuments?.add(Self.recentDocuments(in: [launch]))
     }
 
     func remove(_ launch: RecentLaunch) {
         write(recentLaunches.filter { $0.targets != launch.targets })
-        guard !Self.recentDocumentURLs(in: [launch]).isEmpty else { return }
-        recentDocuments?.replace(Self.recentDocumentURLs(in: recentLaunches))
+        guard !Self.recentDocuments(in: [launch]).isEmpty else { return }
+        recentDocuments?.replace(Self.recentDocuments(in: recentLaunches))
     }
 
     func clear() {
@@ -1760,6 +1737,10 @@ enum MPVProcessManager {
 
     static func clearRecentLaunches() {
         persistence.clear()
+    }
+
+    static func reconcileRecentDocuments() {
+        persistence.reconcileRecentDocuments()
     }
 
     static func findMPVURL() -> URL? {
@@ -1829,7 +1810,7 @@ enum MPVProcessManager {
     }
 
     private nonisolated static func targetResolution(
-        _ target: String
+        _ target: String, recentLinks: MPVRecentLinks
     ) -> Result<String, MPVLaunchFailure> {
         let input = target.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !target.contains("\0") else { return .failure(Self.invalidNULTarget) }
@@ -1839,7 +1820,8 @@ enum MPVProcessManager {
         case .failure(let failure): return .failure(failure)
         }
         guard !normalized.contains("\0") else { return .failure(Self.invalidNULTarget) }
-        guard normalized.lowercased().hasSuffix(".webloc") else {
+        // Dock entries for URLs are shortcuts without the extension.
+        guard normalized.lowercased().hasSuffix(".webloc") || recentLinks.owns(normalized) else {
             return .success(normalized)
         }
 
@@ -1993,8 +1975,14 @@ enum MPVProcessManager {
     nonisolated static func validatedTarget(
         _ target: String
     ) -> Result<ValidatedTarget, MPVLaunchFailure> {
+        validatedTarget(target, recentLinks: .default)
+    }
+
+    nonisolated static func validatedTarget(
+        _ target: String, recentLinks: MPVRecentLinks
+    ) -> Result<ValidatedTarget, MPVLaunchFailure> {
         var resolved: String
-        switch targetResolution(target) {
+        switch targetResolution(target, recentLinks: recentLinks) {
         case .success(let target):
             resolved = target
         case .failure(let failure):

@@ -113,7 +113,7 @@ before sharing a download.
 | Manage recent launches | **Show All** or **File → Recently Opened** | <kbd>⇧⌘R</kbd> |
 | Copy a recent URL or reveal a local item | Right-click or Control-click a Recently Opened row | — |
 | Forget recent launches | Hover a row and click its ×, or use **Clear History…** on the Recently Opened page | — |
-| Reopen a recent local file or folder | Right-click the launcher's Dock icon, then choose the item | — |
+| Reopen a recent file, folder, or URL | Right-click the launcher's Dock icon, then choose the item | — |
 
 You can also:
 
@@ -198,9 +198,12 @@ use **Clear History** there to remove the entire history. Labels use captured
 title sources when available, otherwise a filename or redacted target label.
 Older title-only metadata is ignored.
 
-Accepted local files and folders also enter the macOS recent-documents list
-that the Dock menu shows. Removing an entry or clearing history updates that
-list too.
+Accepted files, folders, and URLs also appear in the launcher's Dock menu through
+the macOS recent-documents list. For each listed URL, the app keeps a small
+private shortcut file containing the full URL in
+`~/Library/Application Support/MPV Launcher Recent Links.noindex`. Those files
+are excluded from backups and Spotlight. Removing an entry or clearing history
+updates the list and deletes shortcuts that are no longer needed.
 
 While a launch is pending, mpv Launcher keeps a small in-memory tail of mpv
 warning and error messages. It displays that text only if the launch fails and

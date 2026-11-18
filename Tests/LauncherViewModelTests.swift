@@ -574,6 +574,19 @@ struct LauncherViewModelTests {
         #expect(viewModel.recentLaunches.isEmpty)
     }
 
+    @Test("Dock entries are reconciled only when startup has no launch pending")
+    func reconcilesDockEntriesWhenIdle() async {
+        let recorder = LaunchRecorder()
+        let viewModel = LauncherViewModel(dependencies: recorder.dependencies())
+
+        viewModel.reconcileRecentDocumentsIfIdle()
+        #expect(recorder.reconcileCount == 1)
+
+        viewModel.launch("test:one")
+        viewModel.reconcileRecentDocumentsIfIdle()
+        #expect(recorder.reconcileCount == 1)
+    }
+
     @Test("Clearing recent launches delegates to storage and updates availability")
     func clearsStoredBatch() async {
         let recorder = LaunchRecorder()
@@ -1034,6 +1047,7 @@ private final class LaunchRecorder {
     private(set) var launches: [Launch] = []
     private(set) var sessions: [TestLaunchSession] = []
     private(set) var clearCount = 0
+    private(set) var reconcileCount = 0
     private(set) var removeCount = 0
     private(set) var terminationCount = 0
     private(set) var activationCount = 0
@@ -1073,6 +1087,9 @@ private final class LaunchRecorder {
             clearRecentLaunches: { [weak self] in
                 self?.clearCount += 1
                 self?.recentLaunches = []
+            },
+            reconcileRecentDocuments: { [weak self] in
+                self?.reconcileCount += 1
             },
             terminateApplication: { [weak self] in
                 self?.terminationCount += 1

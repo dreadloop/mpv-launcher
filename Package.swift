@@ -28,6 +28,7 @@ let package = Package(
             ],
             sources: [
                 "MPVProcessManager.swift",
+                "MPVRecentDocuments.swift",
                 "MPVRecentTitle.swift",
                 "MPVPlayerBundle.swift",
                 "MPVStartupOutputCapture.swift",

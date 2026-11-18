@@ -123,9 +123,9 @@ struct LaunchPersistenceTests {
         #expect(fixture.defaults.object(forKey: MPVLaunchPersistence.recentLaunchesKey) == nil)
     }
 
-    @Test("An accepted batch adds only its local items, first item first")
+    @Test("An accepted batch adds its files and URLs, first item first")
     @MainActor
-    func addsAcceptedLocalItemsToRecentDocuments() throws {
+    func addsAcceptedItemsToRecentDocuments() throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
         fixture.store.store([
@@ -136,13 +136,30 @@ struct LaunchPersistenceTests {
         ])
 
         #expect(fixture.documents.added == [[
-            URL(fileURLWithPath: "/media/one.mp4"),
-            URL(fileURLWithPath: "/media/two.mp4")
+            .file(URL(fileURLWithPath: "/media/one.mp4")),
+            .link(url: "https://example.com/video?token=private", label: "example.com/video"),
+            .file(URL(fileURLWithPath: "/media/two.mp4"))
         ]])
         #expect(fixture.documents.replaced.isEmpty)
     }
 
-    @Test("Removing a local batch rebuilds recent documents from remaining history")
+    @Test("A single URL uses its row title, and batch URLs use their own labels")
+    @MainActor
+    func labelsRecentLinks() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        fixture.store.store(["https://example.com/one"], titleSources: .init(mediaTitle: "Named Video"))
+        fixture.store.store(["https://example.com/a", "https://example.com/b"],
+            titleSources: .init(mediaTitle: "Accepted Item"))
+
+        #expect(fixture.documents.added == [
+            [.link(url: "https://example.com/one", label: "Named Video")],
+            [.link(url: "https://example.com/a", label: "example.com/a"),
+             .link(url: "https://example.com/b", label: "example.com/b")]
+        ])
+    }
+
+    @Test("Removing a batch rebuilds recent documents from remaining history")
     @MainActor
     func removalRebuildsRecentDocuments() throws {
         let fixture = try Fixture()
@@ -150,26 +167,27 @@ struct LaunchPersistenceTests {
         fixture.store.store(["/media/old.mp4", "/media/shared.mp4"])
         fixture.store.store(["https://example.com/video"])
         fixture.store.store(["/media/shared.mp4", "/media/new.mp4"])
-        fixture.store.store(["/media/removed.mp4"])
+        fixture.store.store(["https://example.com/removed"])
 
-        fixture.store.remove(.init(targets: ["/media/removed.mp4"]))
+        fixture.store.remove(.init(targets: ["https://example.com/removed"]))
 
         #expect(fixture.documents.replaced == [[
-            URL(fileURLWithPath: "/media/shared.mp4"),
-            URL(fileURLWithPath: "/media/new.mp4"),
-            URL(fileURLWithPath: "/media/old.mp4")
+            .file(URL(fileURLWithPath: "/media/shared.mp4")),
+            .file(URL(fileURLWithPath: "/media/new.mp4")),
+            .link(url: "https://example.com/video", label: "example.com/video"),
+            .file(URL(fileURLWithPath: "/media/old.mp4"))
         ]])
     }
 
-    @Test("Removing a URL leaves recent documents alone")
+    @Test("Removing an item with no Dock entry leaves recent documents alone")
     @MainActor
-    func urlRemovalKeepsRecentDocuments() throws {
+    func unlistedRemovalKeepsRecentDocuments() throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
         fixture.store.store(["/media/one.mp4"])
-        fixture.store.store(["https://example.com/video"])
+        fixture.store.store(["relative/item.mp4"])
 
-        fixture.store.remove(.init(targets: ["https://example.com/video"]))
+        fixture.store.remove(.init(targets: ["relative/item.mp4"]))
 
         #expect(fixture.documents.replaced.isEmpty)
     }
@@ -184,6 +202,22 @@ struct LaunchPersistenceTests {
         fixture.store.clear()
 
         #expect(fixture.documents.replaced == [[]])
+    }
+
+    @Test("Reconciling offers the complete history")
+    @MainActor
+    func reconcilesRecentDocuments() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        fixture.store.store(["https://example.com/old"])
+        fixture.store.store(["/media/new.mp4"])
+
+        fixture.store.reconcileRecentDocuments()
+
+        #expect(fixture.documents.reconciled == [[
+            .file(URL(fileURLWithPath: "/media/new.mp4")),
+            .link(url: "https://example.com/old", label: "example.com/old")
+        ]])
     }
 
     @Test("Clearing purges obsolete private targets without reading or migrating them", arguments: [false, true])
@@ -415,8 +449,9 @@ struct LaunchPersistenceTests {
 
     @MainActor
     private final class RecentDocumentsRecorder {
-        var added: [[URL]] = []
-        var replaced: [[URL]] = []
+        var added: [[MPVRecentDocument]] = []
+        var replaced: [[MPVRecentDocument]] = []
+        var reconciled: [[MPVRecentDocument]] = []
     }
 
     @MainActor
@@ -435,7 +470,8 @@ struct LaunchPersistenceTests {
                 defaults: defaults,
                 recentDocuments: MPVRecentDocumentList(
                     add: { documents.added.append($0) },
-                    replace: { documents.replaced.append($0) }
+                    replace: { documents.replaced.append($0) },
+                    reconcile: { documents.reconciled.append($0) }
                 )
             )
         }
