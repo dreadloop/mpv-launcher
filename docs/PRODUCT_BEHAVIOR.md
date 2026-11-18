@@ -264,7 +264,8 @@ The launch fails when, among other cases:
 - mpv exits before a target is accepted.
 
 The failure page uses **Couldn’t complete the launch** for media-load and
-monitoring failures. The message and details describe the observed condition
+monitoring failures. Its message names a single item with the redacted
+**Recently Opened** label; the details can still contain mpv's exact output. The message and details describe the observed condition
 without assuming that mpv rejected the media or that a missing connection means
 no socket was created.
 

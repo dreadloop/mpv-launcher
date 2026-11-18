@@ -607,8 +607,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     }
 
     private static func describe(_ targets: [String]) -> String {
+        // This text is prominent and easy to capture, so it uses the same
+        // redacted label as Recently Opened. Details keep mpv's exact output.
         if targets.count == 1 {
-            return targets[0]
+            return RecentLaunchPresentation.targetLabel(targets[0])
         }
         return "\(targets.count) items"
     }
