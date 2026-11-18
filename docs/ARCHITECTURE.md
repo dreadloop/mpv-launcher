@@ -534,9 +534,11 @@ termination after handoff. AppKit can't remove one item, and the Dock keeps old
 names after a file changes, so `replace` clears the list, updates link files, and
 adds the listed documents again. Clearing finishes asynchronously and can drop
 items added right after it, so the rebuild waits until the list reads empty.
-`reconcile` runs at an idle startup and rebuilds only when link files or listed
+`reconcile` runs once per startup and rebuilds only when link files or listed
 entries differ from history. Cleanup recognizes only regular files in owned,
-digest-named directories and never follows a symlink. It skips a pending startup launch, which may be reading a link. Stores
+digest-named directories and never follows a symlink. A pending startup launch may be reading a link, so `LauncherViewModel` defers
+reconcile until `startLaunch`. A validated link's retry target is its URL because
+reconcile can rename or delete the file. Stores
 created without the list, including tests, never touch the user's Dock menu.
 
 Recent row context menus live in `ContentView.swift`. The pure

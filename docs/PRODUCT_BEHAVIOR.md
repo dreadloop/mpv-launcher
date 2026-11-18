@@ -436,9 +436,11 @@ Removing a batch rebuilds the list from the remaining history, and
 **Clear History** empties it and deletes every link file. Cleanup removes only
 recognized link files inside private link folders. The Dock doesn't notice
 renamed or deleted files, so the launcher can't change the list while quitting
-after a handoff. When it next opens without a pending launch, it rebuilds the list
-if link files or Dock entries differ from history. That applies updated labels, removes links that
-aged out, and adds history from before this feature.
+after a handoff. At its next startup, it rebuilds the list if link files or Dock
+entries differ from history. That applies updated labels, removes links that aged
+out, and adds history from before this feature. A startup with a pending launch
+does this after validation, before mpv starts, and **Retry** then uses the link's
+URL.
 
 The stored values are local but not redacted. They may include private paths,
 URL query strings, fragments, credentials, or access tokens. Labels on the

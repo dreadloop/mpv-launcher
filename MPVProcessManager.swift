@@ -2055,7 +2055,11 @@ enum MPVProcessManager {
             ))
         }
 
-        return .success(ValidatedTarget(original: target, resolved: resolved))
+        // Reconciling can rename or delete a Dock link, so Retry uses its URL.
+        let input = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isRecentLink = (try? localFileTarget(input).get())
+            .map { recentLinks.owns(normalizedTarget($0)) } ?? false
+        return .success(ValidatedTarget(original: isRecentLink ? resolved : target, resolved: resolved))
     }
 
     static func launch(

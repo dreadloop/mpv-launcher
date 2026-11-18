@@ -47,6 +47,8 @@ struct MPVRecentLinksTests {
 
         let target = try MPVProcessManager.validatedTarget(file.path, recentLinks: fixture.links).get()
         #expect(target.resolved == url)
+        // A rebuild can rename or delete the link before Retry.
+        #expect(target.original == url)
     }
 
     @Test("Only files directly inside a link folder are treated as shortcuts")

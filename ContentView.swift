@@ -275,6 +275,7 @@ final class LauncherViewModel: ObservableObject {
     private var inputID = UUID()
     private var recentActionID = UUID()
     private var retryHistoryMode: MPVLaunchPersistence.HistoryMode = .record
+    private var needsRecentDocumentReconcile = false
 
     init(dependencies: Dependencies = .live) {
         self.dependencies = dependencies
@@ -405,6 +406,10 @@ final class LauncherViewModel: ObservableObject {
         _ targets: [MPVProcessManager.ValidatedTarget],
         historyMode: MPVLaunchPersistence.HistoryMode
     ) {
+        if needsRecentDocumentReconcile {
+            needsRecentDocumentReconcile = false
+            dependencies.reconcileRecentDocuments()
+        }
         let retryTargets = targets.map(\.original)
         let displayedStatus: LoadingStatus
         if case .loading(_, _, let status) = launchState {
@@ -616,9 +621,13 @@ final class LauncherViewModel: ObservableObject {
         isShowingRecentLaunchesPage = false
     }
 
-    /// A launch at startup may be opening a Dock link, so its file stays put.
+    /// A launch at startup may be opening a Dock link, so reconciling waits
+    /// until validation has read it.
     func reconcileRecentDocumentsIfIdle() {
-        guard case .idle = launchState else { return }
+        guard case .idle = launchState else {
+            needsRecentDocumentReconcile = true
+            return
+        }
         dependencies.reconcileRecentDocuments()
     }
 

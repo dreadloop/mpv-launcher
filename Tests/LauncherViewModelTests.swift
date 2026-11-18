@@ -574,17 +574,48 @@ struct LauncherViewModelTests {
         #expect(viewModel.recentLaunches.isEmpty)
     }
 
-    @Test("Dock entries are reconciled only when startup has no launch pending")
-    func reconcilesDockEntriesWhenIdle() async {
+    @Test("An idle startup reconciles Dock entries right away")
+    func reconcilesDockEntriesWhenIdle() {
         let recorder = LaunchRecorder()
         let viewModel = LauncherViewModel(dependencies: recorder.dependencies())
 
         viewModel.reconcileRecentDocumentsIfIdle()
+
         #expect(recorder.reconcileCount == 1)
+    }
+
+    @Test("A startup launch reconciles Dock entries once, after validation")
+    func reconcilesDockEntriesAfterValidation() async {
+        let recorder = LaunchRecorder()
+        var countDuringValidation: Int?
+        var dependencies = recorder.dependencies()
+        dependencies.validatedTarget = { target in
+            countDuringValidation = recorder.reconcileCount
+            return MPVProcessManager.validatedTarget(target)
+        }
+        let viewModel = LauncherViewModel(dependencies: dependencies)
 
         viewModel.launch("test:one")
         viewModel.reconcileRecentDocumentsIfIdle()
+        #expect(recorder.reconcileCount == 0)
+        #expect(await TestSupport.waitUntil { recorder.launches.count == 1 })
+        #expect(countDuringValidation == 0)
         #expect(recorder.reconcileCount == 1)
+
+        viewModel.launch("test:two")
+        #expect(await TestSupport.waitUntil { recorder.launches.count == 2 })
+        #expect(recorder.reconcileCount == 1)
+    }
+
+    @Test("A launch without a deferred startup check leaves Dock entries alone")
+    func launchWithoutDeferredReconcile() async {
+        let recorder = LaunchRecorder()
+        let viewModel = LauncherViewModel(dependencies: recorder.dependencies())
+
+        viewModel.launch("test:one")
+
+        #expect(await TestSupport.waitUntil { recorder.launches.count == 1 })
+        #expect(recorder.reconcileCount == 0)
     }
 
     @Test("Clearing recent launches delegates to storage and updates availability")
