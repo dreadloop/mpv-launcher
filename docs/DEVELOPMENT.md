@@ -344,15 +344,18 @@ permission behavior or compatibility with untested macOS versions.
 
 ## Validation commands
 
-Before handing off a change:
+Before handing off a change, run the complete local check:
 
 ```sh
-swift test
-./build.sh
-plutil -lint Info.plist
-git diff --check
+scripts/check.sh
 git status --short
 ```
+
+It takes about 90 seconds. It checks metadata and script syntax, compares the
+source lists, runs `swift test` and both shell regression suites, and builds and
+verifies a release package in a temporary copy, so it leaves `dist/` alone. It
+does not update `mpv Launcher.app` or register anything with LaunchServices. Run
+`./build.sh` when you want to test the local app.
 
 Also review the diff for:
 
@@ -372,11 +375,8 @@ everyday changes. It uses an
 Apple Silicon `macos-15` runner with full Xcode 16.4 and the checked-in icon
 resources.
 
-The workflow runs the Swift tests, builds the app without LaunchServices
-registration, packages a fresh release ZIP, and runs the build and packaging
-regressions. It checks plist and script syntax, the bundled MIT license,
-signature, archive metadata, checksums, and that generated files leave the
-tracked source unchanged. The packaging script owns the release checks.
+The workflow runs `scripts/check.sh`, then confirms that generated files leave
+the tracked source unchanged. The packaging script owns the release checks.
 
 CI has read-only repository access and does not publish downloads or releases.
 Its automated checks do not replace the manual smoke checks or the privacy

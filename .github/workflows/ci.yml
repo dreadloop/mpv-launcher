@@ -31,34 +31,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check toolchain and source metadata
+      - name: Check toolchain
         run: |
           test "$(uname -m)" = arm64
           xcodebuild -version
           swift --version
-          plutil -lint Info.plist
-          bash -n build.sh package-release.sh scripts/generate-icon.sh Tests/build-script-tests.sh Tests/package-release-tests.sh
-          for script in scripts/*.pl; do
-            /usr/bin/perl -c "$script"
-          done
-          git diff --check
 
-      - name: Run Swift tests
-        run: swift test
-
-      - name: Build the app
-        run: ./build.sh --no-register
-
-      - name: Check build failure cases
-        run: Tests/build-script-tests.sh
-
-      - name: Build and verify the release package
-        run: ./package-release.sh
-
-      - name: Check packaging failure cases
-        run: |
-          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)
-          Tests/package-release-tests.sh "dist/v$version/mpv-launcher-$version-macos-arm64.zip"
+      - name: Run project checks
+        run: scripts/check.sh
 
       - name: Check that generated files leave the source unchanged
         run: |
