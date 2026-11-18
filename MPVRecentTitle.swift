@@ -322,7 +322,7 @@ enum MPVRecentTitle {
         #"(?i)(?<![\p{L}\p{N}])(?:S([0-9]+)[ ._-]*E([0-9]+|(?!\p{L}))|([0-9]+)x([0-9]+))"#)
     // A leading NxM followed by a year names a title, as in 10x10.2018.
     private static let dimensionTitlePattern = try! NSRegularExpression(pattern:
-        #"(?i)^[0-9]{1,2}x[0-9]{2,3}(?=[ ._(\[-]+(?:19|20)[0-9]{2}(?![0-9]))"#)
+        #"(?i)^[0-9]{1,2}x[0-9]{2,3}(?=[ ._(\[]+(?:19|20)[0-9]{2}(?![0-9]))"#)
     private static let repeatedEpisodePattern = try! NSRegularExpression(pattern: #"(?i)^[ ._]*([ex])([0-9]+)"#)
     private static let alternateRangePattern = try! NSRegularExpression(pattern: #"(?i)^-([0-9]+)x([0-9]+)"#)
     private static let episodeRangePattern = try! NSRegularExpression(pattern: #"(?i)^-E?([0-9]+)"#)
@@ -358,9 +358,13 @@ enum MPVRecentTitle {
     private static let languageTokens =
         #"English|German|Korean|French|Spanish|Japanese|Hindi|Italian|Russian|Chinese|Mandarin|Cantonese|eng|ger|deu|kor|fre|fra|spa|jpn|hin|ita|rus|chi|zho|Dubbed"#
     private static let subtitleLanguages = #"eng|ger|deu|kor|fre|fra|spa|jpn|hin|ita|rus|chi|zho"#
+    // The atomic release tail keeps the first alternative that fits, so
+    // multi-word labels must precede their single-word prefixes.
     private static let movieSecondaryTokens =
-        #"HDR10(?:\+|P|Plus)?|HDR|SDR|DV|DoVi|Dolby[ ._-]+Vision|[0-9]{1,2}bit|[0-9]{1,2}ch|[0-9]{1,2}(?:[ ._-][0-9])?|Atmos|MA|HD|DDP?|REPACK[0-9]*|PROPER|INTERNAL|LIMITED|MULTI|DUAL|AUDIO|NF|AMZN|DSNP|HMAX|HULU|ATVP?|WEB|UHD|COMPLETE|EXTENDED|UNRATED|REMASTERED|IMAX|HYBRID|Director'?s[ ._-]+Cut|Final[ ._-]+Cut|Theatrical(?:[ ._-]+Cut)?|Extended[ ._-]+Cut|Ultimate[ ._-]+Edition|"#
-        + languageTokens + #"|(?:"# + subtitleLanguages + #")[ ._-]+Subs?|Subs?[ ._-]+(?:"# + subtitleLanguages + #")"#
+        #"Dolby[ ._-]+Vision|Director'?s[ ._-]+Cut|Final[ ._-]+Cut|Theatrical(?:[ ._-]+Cut)?|Extended[ ._-]+Cut|Ultimate[ ._-]+Edition|(?:"#
+        + subtitleLanguages + #")[ ._-]+Subs?|Subs?[ ._-]+(?:"# + subtitleLanguages + #")|"#
+        + #"HDR10(?:\+|P|Plus)?|HDR|SDR|DV|DoVi|[0-9]{1,2}bit|[0-9]{1,2}ch|[0-9]{1,2}(?:[ ._-][0-9])?|Atmos|MA|HD|DDP?|REPACK[0-9]*|PROPER|INTERNAL|LIMITED|MULTI|DUAL|AUDIO|NF|AMZN|DSNP|HMAX|HULU|ATVP?|WEB|UHD|COMPLETE|EXTENDED|UNRATED|REMASTERED|IMAX|HYBRID|"#
+        + languageTokens
     private static let movieReleasePattern = try! NSRegularExpression(pattern:
         #"(?i)(?<![\p{L}\p{N}])(?:"# + movieReleaseTokens + #")(?![\p{L}\p{N}])"#)
     // Tokens overlap, so each repetition must be atomic. Otherwise a failed

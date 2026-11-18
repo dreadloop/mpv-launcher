@@ -462,4 +462,13 @@ struct MPVRecentTitleTests {
     func avoidsFalseEpisodeCodes(_ filename: String, _ expected: String) {
         #expect(MPVRecentTitle.resolved(.init(mediaTitle: filename, filename: filename)) == expected)
     }
+
+    @Test("Atomic release matching keeps multi-word labels and episode names", arguments: [
+        ("Movie.2020.1080p.Extended.Cut.BluRay.x264-GRP.mkv", "Movie (2020)"),
+        ("Show.S01E02-1080p.ENG.Subs.x264.mkv", "Show - S01E02"),
+        ("12x05 - 2020 Vision.mkv", "S12E05 - 2020 Vision")
+    ])
+    func keepsReleaseAndEpisodeForms(_ filename: String, _ expected: String) {
+        #expect(MPVRecentTitle.resolved(.init(filename: filename)) == expected)
+    }
 }
