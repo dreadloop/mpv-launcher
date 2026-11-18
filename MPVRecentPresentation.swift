@@ -13,6 +13,10 @@ enum RecentTargetAction: Equatable, Sendable {
     // History already contains resolved targets. Classification must not read
     // the filesystem or resolve shortcuts while displaying a row or menu.
     static func classify(_ target: String) -> Self? {
+        // Stored absolute paths are exact, including surrounding whitespace.
+        if target.hasPrefix("/") {
+            return target.contains("\0") ? nil : .reveal(URL(fileURLWithPath: target, isDirectory: false))
+        }
         let value = target.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, !value.contains("\0") else { return nil }
         if value.hasPrefix("/") {
@@ -146,7 +150,7 @@ enum RecentLaunchPresentation {
 
         if target.lowercased().hasPrefix("mpv://") {
             let nested = String(target.dropFirst("mpv://".count))
-            return "mpv://\(networkLabel(nested))"
+            return URLComponents(string: nested)?.scheme == nil ? "mpv://…" : "mpv://\(networkLabel(nested))"
         }
 
         return networkLabel(target)

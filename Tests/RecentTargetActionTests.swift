@@ -4,6 +4,18 @@ import Testing
 
 @Suite("Recent target actions")
 struct RecentTargetActionTests {
+    @Test("Exact local paths keep trailing whitespace")
+    func keepsExactLocalPath() {
+        let path = "/tmp/movie.mkv "
+        #expect(RecentTargetAction.classify(path) == .reveal(URL(fileURLWithPath: path, isDirectory: false)))
+        #expect(RecentLaunchPresentation.targetLabel(path) == "movie.mkv ")
+    }
+
+    @Test("A wrapped URL without a nested scheme gets a neutral label")
+    func labelsSchemeLessWrappedURL() {
+        #expect(RecentLaunchPresentation.targetLabel("mpv://example.com/video") == "mpv://…")
+    }
+
     @Test("URLs retain their exact stored text", arguments: [
         "https://user:password@example.com/a%2Fb?token=secret#chapter",
         "mpv://https://example.com/watch?token=secret",

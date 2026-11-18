@@ -126,6 +126,13 @@ struct TargetValidationTests {
         #expect(failure.title == "Invalid URL")
     }
 
+    @Test("Format characters remain valid in URLs")
+    @MainActor
+    func acceptsFormatCharactersInURL() throws {
+        let url = "https://example.com/a\u{200D}b\u{00AD}c"
+        #expect(try #require(try success(MPVProcessManager.validatedTarget(url))).resolved == url)
+    }
+
     @Test("Classifies a bare missing filename as an incomplete URL")
     @MainActor
     func rejectsBareMissingFilename() throws {

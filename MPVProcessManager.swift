@@ -2075,7 +2075,7 @@ enum MPVProcessManager {
             ))
         }
 
-        guard !resolved.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
+        guard !resolved.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else {
             return .failure(MPVLaunchFailure(
                 title: "Invalid URL",
                 message: "The URL contains a line break or another control character.",

@@ -663,6 +663,9 @@ wrapped launch is stored in its `mpv://…` form for **Recently Opened**.
   [packaging checks](DEVELOPMENT.md#release-packaging-and-checks).
 - There is no updater, installer, preferences UI, telemetry, or media playback
   engine.
+- With `track-auto-selection=no`, a file that finishes loading before the launcher
+  connects leaves no selected track to observe, so the launch stays pending until
+  Cancel.
 - Startup command-line arguments are deliberately not accepted as media
   targets. Terminal automation should invoke mpv directly.
 - Diagnostics include warning and error events emitted after the launcher
