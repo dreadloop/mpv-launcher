@@ -92,6 +92,10 @@ product behavior.
 - `MPVRecentDocuments.swift`: Dock recent documents and private URL link files.
   Keep link folders `0700`, files `0600`, cleanup limited to recognized links,
   and rebuilds out of the post-handoff path.
+- `MPVRecentPresentation.swift`: pure **Recently Opened** labels and target
+  actions.
+- `MPVRecentTitle.swift`: bounded title evidence and local movie and episode
+  labels. Keep matching safe against crafted titles.
 - `MPVStartupOutputCapture.swift`: bounded in-memory stdout/stderr capture and
   descriptor ownership; writes must remain nonblocking and SIGPIPE-safe after
   the launcher exits.
@@ -139,16 +143,22 @@ If a production Swift file is added, removed, or renamed, update both:
 Run from the repository root:
 
 ```sh
-swift test
+scripts/check.sh
 ./build.sh
-plutil -lint Info.plist
-git diff --check
 git status --short
 ```
+
+`scripts/check.sh` runs the tests and the metadata, source-list, and packaging
+checks. It does not update `mpv Launcher.app`, so `./build.sh` is still needed
+for manual checks.
 
 `swift test` requires a current full Xcode toolchain that includes the Swift
 Testing module. If the environment lacks it, report that exact limitation; do
 not convert tests or modify the package merely to hide an environment issue.
+
+FakeMPV cannot prove mpv's event order. After changing launch timing or handoff,
+also run the
+[real mpv smoke tests](docs/DEVELOPMENT.md#optional-real-mpv-smoke-tests).
 
 At minimum, manually exercise one successful video launch, one failure, cancel
 during loading, and **Recently Opened**. Use the targeted matrix in
