@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import MPVLauncher
 
-@Suite("Recent title resolution")
+@Suite("Recent title resolution", .timeLimit(.minutes(1)))
 struct MPVRecentTitleTests {
     // Pin the parser's calendar input so release fixtures do not age out.
     private func resolve(_ sources: MPVRecentTitle.Sources, currentYear: Int = 2026) -> String? {

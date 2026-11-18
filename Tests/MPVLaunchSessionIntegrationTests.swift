@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import MPVLauncher
 
-@Suite("MPV launch session integration", .serialized)
+@Suite("MPV launch session integration", .serialized, .timeLimit(.minutes(1)))
 @MainActor
 struct MPVLaunchSessionIntegrationTests {
     @Test("Discarding an unstarted session removes its prepared IPC directory")
@@ -99,14 +99,14 @@ struct MPVLaunchSessionIntegrationTests {
         var failure: MPVLaunchFailure?
         let session = try MPVLaunchSession(
             executableURL: fixture.executableURL, targets: ["integration://no-socket"],
-            environment: fixture.environment,
+            environment: fixture.environment, connectionDeadlineNanoseconds: 200_000_000,
             onReady: { _ in Issue.record("Unexpected readiness") },
             onFailure: { failure = $0 }
         )
         try session.start()
         let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
         defer { cleanupChild(identity); session.cancel() }
-        #expect(await TestSupport.waitUntil(timeoutNanoseconds: 8_000_000_000) { failure != nil })
+        #expect(await TestSupport.waitUntil { failure != nil })
         #expect(failure?.details?.contains("couldn’t establish a control connection") == true)
         #expect(failure?.title == "Couldn’t complete the launch")
         #expect(failure?.message == "mpv Launcher couldn’t complete the launch for “no-socket”.")
@@ -959,16 +959,18 @@ struct MPVLaunchSessionIntegrationTests {
         var ready = false
         var failure: MPVLaunchFailure?
         var progress: [MPVLaunchSession.Progress] = []
+        var environment = fixture.environment
+        environment["FAKE_MPV_SLOW_LOAD_SECONDS"] = "0.8"
         let session = try MPVLaunchSession(
             executableURL: fixture.executableURL, targets: ["integration://" + scenario],
-            environment: fixture.environment,
+            environment: environment, connectionDeadlineNanoseconds: 500_000_000,
             onProgress: { progress.append($0) },
             onReady: { _ in ready = true }, onFailure: { failure = $0 }
         )
         try session.start()
         let token = MPVChildIdentity.capture(pid: session.processIdentifier)
         defer { cleanupChild(token); session.cancel() }
-        #expect(await TestSupport.waitUntil(timeoutNanoseconds: 8_000_000_000) { ready || failure != nil })
+        #expect(await TestSupport.waitUntil { ready || failure != nil })
         if scenario == "disconnect" {
             #expect(!ready)
             #expect(failure?.details?.contains("connection was lost") == true)

@@ -239,7 +239,8 @@ case "integration://disconnect", "integration://reconnect", "integration://disco
     }
     while true { pause() }
 case "integration://slow-load":
-    Thread.sleep(forTimeInterval: 5.5)
+    let delay = ProcessInfo.processInfo.environment["FAKE_MPV_SLOW_LOAD_SECONDS"].flatMap(TimeInterval.init)
+    Thread.sleep(forTimeInterval: delay ?? 5.5)
     send([#"{"event":"file-loaded"}"#], to: client)
 case "integration://success":
     send([

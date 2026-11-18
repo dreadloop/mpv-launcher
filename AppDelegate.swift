@@ -21,10 +21,12 @@ enum WindowPlacement {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let viewModel: LauncherViewModel
+    private let showsWindow: Bool
     private var launcherWindow: NSWindow?
 
-    init(viewModel: LauncherViewModel = LauncherViewModel()) {
+    init(viewModel: LauncherViewModel = LauncherViewModel(), showsWindow: Bool = true) {
         self.viewModel = viewModel
+        self.showsWindow = showsWindow
         super.init()
     }
 
@@ -124,6 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func showLauncherWindow() {
+        guard showsWindow else { return }
         if let launcherWindow {
             launcherWindow.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)

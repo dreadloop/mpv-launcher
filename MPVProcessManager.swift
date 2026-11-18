@@ -514,6 +514,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private let signalChild: SignalChild
     private let windowIsVisible: @MainActor (pid_t) -> Bool
     private let metadataSettleNanoseconds: UInt64
+    private let connectionDeadlineNanoseconds: UInt64
     private let beginActivity: @MainActor (String) -> NSObjectProtocol
     private let endActivity: @MainActor (NSObjectProtocol) -> Void
     private let ipcDirectoryURL: URL
@@ -554,6 +555,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         signalChild: @escaping SignalChild = { $0.send($1) },
         windowIsVisible: @escaping @MainActor (pid_t) -> Bool = { MPVLaunchSession.hasVisibleWindow(processIdentifier: $0) },
         metadataSettleNanoseconds: UInt64 = MPVLaunchSession.loadedMetadataSettleNanoseconds,
+        connectionDeadlineNanoseconds: UInt64 = 5_000_000_000,
         beginActivity: @escaping @MainActor (String) -> NSObjectProtocol = {
             ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: $0)
         },
@@ -568,6 +570,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         self.signalChild = signalChild
         self.windowIsVisible = windowIsVisible
         self.metadataSettleNanoseconds = metadataSettleNanoseconds
+        self.connectionDeadlineNanoseconds = connectionDeadlineNanoseconds
         self.beginActivity = beginActivity
         self.endActivity = endActivity
         self.targetDescription = Self.describe(targets)
@@ -1044,9 +1047,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
     private func scheduleIPCStartupTimeout() {
         guard ipcStartupTimeoutTask == nil else { return }
+        let deadline = connectionDeadlineNanoseconds
         ipcStartupTimeoutTask = Task { @MainActor [weak self] in
             do {
-                try await Task.sleep(nanoseconds: 5_000_000_000)
+                try await Task.sleep(nanoseconds: deadline)
             } catch {
                 return
             }

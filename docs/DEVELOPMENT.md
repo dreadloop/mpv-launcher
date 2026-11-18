@@ -214,6 +214,18 @@ than network media or the user's real mpv configuration. Prefer testing
 documented behavior and security/lifecycle invariants over private
 implementation details or a numeric coverage target.
 
+### Optional real mpv smoke tests
+
+FakeMPV cannot prove mpv's event order. To check the launch session against the
+installed player without using your configuration or media, run:
+
+```sh
+MPV_LAUNCHER_REAL_MPV_TESTS=1 swift test --filter RealMPVSmokeTests
+```
+
+The tests use a temporary `MPV_HOME`, null audio and video output, and generated
+input. They are skipped by default so the normal suite stays deterministic.
+
 ### Local Xcode selection
 
 If `xcode-select` points to standalone Command Line Tools, select a full Xcode
