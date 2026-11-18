@@ -31,53 +31,330 @@ struct LauncherRecentListTests {
         #expect(full.contentHeight == five.contentHeight + CGFloat(limit - 5) * rowPitch)
     }
 
-    private struct ListMetrics {
-        let contentHeight: CGFloat
-        let visibleHeight: CGFloat
+    @Test("Return and Backspace do nothing until an arrow key selects a row")
+    func keysNeedSelection() async throws {
+        let list = try await HostedList(rowCount: 3)
+        defer { list.close() }
+
+        await list.press(.returnKey)
+        await list.press(.backspace)
+        #expect(list.opened.isEmpty && list.removed.isEmpty)
+
+        await list.press(.down)
+        await list.press(.down)
+        await list.press(.up)
+        await list.press(.down)
+        await list.press(.returnKey)
+        #expect(await TestSupport.waitUntil { list.opened == ["/tmp/item-1.mkv"] })
     }
 
-    private func measuredList(rowCount: Int) async throws -> ListMetrics {
-        let launches = (0..<rowCount).map {
-            MPVLaunchPersistence.RecentLaunch(targets: ["/tmp/item-\($0).mkv"])
-        }
-        let model = LauncherViewModel(dependencies: LauncherViewModel.Dependencies(
-            validatedTarget: MPVProcessManager.validatedTarget,
-            launch: { _, _, _, _, _ in nil },
-            recentLaunches: { launches },
-            removeRecentLaunch: { _ in },
-            clearRecentLaunches: {},
-            terminateApplication: {},
-            activateApplication: {}
-        ))
-        let hostingView = NSHostingView(rootView: ContentView(viewModel: model))
-        // SwiftUI builds the scroll view only once its host is in a window.
-        let window = NSWindow(
-            contentRect: NSRect(
-                origin: NSPoint(x: -10_000, y: -10_000),
-                size: WindowPlacement.contentSize
-            ),
+    @Test("Backspace removes the selected row and selects the next one")
+    func backspaceAdvances() async throws {
+        let list = try await HostedList(rowCount: 3)
+        defer { list.close() }
+
+        await list.press(.down)
+        await list.press(.backspace)
+        await list.press(.backspace)
+
+        #expect(list.removed == ["/tmp/item-0.mkv", "/tmp/item-1.mkv"])
+    }
+
+    @Test("Escape clears the launcher selection")
+    func escapeClearsSelection() async throws {
+        let list = try await HostedList(rowCount: 2)
+        defer { list.close() }
+
+        await list.press(.down)
+        await list.press(.escape)
+        await list.press(.backspace)
+
+        #expect(list.removed.isEmpty)
+    }
+
+    @Test("Keys with modifiers or for another window don't reach the list")
+    func ignoresOtherKeys() async throws {
+        let list = try await HostedList(rowCount: 2)
+        defer { list.close() }
+        let otherWindow = NSWindow(
+            contentRect: NSRect(x: -10_000, y: -10_000, width: 20, height: 20),
             styleMask: .borderless,
             backing: .buffered,
             defer: false
         )
-        window.isReleasedWhenClosed = false
-        window.contentView = hostingView
-        window.orderFrontRegardless()
-        defer { window.close() }
+        otherWindow.isReleasedWhenClosed = false
+        defer { otherWindow.close() }
 
-        var metrics: ListMetrics?
-        _ = await TestSupport.waitUntil {
-            hostingView.layoutSubtreeIfNeeded()
-            guard let scrollView = Self.scrollView(in: hostingView),
-                  let contentHeight = scrollView.documentView?.frame.height,
-                  contentHeight > 0 else { return false }
-            metrics = ListMetrics(
-                contentHeight: contentHeight,
-                visibleHeight: scrollView.contentView.bounds.height
-            )
-            return true
+        await list.press(.down, in: otherWindow)
+        await list.press(.down, modifiers: .shift)
+        await list.press(.backspace)
+        #expect(list.removed.isEmpty)
+
+        await list.press(.down)
+        await list.press(.backspace, in: otherWindow)
+        await list.press(.backspace, modifiers: .command)
+        #expect(list.removed.isEmpty)
+    }
+
+    @Test("Clicking empty space clears keyboard focus and the launcher selection")
+    func emptySpaceClickClearsFocus() async throws {
+        for location in [HostedList.EmptySpace.margin, .recentPanel] {
+            let list = try await HostedList(rowCount: 2)
+            defer { list.close() }
+            list.focusHostingView()
+            await list.press(.down)
+
+            await list.click(location)
+
+            #expect(await TestSupport.waitUntil { list.hasNoKeyboardFocus })
+            await list.press(.backspace)
+            #expect(list.removed.isEmpty)
         }
-        return try #require(metrics)
+    }
+
+    @Test("Clicking the title bar clears keyboard focus and the launcher selection")
+    func titleBarClickClearsFocus() async throws {
+        let list = try await HostedList(rowCount: 2, hasTitleBar: true)
+        defer { list.close() }
+        list.focusHostingView()
+        await list.press(.down)
+
+        await list.clickTitleBar()
+
+        #expect(await TestSupport.waitUntil { list.hasNoKeyboardFocus })
+        await list.press(.backspace)
+        #expect(list.removed.isEmpty)
+    }
+
+    @Test("Pressing the mouse in the content isn't treated as a title bar click")
+    func contentMouseDownKeepsSelection() async throws {
+        let list = try await HostedList(rowCount: 2, hasTitleBar: true)
+        defer { list.close() }
+        await list.press(.down)
+
+        await list.sendMouse(.leftMouseDown, at: NSPoint(x: 6, y: 6))
+        await list.press(.backspace)
+        await list.sendMouse(.leftMouseUp, at: NSPoint(x: 6, y: 6))
+
+        #expect(list.removed == ["/tmp/item-0.mkv"])
+    }
+
+    @Test("A title bar click leaves the selection alone while a sheet is open")
+    func titleBarClickIgnoredUnderSheet() async throws {
+        let list = try await HostedList(rowCount: 2, hasTitleBar: true)
+        defer { list.close() }
+        await list.press(.down)
+        list.model.isShowingURLSheet = true
+        #expect(await TestSupport.waitUntil { list.hasAttachedSheet })
+
+        await list.clickTitleBar()
+        list.model.isShowingURLSheet = false
+        #expect(await TestSupport.waitUntil { !list.hasAttachedSheet })
+
+        await list.press(.backspace)
+        #expect(list.removed == ["/tmp/item-0.mkv"])
+    }
+
+    @Test("Clicking a row still opens it")
+    func rowClickOpens() async throws {
+        let list = try await HostedList(rowCount: 2)
+        defer { list.close() }
+
+        await list.clickFirstRow()
+
+        #expect(await TestSupport.waitUntil { list.opened == ["/tmp/item-0.mkv"] })
+    }
+
+    @Test("The history page starts on the newest row and Escape leaves it")
+    func historyPageKeys() async throws {
+        let list = try await HostedList(rowCount: 2)
+        defer { list.close() }
+        list.model.showRecentLaunches()
+        #expect(await TestSupport.waitUntil { list.model.isShowingRecentLaunchesPage })
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        await list.press(.backspace)
+        #expect(list.removed == ["/tmp/item-0.mkv"])
+
+        await list.press(.escape)
+        #expect(!list.model.isShowingRecentLaunchesPage)
+    }
+
+    private func measuredList(rowCount: Int) async throws -> ListMetrics {
+        let list = try await HostedList(rowCount: rowCount)
+        defer { list.close() }
+        return try #require(list.metrics())
+    }
+}
+
+private struct ListMetrics {
+    let contentHeight: CGFloat
+    let visibleHeight: CGFloat
+}
+
+@MainActor
+private final class HostedList {
+    enum Key: UInt16 {
+        case up = 126
+        case down = 125
+        case returnKey = 36
+        case backspace = 51
+        case escape = 53
+    }
+
+    private(set) var opened: [String] = []
+    private(set) var removed: [String] = []
+    private(set) var model: LauncherViewModel!
+    private let hostingWindow: NSWindow
+    private var launches: [MPVLaunchPersistence.RecentLaunch]
+
+    init(rowCount: Int, hasTitleBar: Bool = false) async throws {
+        launches = (0..<rowCount).map {
+            MPVLaunchPersistence.RecentLaunch(targets: ["/tmp/item-\($0).mkv"])
+        }
+        // SwiftUI builds the scroll view only once its host is in a window.
+        hostingWindow = NSWindow(
+            contentRect: NSRect(
+                origin: NSPoint(x: -10_000, y: -10_000),
+                size: WindowPlacement.contentSize
+            ),
+            styleMask: hasTitleBar ? .titled : .borderless,
+            backing: .buffered,
+            defer: false
+        )
+        hostingWindow.isReleasedWhenClosed = false
+        model = LauncherViewModel(dependencies: LauncherViewModel.Dependencies(
+            validatedTarget: { [weak self] target in
+                self?.opened.append(target)
+                return .failure(MPVLaunchFailure(title: "Failed", message: "", details: nil))
+            },
+            launch: { _, _, _, _, _ in nil },
+            recentLaunches: { [weak self] in self?.launches ?? [] },
+            removeRecentLaunch: { [weak self] launch in
+                self?.removed.append(launch.targets[0])
+                self?.launches.removeAll { $0 == launch }
+            },
+            clearRecentLaunches: {},
+            terminateApplication: {},
+            activateApplication: {}
+        ))
+        hostingWindow.contentView = NSHostingView(rootView: ContentView(viewModel: model))
+        hostingWindow.orderFrontRegardless()
+        _ = await TestSupport.waitUntil { [self] in metrics() != nil }
+    }
+
+    enum EmptySpace {
+        case margin
+        case recentPanel
+    }
+
+    var hasNoKeyboardFocus: Bool {
+        hostingWindow.firstResponder === hostingWindow
+    }
+
+    func close() {
+        hostingWindow.close()
+    }
+
+    func focusHostingView() {
+        hostingWindow.makeFirstResponder(hostingWindow.contentView)
+    }
+
+    func click(_ location: EmptySpace) async {
+        switch location {
+        case .margin:
+            await click(at: NSPoint(x: 6, y: 6))
+        case .recentPanel:
+            guard let panel = panelFrame else { return }
+            await click(at: NSPoint(x: panel.midX, y: panel.minY + 12))
+        }
+    }
+
+    var hasAttachedSheet: Bool {
+        hostingWindow.attachedSheet != nil
+    }
+
+    func clickTitleBar() async {
+        let location = NSPoint(x: 170, y: hostingWindow.frame.height - 6)
+        await click(at: location, send: NSApplication.shared.sendEvent)
+    }
+
+    func clickFirstRow() async {
+        guard let panel = panelFrame else { return }
+        await click(at: NSPoint(x: panel.midX - 30, y: panel.maxY - 24))
+    }
+
+    private var panelFrame: NSRect? {
+        guard let hostingView = hostingWindow.contentView,
+              let scrollView = Self.scrollView(in: hostingView) else { return nil }
+        return scrollView.convert(scrollView.bounds, to: nil)
+    }
+
+    private func click(at location: NSPoint) async {
+        await click(at: location, send: hostingWindow.sendEvent)
+    }
+
+    // These go through the application, where local monitors run.
+    func sendMouse(_ type: NSEvent.EventType, at location: NSPoint) async {
+        if let event = mouseEvent(type, at: location) {
+            NSApplication.shared.sendEvent(event)
+        }
+        try? await Task.sleep(nanoseconds: 30_000_000)
+    }
+
+    private func click(at location: NSPoint, send: (NSEvent) -> Void) async {
+        for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+            if let event = mouseEvent(type, at: location) { send(event) }
+        }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+    }
+
+    private func mouseEvent(_ type: NSEvent.EventType, at location: NSPoint) -> NSEvent? {
+        NSEvent.mouseEvent(
+            with: type,
+            location: location,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: hostingWindow.windowNumber,
+            context: nil,
+            eventNumber: 1,
+            clickCount: 1,
+            pressure: 1
+        )
+    }
+
+    func metrics() -> ListMetrics? {
+        guard let hostingView = hostingWindow.contentView else { return nil }
+        hostingView.layoutSubtreeIfNeeded()
+        guard let scrollView = Self.scrollView(in: hostingView),
+              let contentHeight = scrollView.documentView?.frame.height,
+              contentHeight > 0 else { return nil }
+        return ListMetrics(
+            contentHeight: contentHeight,
+            visibleHeight: scrollView.contentView.bounds.height
+        )
+    }
+
+    func press(
+        _ key: Key,
+        in window: NSWindow? = nil,
+        modifiers: NSEvent.ModifierFlags = []
+    ) async {
+        let event = NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: modifiers,
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: (window ?? hostingWindow).windowNumber,
+            context: nil,
+            characters: "",
+            charactersIgnoringModifiers: "",
+            isARepeat: false,
+            keyCode: key.rawValue
+        )
+        if let event { NSApplication.shared.sendEvent(event) }
+        // SwiftUI applies the selection change on its next update.
+        try? await Task.sleep(nanoseconds: 30_000_000)
     }
 
     private static func scrollView(in view: NSView) -> NSScrollView? {

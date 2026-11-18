@@ -163,6 +163,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         launcherWindow = window
         window.makeKeyAndOrderFront(nil)
+        // With macOS keyboard navigation on, AppKit would focus the first tile
+        // and draw its ring on open. The first Tab still enters the controls.
+        window.makeFirstResponder(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 

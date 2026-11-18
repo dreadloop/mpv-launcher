@@ -1125,8 +1125,57 @@ enum RecentLaunchPresentation {
     }
 }
 
+/// Keyboard selection for a Recently Opened list. The launcher starts with no
+/// row so a stray Return or Backspace can't open or remove anything.
+struct RecentListSelection: Equatable {
+    typealias Launch = MPVLaunchPersistence.RecentLaunch
+
+    enum Start: Equatable {
+        case firstRow
+        case noRow
+    }
+
+    let start: Start
+    private(set) var launch: Launch?
+
+    init(start: Start, launches: [Launch]) {
+        self.start = start
+        launch = start == .firstRow ? launches.first : nil
+    }
+
+    mutating func move(_ direction: MoveCommandDirection, in launches: [Launch]) {
+        guard let launch, let index = launches.firstIndex(of: launch) else {
+            self.launch = launches.first
+            return
+        }
+        switch direction {
+        case .up:
+            self.launch = launches[max(0, index - 1)]
+        case .down:
+            self.launch = launches[min(launches.count - 1, index + 1)]
+        default:
+            break
+        }
+    }
+
+    mutating func clear() {
+        launch = nil
+    }
+
+    mutating func reconcile(with launches: [Launch]) {
+        if let launch, launches.contains(launch) { return }
+        launch = start == .firstRow ? launches.first : nil
+    }
+
+    mutating func didRemove(_ removed: Launch, at index: Int, remaining: [Launch]) {
+        guard start == .firstRow || removed == launch else { return }
+        launch = remaining.isEmpty ? nil : remaining[min(index, remaining.count - 1)]
+    }
+}
+
 struct ContentView: View {
     @ObservedObject var viewModel: LauncherViewModel
+    @State private var backgroundClickCount = 0
 
     var body: some View {
         Group {
@@ -1135,7 +1184,10 @@ struct ContentView: View {
                 if viewModel.isShowingRecentLaunchesPage {
                     RecentlyOpenedPage(viewModel: viewModel)
                 } else {
-                    LauncherPage(viewModel: viewModel)
+                    LauncherPage(
+                        viewModel: viewModel,
+                        backgroundClickCount: backgroundClickCount
+                    )
                 }
             case .loading(_, let displayTargets, let status):
                 LoadingView(
@@ -1157,6 +1209,16 @@ struct ContentView: View {
         .frame(
             width: WindowPlacement.contentSize.width,
             height: WindowPlacement.contentSize.height
+        )
+        // Controls handle their own clicks, so this only sees empty space.
+        .contentShape(Rectangle())
+        .onTapGesture { backgroundClickCount += 1 }
+        .background(
+            WindowFocusClearer(
+                clickCount: backgroundClickCount,
+                onTitleBarClick: { backgroundClickCount += 1 }
+            )
+            .frame(width: 0, height: 0)
         )
         .sheet(isPresented: $viewModel.isShowingURLSheet) {
             URLInputSheet(
@@ -1219,8 +1281,56 @@ struct ContentView: View {
     }
 }
 
+private struct WindowFocusClearer: NSViewRepresentable {
+    let clickCount: Int
+    let onTitleBarClick: () -> Void
+
+    func makeNSView(context: Context) -> ClearerView {
+        let view = ClearerView()
+        view.clickCount = clickCount
+        view.onTitleBarClick = onTitleBarClick
+        return view
+    }
+
+    func updateNSView(_ view: ClearerView, context: Context) {
+        view.onTitleBarClick = onTitleBarClick
+        guard view.clickCount != clickCount else { return }
+        view.clickCount = clickCount
+        view.window?.makeFirstResponder(nil)
+    }
+
+    // The transparent title bar looks like part of the page, but its clicks
+    // never reach SwiftUI. The monitor passes them on so dragging still works.
+    final class ClearerView: NSView {
+        var clickCount = 0
+        var onTitleBarClick: (() -> Void)?
+
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+                self?.handle(event)
+                return event
+            }
+        }
+
+        private func handle(_ event: NSEvent) {
+            guard let window, event.window === window, window.attachedSheet == nil,
+                  event.locationInWindow.y >= window.contentLayoutRect.maxY else { return }
+            onTitleBarClick?()
+        }
+    }
+}
+
 private struct LauncherPage: View {
     @ObservedObject var viewModel: LauncherViewModel
+    let backgroundClickCount: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1294,7 +1404,12 @@ private struct LauncherPage: View {
                 }
             }
 
-            if viewModel.recentLaunches.isEmpty {
+            RecentLaunchList(
+                viewModel: viewModel,
+                start: .noRow,
+                contentPadding: 3,
+                selectionClearCount: backgroundClickCount
+            ) {
                 VStack(spacing: 6) {
                     Image(systemName: "tray.and.arrow.down")
                         .font(.system(size: 22))
@@ -1307,28 +1422,6 @@ private struct LauncherPage: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(RecentListBackground())
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(viewModel.recentLaunches, id: \.self) { launch in
-                            RecentLaunchRow(
-                                launch: launch,
-                                isSelected: false,
-                                onOpen: { viewModel.reopenRecentLaunch(launch) },
-                                onRemove: { viewModel.removeRecentLaunch(launch) },
-                                onTargetAction: { index in
-                                    Task {
-                                        await viewModel.performRecentTargetAction(for: launch, at: index)
-                                    }
-                                }
-                            )
-                        }
-                    }
-                    .padding(3)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .background(RecentListBackground())
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
         }
     }
@@ -1440,8 +1533,6 @@ private extension RecentLaunchPresentation.Kind {
 
 private struct RecentlyOpenedPage: View {
     @ObservedObject var viewModel: LauncherViewModel
-    @State private var selectedLaunch: MPVLaunchPersistence.RecentLaunch?
-    @State private var keyboardFocusToken = 0
 
     var body: some View {
         VStack(spacing: 10) {
@@ -1464,7 +1555,12 @@ private struct RecentlyOpenedPage: View {
                 }
             }
 
-            if viewModel.recentLaunches.isEmpty {
+            RecentLaunchList(
+                viewModel: viewModel,
+                start: .firstRow,
+                contentPadding: 4,
+                onEscape: viewModel.dismissRecentLaunches
+            ) {
                 VStack(spacing: 8) {
                     Image(systemName: "clock")
                         .font(.system(size: 28))
@@ -1475,41 +1571,9 @@ private struct RecentlyOpenedPage: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(spacing: 2) {
-                            ForEach(viewModel.recentLaunches, id: \.self) { launch in
-                                RecentLaunchRow(
-                                    launch: launch,
-                                            isSelected: selectedLaunch == launch,
-                                    onOpen: {
-                                        viewModel.reopenRecentLaunch(launch)
-                                    },
-                                    onRemove: {
-                                        remove(launch)
-                                    },
-                                    onTargetAction: { index in
-                                        Task {
-                                            await viewModel.performRecentTargetAction(for: launch, at: index)
-                                        }
-                                    }
-                                )
-                                .id(launch)
-                            }
-                        }
-                        .padding(4)
-                    }
-                    .onChange(of: selectedLaunch) { _, launch in
-                        guard let launch else { return }
-                        withAnimation {
-                            proxy.scrollTo(launch, anchor: .center)
-                        }
-                    }
-                }
-                .background(RecentListBackground())
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
 
+            if !viewModel.recentLaunches.isEmpty {
                 HStack {
                     Spacer()
 
@@ -1522,124 +1586,178 @@ private struct RecentlyOpenedPage: View {
         .padding(.horizontal, 16)
         .padding(.top, 2)
         .padding(.bottom, 14)
+        .onExitCommand(perform: viewModel.dismissRecentLaunches)
+    }
+}
+
+private struct RecentLaunchList<EmptyContent: View>: View {
+    @ObservedObject private var viewModel: LauncherViewModel
+    private let contentPadding: CGFloat
+    private let onEscape: (() -> Void)?
+    private let selectionClearCount: Int
+    private let emptyContent: EmptyContent
+
+    @State private var selection: RecentListSelection
+
+    /// Without `onEscape`, Escape clears the selection.
+    init(
+        viewModel: LauncherViewModel,
+        start: RecentListSelection.Start,
+        contentPadding: CGFloat,
+        onEscape: (() -> Void)? = nil,
+        selectionClearCount: Int = 0,
+        @ViewBuilder emptyContent: () -> EmptyContent
+    ) {
+        self.viewModel = viewModel
+        self.contentPadding = contentPadding
+        self.onEscape = onEscape
+        self.selectionClearCount = selectionClearCount
+        self.emptyContent = emptyContent()
+        _selection = State(initialValue: RecentListSelection(
+            start: start,
+            launches: viewModel.recentLaunches
+        ))
+    }
+
+    var body: some View {
+        // The key monitor sits outside the branches so Escape still works after
+        // the last row is removed.
+        ZStack {
+            if viewModel.recentLaunches.isEmpty {
+                emptyContent
+            } else {
+                rows
+            }
+        }
         .background(
-            RecentLaunchKeyCapture(
-                focusToken: keyboardFocusToken,
-                onMove: moveSelection,
+            RecentLaunchKeyMonitor(
+                onMove: { selection.move($0, in: viewModel.recentLaunches) },
                 onOpen: openSelection,
                 onRemove: removeSelection,
-                onBack: viewModel.dismissRecentLaunches
+                onEscape: handleEscape
             )
             .frame(width: 0, height: 0)
         )
-        .onExitCommand(perform: viewModel.dismissRecentLaunches)
-        .onAppear {
-            selectedLaunch = viewModel.recentLaunches.first
-        }
         .onChange(of: viewModel.recentLaunches) { _, launches in
-            if let selectedLaunch, launches.contains(selectedLaunch) {
-                return
-            }
-            selectedLaunch = launches.first
+            selection.reconcile(with: launches)
+        }
+        .onChange(of: selectionClearCount) {
+            selection.clear()
         }
     }
 
-    private func moveSelection(_ direction: MoveCommandDirection) {
-        let launches = viewModel.recentLaunches
-        guard !launches.isEmpty else { return }
-        let currentIndex = selectedLaunch.flatMap { launches.firstIndex(of: $0) }
-            ?? 0
-
-        switch direction {
-        case .up:
-            selectedLaunch = launches[max(0, currentIndex - 1)]
-        case .down:
-            selectedLaunch = launches[min(launches.count - 1, currentIndex + 1)]
-        default:
-            break
+    private var rows: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(viewModel.recentLaunches, id: \.self) { launch in
+                        RecentLaunchRow(
+                            launch: launch,
+                            isSelected: selection.launch == launch,
+                            onOpen: { viewModel.reopenRecentLaunch(launch) },
+                            onRemove: { remove(launch) },
+                            onTargetAction: { index in
+                                Task {
+                                    await viewModel.performRecentTargetAction(for: launch, at: index)
+                                }
+                            }
+                        )
+                        .id(launch)
+                    }
+                }
+                .padding(contentPadding)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .onChange(of: selection.launch) { _, launch in
+                guard let launch else { return }
+                withAnimation {
+                    proxy.scrollTo(launch, anchor: .center)
+                }
+            }
         }
+        .background(RecentListBackground())
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func openSelection() {
-        guard let selectedLaunch else { return }
-        viewModel.reopenRecentLaunch(selectedLaunch)
+        guard let launch = selection.launch else { return }
+        viewModel.reopenRecentLaunch(launch)
     }
 
     private func removeSelection() {
-        guard let selectedLaunch else { return }
-        remove(selectedLaunch)
+        guard let launch = selection.launch else { return }
+        remove(launch)
+    }
+
+    private func handleEscape() {
+        if let onEscape {
+            onEscape()
+        } else {
+            selection.clear()
+        }
     }
 
     private func remove(_ launch: MPVLaunchPersistence.RecentLaunch) {
         let index = viewModel.recentLaunches.firstIndex(of: launch) ?? 0
         viewModel.removeRecentLaunch(launch)
-        let launches = viewModel.recentLaunches
-        selectedLaunch = launches.isEmpty
-            ? nil
-            : launches[min(index, launches.count - 1)]
-        keyboardFocusToken += 1
+        selection.didRemove(launch, at: index, remaining: viewModel.recentLaunches)
     }
 }
 
-private struct RecentLaunchKeyCapture: NSViewRepresentable {
-    let focusToken: Int
+// A local monitor reads the list's keys without taking first responder, so Tab
+// navigation keeps working and no focus needs restoring after a sheet or
+// alert. Sheets are their own key windows, so their keys don't match.
+private struct RecentLaunchKeyMonitor: NSViewRepresentable {
     let onMove: (MoveCommandDirection) -> Void
     let onOpen: () -> Void
     let onRemove: () -> Void
-    let onBack: () -> Void
+    let onEscape: () -> Void
 
-    func makeNSView(context: Context) -> KeyCaptureView {
-        let view = KeyCaptureView()
-        view.focusRingType = .none
+    func makeNSView(context: Context) -> MonitorView {
+        let view = MonitorView()
         update(view)
         return view
     }
 
-    func updateNSView(_ view: KeyCaptureView, context: Context) {
+    func updateNSView(_ view: MonitorView, context: Context) {
         update(view)
-        guard view.lastFocusToken != focusToken else { return }
-        view.lastFocusToken = focusToken
-        view.requestKeyboardFocus()
     }
 
-    private func update(_ view: KeyCaptureView) {
+    private func update(_ view: MonitorView) {
         view.onMove = onMove
         view.onOpen = onOpen
         view.onRemove = onRemove
-        view.onBack = onBack
+        view.onEscape = onEscape
     }
 
-    final class KeyCaptureView: NSView {
-        var lastFocusToken = 0
+    final class MonitorView: NSView {
         var onMove: ((MoveCommandDirection) -> Void)?
         var onOpen: (() -> Void)?
         var onRemove: (() -> Void)?
-        var onBack: (() -> Void)?
+        var onEscape: (() -> Void)?
+
+        private var monitor: Any?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            requestKeyboardFocus()
-        }
-
-        func requestKeyboardFocus() {
-            guard let attachedWindow = window else { return }
-            DispatchQueue.main.async { [weak self, weak attachedWindow] in
-                guard let self, let attachedWindow,
-                      self.window === attachedWindow else { return }
-                attachedWindow.makeFirstResponder(self)
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self else { return event }
+                return self.handle(event) ? nil : event
             }
         }
 
-        override var acceptsFirstResponder: Bool { true }
-
-        override func keyDown(with event: NSEvent) {
+        private func handle(_ event: NSEvent) -> Bool {
             let unsupportedModifiers: NSEvent.ModifierFlags = [
                 .command, .control, .option, .shift
             ]
-            guard event.modifierFlags.intersection(unsupportedModifiers)
-                .isEmpty else {
-                super.keyDown(with: event)
-                return
+            guard event.window === window,
+                  event.modifierFlags.intersection(unsupportedModifiers).isEmpty else {
+                return false
             }
 
             switch event.keyCode {
@@ -1652,10 +1770,11 @@ private struct RecentLaunchKeyCapture: NSViewRepresentable {
             case 51:
                 onRemove?()
             case 53:
-                onBack?()
+                onEscape?()
             default:
-                super.keyDown(with: event)
+                return false
             }
+            return true
         }
     }
 }

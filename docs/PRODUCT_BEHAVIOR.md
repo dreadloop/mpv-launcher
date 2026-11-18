@@ -54,7 +54,8 @@ names, paths, preference keys, or code identifiers.
 Purple is the app's only accent color. Fills, tints, and white-text prominent
 buttons use the brand purple; purple text and glyphs use a lighter shade in
 dark mode so small text stays readable. Keyboard focus rings keep the system
-accent color. Text uses semantic system text styles; only the loading heading
+accent color. No control has one when the window opens, and clicking empty space
+or the title bar clears one. Text uses semantic system text styles; only the loading heading
 and monospaced diagnostic text use fixed sizes. Page actions such as Cancel,
 Retry, and Back sit in a fixed footer. Buttons and panels use rounded
 rectangles; footer buttons override macOS 26's default capsule shape for large
@@ -354,7 +355,12 @@ it holds rows or the empty-history hint. Four rows fit, and part of a fifth show
 when there is more history. Clicking a
 row reopens it, and each row offers the same remove control and context menu
 as the history page. With no history, that area instead explains that items
-can be dropped anywhere in the window. A drop shows a full-window overlay
+can be dropped anywhere in the window. No launcher row starts selected. Either
+arrow key selects the newest row, then the arrow keys move the selection and keep
+it in view. With a row selected, Return opens it, Backspace removes it and selects
+the row that takes its place, and Escape clears the selection. Without a selection,
+those three keys do nothing. Clicking empty space or the title bar also clears the selection,
+and it resets when another page replaces the launcher. A drop shows a full-window overlay
 until the pointer leaves or the drop is released. The launcher's **Show All**
 link, **File → Recently Opened**, and
 Shift-Command-R open the history page. This command is disabled during validation
