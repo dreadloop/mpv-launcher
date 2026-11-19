@@ -160,12 +160,16 @@ An existing regular `.webloc` file:
 - is read through a bounded file handle until EOF, including short reads;
 - must retain its size and modification/change timestamps while being read;
 - must contain a property-list dictionary with a nonempty string under `URL`;
-  and
+- may point only to an `http`, `https`, `rtsp`, `rtmp`, `rtmps`, `mpv`, or
+  `file` URL, because whoever made the file chose that URL and mpv trusts its
+  command line; other schemes fail with **Unsupported internet shortcut**, and
+  can still be opened by entering the URL in **Open URL…**; and
 - contributes the resolved URL, not the shortcut's file path, to mpv and
   **Recently Opened**.
 
 The private link files behind Dock menu URLs follow the same rules, although they
-have no extension. Other files without an extension remain ordinary media targets.
+have no extension, except the scheme rule: they hold URLs the user already
+opened, so they keep any scheme. Other files without an extension remain ordinary media targets.
 
 A directory whose name ends in `.webloc` is passed through as a directory.
 

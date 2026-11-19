@@ -9,9 +9,15 @@ private func clientDescriptor(from arguments: [String]) -> Int32? {
         .flatMap { Int32($0.dropFirst(prefix.count)) }
 }
 
+/// `.webloc` files may hold only ordinary media links, so shortcut tests name
+/// a scenario with this reserved web address instead of `integration://`.
+private let webScenarioPrefix = "https://fake-mpv.invalid/"
+
 private func targets(from arguments: [String]) -> [String] {
     guard let separator = arguments.firstIndex(of: "--") else { return [] }
-    return Array(arguments.dropFirst(separator + 1))
+    return arguments.dropFirst(separator + 1).map {
+        $0.hasPrefix(webScenarioPrefix) ? "integration://" + $0.dropFirst(webScenarioPrefix.count) : $0
+    }
 }
 
 private func send(_ data: Data, to descriptor: Int32) {

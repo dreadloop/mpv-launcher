@@ -295,7 +295,7 @@ Use the rows related to the code you changed:
 | Plain-text URL drop | Drag a complete highlighted URL from a browser or text editor | The text is accepted without rewriting its scheme |
 | Drop provider failure | Drop an item that cannot be read as a URL or plain text | Entire drop is rejected |
 | `.webloc` | Open a valid internet shortcut | Resolved URL is sent and stored |
-| Invalid `.webloc` | Open malformed or oversized shortcut data | A specific shortcut failure is shown; mpv does not start |
+| Invalid `.webloc` | Open malformed or oversized shortcut data, or a shortcut to an `smb://` URL | A specific shortcut failure is shown; mpv does not start |
 | Protected-folder access | Open disposable media in Documents/Desktop with existing permissions; do not reset TCC | Record playback and any prompt attribution; an already-authorized account does not test fresh-install prompts |
 | Audio-only | Open a known audio file with no mpv window | Launcher exits shortly after `file-loaded` |
 | Suppressed window | Use `force-window=no` | Successful load still completes |

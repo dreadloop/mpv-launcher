@@ -230,7 +230,33 @@ enum MPVProcessManager {
                 details: normalized
             ))
         }
+        // Whoever made a .webloc chose its URL, but mpv trusts its command line
+        // more than, say, a downloaded playlist. Accept only ordinary media
+        // links and local files. The launcher's own Dock link files hold URLs
+        // the user already opened, so they keep any scheme.
+        if !recentLinks.owns(normalized),
+           let scheme = urlScheme(of: trimmedURL),
+           !shortcutSchemes.contains(scheme) {
+            return .failure(MPVLaunchFailure(
+                title: "Unsupported internet shortcut",
+                message: "mpv Launcher opens only web, streaming, and mpv:// links from .webloc files.",
+                details: "This shortcut uses a “\(scheme):” link. To open it anyway, enter its URL in Open URL…"
+            ))
+        }
         return .success(trimmedURL)
+    }
+
+    private nonisolated static let shortcutSchemes: Set<String> = [
+        "http", "https", "rtsp", "rtmp", "rtmps", "mpv", "file"
+    ]
+
+    /// The lowercased scheme of any text that starts like a URL, even one that
+    /// Foundation cannot parse, so malformed text cannot slip past the list.
+    private nonisolated static func urlScheme(of text: String) -> String? {
+        guard let range = text.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*:"#, options: .regularExpression) else {
+            return nil
+        }
+        return text[range].dropLast().lowercased()
     }
 
     /// Picker, Finder, and history paths are exact. Typed or dropped text that

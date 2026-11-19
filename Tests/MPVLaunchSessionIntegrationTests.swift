@@ -762,9 +762,10 @@ struct MPVLaunchSessionIntegrationTests {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
         let shortcut = fixture.directoryURL.appendingPathComponent("video.webloc")
-        try TestSupport.writeWebloc(urlString: "integration://success", to: shortcut)
+        // FakeMPV reads this reserved address as its success scenario.
+        try TestSupport.writeWebloc(urlString: "https://fake-mpv.invalid/success", to: shortcut)
         let missing = fixture.directoryURL.appendingPathComponent("missing.mp4")
-        let accepted = ["integration://success", "test:second"]
+        let accepted = ["https://fake-mpv.invalid/success", "test:second"]
         var handoff = false
         var launchCount = 0
         var launchedSession: MPVLaunchSession?
@@ -778,7 +779,7 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(launchedSession == nil && launchCount == 0)
         // Replacing the shortcut after validation must not replace the resolved
         // accepted target or trigger another read when the user approves.
-        try TestSupport.writeWebloc(urlString: "integration://failure", to: shortcut)
+        try TestSupport.writeWebloc(urlString: "https://fake-mpv.invalid/failure", to: shortcut)
         model.openRemainingItems()
         let session = try #require(launchedSession)
         let identity = MPVChildIdentity.capture(pid: session.processIdentifier)

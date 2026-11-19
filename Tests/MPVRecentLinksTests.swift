@@ -51,6 +51,17 @@ struct MPVRecentLinksTests {
         #expect(target.original == url)
     }
 
+    @Test("A Dock link keeps a URL scheme that .webloc files may not use")
+    func dockLinkKeepsAnyScheme() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let custom = "smb://server/share/video.mkv"
+        let file = try #require(fixture.links.write(url: custom, label: "Share", renaming: false))
+
+        let target = try MPVProcessManager.validatedTarget(file.path, recentLinks: fixture.links).get()
+        #expect(target.resolved == custom)
+    }
+
     @Test("Only files directly inside a link folder are treated as shortcuts")
     func ownership() throws {
         let fixture = try Fixture()

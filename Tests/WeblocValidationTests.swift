@@ -34,6 +34,37 @@ struct WeblocValidationTests {
         #expect(target.resolved == "https://example.com/watch?v=1")
     }
 
+    @Test("Accepts web, streaming, mpv, and file links", arguments: [
+        "http://example.com/video", "HTTPS://example.com/video", "rtsp://camera.example.com/live",
+        "rtmp://example.com/live", "rtmps://example.com/live", "mpv://https://example.com/video"
+    ])
+    @MainActor
+    func acceptsMediaShortcutSchemes(_ url: String) throws {
+        let directory = try TestSupport.temporaryDirectory()
+        defer { TestSupport.removeTemporaryItem(directory) }
+        let file = directory.appendingPathComponent("Link.webloc")
+        try TestSupport.writeWebloc(urlString: url, to: file, format: .xml)
+
+        let target = try MPVProcessManager.validatedTarget(file.path).get()
+        #expect(target.resolved == url)
+    }
+
+    @Test("Rejects other link types in a shortcut", arguments: [
+        "smb://server/share/video.mkv", "ftp://example.com/video", "memory://data", "lavf://file:/etc/passwd",
+        "av://lavfi:testsrc", "fd://0", "custom:value", "example.com:8443/video"
+    ])
+    @MainActor
+    func rejectsOtherShortcutSchemes(_ url: String) throws {
+        let directory = try TestSupport.temporaryDirectory()
+        defer { TestSupport.removeTemporaryItem(directory) }
+        let file = directory.appendingPathComponent("Link.webloc")
+        try TestSupport.writeWebloc(urlString: url, to: file, format: .xml)
+
+        let failure = try #require(validationFailure(for: file))
+        #expect(failure.title == "Unsupported internet shortcut")
+        #expect(failure.details?.contains("“\(url.prefix { $0 != ":" }.lowercased()):”") == true)
+    }
+
     @Test("Passes through a directory ending in webloc")
     @MainActor
     func acceptsWeblocDirectory() throws {

@@ -11,7 +11,8 @@ The app launches mpv as a separate process and uses your mpv configuration.
 - Open one or many files or folders with a picker, Finder, or drag and drop.
 - Open URLs from a text field or the clipboard; `https://` is added when the
   explicit URL input has no scheme.
-- Resolve macOS `.webloc` internet shortcuts before passing them to mpv.
+- Resolve macOS `.webloc` internet shortcuts to web, streaming, and `mpv://`
+  links before passing them to mpv.
 - Send a valid multi-item batch to one mpv process as a playlist.
 - Offer to skip invalid items when the rest of a batch is usable.
 - Choose from 25 recently opened launch batches, with descriptive media titles

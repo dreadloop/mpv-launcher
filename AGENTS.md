@@ -82,7 +82,9 @@ Preserve these unless the requested change explicitly replaces them:
     requests, and never wait for that synchronously. Preserve the 1 MiB message
     bounds. An oversized message after a load ends observation and must not stop
     mpv.
-15. Preserve the 1 MiB `.webloc` bound and the changed-during-read check.
+15. Preserve the 1 MiB `.webloc` bound, the changed-during-read check, and the
+    `.webloc` URL scheme list. The launcher's own Dock link files are exempt from
+    that list.
 16. Recover only through verified managed bundles, never raw mpv fallback.
     Leave occupied slots untouched, publish exclusively, and retain old bundles
     for running or pinned players.
