@@ -36,7 +36,9 @@ failures.
 
 Preserve these unless the requested change explicitly replaces them:
 
-1. One submitted batch launches at most one mpv process.
+1. One submitted batch launches at most one mpv process, with at most 4,094
+   targets. Foundation aborts above its process argument limit, so a larger
+   batch must fail before process creation.
 2. Validate the whole batch before process creation; mixed batches require a
    user decision before invalid items are skipped.
 3. Launch the already validated/resolved values. Do not re-resolve `.webloc`
@@ -48,7 +50,9 @@ Preserve these unless the requested change explicitly replaces them:
    shell command.
 7. Keep every user-controlled target after the mpv `--` argument separator.
 8. Do not treat successful process creation as successful handoff. At least one
-   target must be observed as loaded.
+   target must be observed as loaded, through a `file-loaded` event or a selected
+   audio or video track. `file-format` alone is not evidence because it can
+   succeed for a file that never loads.
 9. Allow mpv to advance past a failed playlist entry; fail the launch only when
    no target loads or another terminal startup condition occurs.
 10. Keep the no-window fallback for audio and `force-window=no`.
@@ -56,13 +60,22 @@ Preserve these unless the requested change explicitly replaces them:
 12. Canceling a pending launch terminates that child and cleans up its IPC
     resources.
 13. Store **Recently Opened** only after observed acceptance. Store the complete
-    resolved submitted batch, and keep it user-clearable.
+    resolved submitted batch, and keep it user-clearable. Stored batch size is
+    deliberately unlimited.
 14. Preserve the private IPC directory's uniqueness, `0700` mode, ownership/type
     verification, path-length check, 1 MiB message bounds, and cleanup.
 15. Preserve the 1 MiB `.webloc` bound and the changed-during-read check.
 16. Recover only through verified managed bundles, never raw mpv fallback.
     Leave occupied slots untouched, publish exclusively, and retain old bundles
     for running or pinned players.
+17. Accept local input only as an absolute path, a `~/` path, or a local file
+    URL. Never resolve a relative path, because apps opened from Finder or the
+    Dock start in `/`.
+18. Keep an absolute path unchanged when that exact directory entry exists. Trim
+    surrounding whitespace only when it does not.
+19. When the launcher's working directory is `/`, start mpv in a usable home
+    folder and keep `PWD` matching. Do not add mpv options that override the
+    user's configuration to work around this.
 
 The bundle registers `mpv://`, and the launcher deliberately passes wrapped
 URLs through unchanged. mpv 0.40 and newer own the safe-network unwrapping.
