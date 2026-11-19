@@ -458,11 +458,11 @@ it in the complete-bundle signature.
 The script creates a ZIP, extracts it into a separate temporary directory, and
 checks the signature, expected contents, license, file modes, architecture,
 versions, and checksum before publishing the generated files locally. For
-version `1.0.0`, the output is:
+version `1.1.0`, the output is:
 
 ```text
-dist/v1.0.0/mpv-launcher-1.0.0-macos-arm64.zip
-dist/v1.0.0/SHA256SUMS
+dist/v1.1.0/mpv-launcher-1.1.0-macos-arm64.zip
+dist/v1.1.0/SHA256SUMS
 ```
 
 ZIP creation uses the system Info-ZIP tool with extra fields disabled and a
@@ -479,7 +479,7 @@ commit, tag, create a GitHub release, or upload files.
 Run packaging regressions against a generated ZIP:
 
 ```sh
-Tests/package-release-tests.sh dist/v1.0.0/mpv-launcher-1.0.0-macos-arm64.zip
+Tests/package-release-tests.sh dist/v1.1.0/mpv-launcher-1.1.0-macos-arm64.zip
 ```
 
 The checks use disposable directories and the compiled ZIP as a fixture. They
