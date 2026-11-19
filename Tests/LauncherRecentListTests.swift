@@ -206,7 +206,8 @@ struct LauncherRecentListTests {
         #expect(await TestSupport.waitUntil { list.opened == ["/tmp/item-0.mkv"] })
     }
 
-    @Test("Clear History in the section header asks for confirmation")
+    @Test("Clear History in the section header asks for confirmation",
+          .enabled(if: SyntheticClicks.reachAppKitButtons, "Clear History is an AppKit button before macOS 26"))
     func clearHistoryButtonConfirms() async throws {
         let list = try await HostedList(rowCount: 2)
         defer { list.close() }
@@ -229,6 +230,14 @@ struct LauncherRecentListTests {
 private struct ListMetrics {
     let contentHeight: CGFloat
     let visibleHeight: CGFloat
+}
+
+/// Before macOS 26, an AppKit-backed SwiftUI button tracks a mouse-down until
+/// it dequeues a real mouse-up. A synthetic up arrives only afterwards, so the
+/// click never returns, and pressing the button directly runs the event loop,
+/// which ends the test process.
+private enum SyntheticClicks {
+    static let reachAppKitButtons = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26
 }
 
 @MainActor
@@ -348,18 +357,17 @@ private final class HostedList {
     }
 
     private func click(at location: NSPoint, send: (NSEvent) -> Void) async {
-        // Some macOS versions draw a SwiftUI button with an AppKit control,
-        // which tracks a mouse-down until it dequeues a real mouse-up. A
-        // synthetic up arrives only afterwards, so that loop would wait forever.
-        // The hit view can sit inside that control, which receives its clicks.
-        if let contentView = hostingWindow.contentView,
-           let hit = contentView.hitTest(contentView.convert(location, from: nil)),
-           let control = sequence(first: hit, next: \.superview).lazy.compactMap({ $0 as? NSControl }).first {
-            control.performClick(nil)
-        } else {
-            for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
-                if let event = mouseEvent(type, at: location) { send(event) }
-            }
+        // AppKit routes a click by hit-testing the window's root view, in
+        // window coordinates; the SwiftUI content view itself is flipped.
+        if !SyntheticClicks.reachAppKitButtons,
+           let root = hostingWindow.contentView?.superview,
+           let hit = root.hitTest(location),
+           sequence(first: hit, next: \.superview).contains(where: { $0 is NSControl }) {
+            Issue.record("A synthetic click can't press an AppKit button on this macOS version.")
+            return
+        }
+        for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+            if let event = mouseEvent(type, at: location) { send(event) }
         }
         try? await Task.sleep(nanoseconds: 50_000_000)
     }
