@@ -477,28 +477,14 @@ with them absent, and encoding omits absent fields. The identity fields use
 checks (`isURLOrPath`) but permits `?`, `#`, and `@` and bounds the result at
 200 characters. The session parses only `full`, `short`, and `pending` from the
 record into `MediaIdentity`; the pending flag stays in the session and is never
-stored. `MPVLaunchPersistence.store` keeps sources that resolve to a label. The pure resolver distinguishes absent, invalid, and
-parsed episode evidence. It validates complete tokens before formatting their
-numeric season, ordered episodes, and optional range end. Filename and show
-cleanup share an initials-aware separator helper. A validated trailing year in a
-parsed show name is reformatted as `Show (Year)`; show tags keep their wording.
-Each supplied numeric tag must agree before a show tag enriches a bare episode
-code.
-Movie filenames use complete recognised technical suffixes, balanced brackets,
-and conservative year handling. Edition and language tokens are secondary
-evidence; they cannot establish a suffix without technical evidence, and a
-validated trailing year is required to remove them before the first technical
-token. The resolver accepts an injectable `currentYear` for deterministic tests;
-production uses the current calendar year.
-Independent descriptive media titles retain precedence over filename evidence.
-For a movie title with a recognised release suffix, the resolver compares its
-separator-normalized stem with the filename. Only matching stems that produce
-the same cleaned movie title can prefer an embedded metadata title or the cleaned
-filename. Spaced release-name parsing is limited to this comparison and embedded
-metadata that resolves to the same movie title and year as the filename. Other
-descriptive metadata keeps its wording, including technical terms.
-See [title rules](PRODUCT_BEHAVIOR.md#recent-launches-and-privacy) for precedence
-and bounds.
+stored. `MPVLaunchPersistence.store` keeps sources that resolve to a label. The pure
+resolver in `MPVRecentTitle` implements the
+[title rules](PRODUCT_BEHAVIOR.md#recent-launches-and-privacy). It separates
+absent, invalid, and parsed episode evidence, validates complete tokens before
+formatting them, and shares an initials-aware separator helper between filename
+and show cleanup. For a movie title with a recognised release suffix, it compares
+the separator-normalized stem with the filename. It accepts an injectable
+`currentYear` for deterministic tests; production uses the current calendar year.
 
 History has one label, so no display preference exists; the old
 `recentTitleDisplayMode` and `parseRecentTitles` keys are ignored. `RecentLaunchTitle`
@@ -616,24 +602,8 @@ target, and is not included by `build.sh`.
 
 ## Architectural invariants
 
-These are design constraints, not incidental implementation details:
-
-1. There is at most one active launch session per view model.
-2. A batch creates at most one mpv process.
-3. Validation finishes before process creation.
-4. The resolved values validated are the values launched.
-5. Explicit web normalization is not general path normalization.
-6. User-controlled targets remain after an mpv `--` separator.
-7. Process creation alone is never considered launch success.
-8. One failed playlist item does not preempt a later valid item.
-9. mpv remains alive after successful handoff.
-10. The pending mpv child is terminated on cancellation or terminal all-failed
-    behavior.
-11. Persistence happens only after observed acceptance.
-12. IPC paths stay private, bounded, unique, verified, and cleaned up,
-    while startup output uses bounded in-memory storage with a safe detached writer.
-13. Local input is absolute after normalization. Validation never resolves a
-    relative path.
+The [behavior invariants](../AGENTS.md#behavior-invariants) are the design
+constraints for this architecture.
 
 Player executable paths must retain their managed bundle symlink when passed
 to `Process`; resolving it would discard the separate application identity.

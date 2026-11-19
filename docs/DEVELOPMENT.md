@@ -1,9 +1,8 @@
 # Development
 
-This guide covers the working loop for changing mpv Launcher. Read
-[Product behavior](PRODUCT_BEHAVIOR.md) before modifying launch, validation,
-persistence, or lifecycle code, and use [Architecture](ARCHITECTURE.md) for the
-component boundaries.
+This guide covers the working loop for changing mpv Launcher. The
+[documentation map](../AGENTS.md#start-here) lists the sections to read for each
+kind of change.
 
 ## Prerequisites
 

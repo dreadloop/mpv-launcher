@@ -6,15 +6,28 @@ These instructions apply to the entire repository.
 
 Before changing code:
 
-1. Read `README.md` for the user-facing scope.
-2. Read `docs/PRODUCT_BEHAVIOR.md` for the current behavioral contract.
-3. Read `docs/ARCHITECTURE.md` for ownership and lifecycle details.
-4. Read the complete source file(s) involved; documentation is context, while
+1. Check `git status` and preserve unrelated user changes.
+2. Read this file, then the sections below for every area the change touches.
+   A change to what mpv receives, when it starts, or what history stores usually
+   matches more than one row.
+3. Read the complete source file(s) involved; documentation is context, while
    the implementation is the final authority.
-5. Check `git status` and preserve unrelated user changes.
 
-Use `docs/DEVELOPMENT.md` for commands, smoke tests, and change-specific
-guidance.
+If no row fits or the effect is unclear, start with the
+[core contract](docs/PRODUCT_BEHAVIOR.md#core-contract),
+[component map](docs/ARCHITECTURE.md#component-map), and
+[end-to-end flow](docs/ARCHITECTURE.md#end-to-end-flow), then read further.
+
+| Change area | Product behavior | Architecture | Development |
+| --- | --- | --- | --- |
+| UI, copy, or keyboard | [UI copy](docs/PRODUCT_BEHAVIOR.md#ui-copy-conventions), [visual conventions](docs/PRODUCT_BEHAVIOR.md#visual-conventions) | [UI ownership](docs/ARCHITECTURE.md#app-and-ui-ownership), [view-model state](docs/ARCHITECTURE.md#view-model-state-and-input-coordination) | [Adding a UI control](docs/DEVELOPMENT.md#adding-a-ui-control) |
+| Input, validation, or `.webloc` | [Entry points](docs/PRODUCT_BEHAVIOR.md#entry-points), [validation](docs/PRODUCT_BEHAVIOR.md#target-normalization-and-validation), [batches](docs/PRODUCT_BEHAVIOR.md#batch-behavior) | [View-model state](docs/ARCHITECTURE.md#view-model-state-and-input-coordination), [target pipeline](docs/ARCHITECTURE.md#target-pipeline) | [Changing input or validation](docs/DEVELOPMENT.md#changing-input-or-validation) |
+| Launch, handoff, cancellation, or IPC | [Launch lifecycle](docs/PRODUCT_BEHAVIOR.md#launch-lifecycle), [batches](docs/PRODUCT_BEHAVIOR.md#batch-behavior) | [Process launch](docs/ARCHITECTURE.md#process-launch), [session state machine](docs/ARCHITECTURE.md#launch-session-state-machine), [concurrency](docs/ARCHITECTURE.md#concurrency-model) | [Changing launch or IPC](docs/DEVELOPMENT.md#changing-launch-or-ipc-behavior), [real mpv tests](docs/DEVELOPMENT.md#optional-real-mpv-smoke-tests), [lifecycle regressions](docs/DEVELOPMENT.md#lifecycle-regressions) |
+| Managed player bundles | [Failure](docs/PRODUCT_BEHAVIOR.md#failure) | [Process launch](docs/ARCHITECTURE.md#process-launch) | [Automated tests](docs/DEVELOPMENT.md#automated-tests) |
+| **Recently Opened**, titles, or Dock recents | [Recent launches and privacy](docs/PRODUCT_BEHAVIOR.md#recent-launches-and-privacy) | [Persistence](docs/ARCHITECTURE.md#persistence) | [Regression matrix](docs/DEVELOPMENT.md#targeted-regression-matrix) |
+| Finder, Dock, URL schemes, or `Info.plist` | [Entry points](docs/PRODUCT_BEHAVIOR.md#entry-points), [bundle integration](docs/PRODUCT_BEHAVIOR.md#bundle-integration) | [UI ownership](docs/ARCHITECTURE.md#app-and-ui-ownership), [`mpv://` URLs](docs/ARCHITECTURE.md#custom-mpv-urls) | [Changing bundle integration](docs/DEVELOPMENT.md#changing-bundle-integration) |
+| Build, packaging, or CI | None | None | [Build](docs/DEVELOPMENT.md#build), [source lists](docs/DEVELOPMENT.md#adding-or-removing-source-files), [packaging](docs/DEVELOPMENT.md#release-packaging-and-checks), [GitHub checks](docs/DEVELOPMENT.md#github-checks) |
+| Tests only | The behavior under test | [Testing boundaries](docs/ARCHITECTURE.md#testing-boundaries) | [Automated tests](docs/DEVELOPMENT.md#automated-tests), [regression checks](docs/DEVELOPMENT.md#targeted-regression-checks) |
 
 ## Project facts
 
@@ -77,6 +90,7 @@ Preserve these unless the requested change explicitly replaces them:
 19. When the launcher's working directory is `/`, start mpv in a usable home
     folder and keep `PWD` matching. Do not add mpv options that override the
     user's configuration to work around this.
+20. Keep at most one active launch session per view model.
 
 The bundle registers `mpv://`, and the launcher deliberately passes wrapped
 URLs through unchanged. mpv 0.40 and newer own the safe-network unwrapping.
@@ -186,9 +200,9 @@ the player. Preserve user-supplied title and diagnostic capitalization.
 
 - Human setup and usage: `README.md`
 - Observable contract and known limitations: `docs/PRODUCT_BEHAVIOR.md`
-- Implementation model and invariants: `docs/ARCHITECTURE.md`
+- Implementation model: `docs/ARCHITECTURE.md`
 - Commands and verification: `docs/DEVELOPMENT.md`
-- Durable instructions for future agents: this file
+- Behavior invariants and durable instructions for future agents: this file
 
 One-off audit and cross-agent review reports are local handoff artifacts. They
 are git-ignored and must never be committed or added to the documentation
