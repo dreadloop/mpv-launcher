@@ -31,7 +31,10 @@ Xcode setup before testing.
 ├── MPVLauncherApp.swift       AppKit application entry
 ├── AppDelegate.swift          macOS lifecycle and external open events
 ├── ContentView.swift          UI and LauncherViewModel
-├── MPVProcessManager.swift    validation, process launch, IPC, persistence
+├── MPVProcessManager.swift    validation, mpv discovery, launch setup
+├── MPVLaunchSession.swift     child process, IPC, launch outcome, cleanup
+├── MPVLaunchPersistence.swift Recently Opened storage
+├── MPVTemporaryResourceReaper.swift stale temporary resource cleanup
 ├── MPVRecentDocuments.swift   Dock recent documents and private URL links
 ├── MPVRecentPresentation.swift recent labels and target actions
 ├── MPVRecentTitle.swift       bounded title evidence and local movie/episode labels

@@ -114,7 +114,12 @@ product behavior.
 - `ContentView.swift`: SwiftUI presentation, view-model state, input collection,
   batch prompts, config-folder interaction.
 - `MPVProcessManager.swift`: normalization, `.webloc`, validation, mpv discovery,
-  persistence, process/IPC lifecycle.
+  and launch setup.
+- `MPVLaunchSession.swift`: child process, IPC observation, launch outcome,
+  cancellation, and cleanup.
+- `MPVLaunchPersistence.swift`: **Recently Opened** storage.
+- `MPVTemporaryResourceReaper.swift`: stale temporary resource cleanup. Keep its
+  age and ownership checks.
 - `MPVPlayerBundle.swift`: executable validation and private, persistent player
   identity bundles. Keep the executable symlink unresolved at process launch.
 - `MPVRecentDocuments.swift`: Dock recent documents and private URL link files.

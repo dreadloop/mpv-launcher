@@ -139,6 +139,9 @@ swiftc -O -whole-module-optimization -parse-as-library \
   -target arm64-apple-macosx14.0 \
   -module-cache-path "${MODULE_CACHE_DIR}" \
   MPVProcessManager.swift \
+  MPVLaunchSession.swift \
+  MPVLaunchPersistence.swift \
+  MPVTemporaryResourceReaper.swift \
   MPVRecentDocuments.swift \
   MPVRecentPresentation.swift \
   MPVRecentTitle.swift \

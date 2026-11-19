@@ -14,7 +14,10 @@ observable behavior. This document explains how the implementation produces it.
 | `MPVLauncherApp.swift` | AppKit entry point; installs `AppDelegate` without creating a SwiftUI scene |
 | `AppDelegate.swift` | Owns the single shared view model and window; receives Finder files, URL events, and Dock web-link drops |
 | `ContentView.swift` | UI, `LauncherViewModel`, launch-state transitions, input gathering, partial-validation prompts, config-folder actions |
-| `MPVProcessManager.swift` | Target normalization/resolution/validation, mpv discovery, persistence, child-process launch, IPC observation, cleanup |
+| `MPVProcessManager.swift` | Target normalization/resolution/validation, `.webloc` reading, mpv discovery, launch setup |
+| `MPVLaunchSession.swift` | Child-process launch, IPC observation, launch outcomes, cancellation, cleanup |
+| `MPVLaunchPersistence.swift` | **Recently Opened** storage |
+| `MPVTemporaryResourceReaper.swift` | Age- and ownership-checked cleanup of stale temporary resources |
 | `MPVPlayerBundle.swift` | Executable validation and atomic preparation, verification, and bounded recovery of player identity bundles |
 | `MPVRecentDocuments.swift` | Dock recent-documents updates and private link files for URLs |
 | `MPVRecentPresentation.swift` | Pure recent-item labels, target classification, and row actions shared by UI, history, and Dock code |

@@ -28,6 +28,9 @@ let package = Package(
             ],
             sources: [
                 "MPVProcessManager.swift",
+                "MPVLaunchSession.swift",
+                "MPVLaunchPersistence.swift",
+                "MPVTemporaryResourceReaper.swift",
                 "MPVRecentDocuments.swift",
                 "MPVRecentPresentation.swift",
                 "MPVRecentTitle.swift",
