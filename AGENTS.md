@@ -84,9 +84,9 @@ Preserve that delegation unless the product contract explicitly changes, and
 do not claim custom-scheme support for older mpv versions.
 
 The bundle also claims the `http` and `https` URL schemes so the Dock accepts
-a browser link dragged onto its icon; such drops arrive as `kAEGetURL` Apple
-events and are ordinary validated targets. Keep both registrations unless the
-product contract explicitly changes.
+a browser link dragged onto its icon; AppKit delivers such drops through
+`application(_:open:)` as ordinary validated targets. Keep both registrations
+unless the product contract explicitly changes.
 
 Startup command-line arguments are deliberately not a media-target entry point.
 Do not reintroduce argument parsing unless the user explicitly requests that

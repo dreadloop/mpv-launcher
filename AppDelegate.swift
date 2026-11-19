@@ -31,10 +31,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        // AppKit recommends installing custom Apple-event handlers here,
-        // before the application receives its first event. In particular, a
-        // URL that caused a cold launch must not race handler registration.
-        installURLEventHandler()
         // Stale cleanup need not delay the first window. The reaper verifies
         // age and ownership, so concurrent launches' fresh resources stay intact.
         Task.detached(priority: .utility) {
@@ -57,28 +53,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         showLauncherWindow()
         let targets = urls.map(MPVProcessManager.inputTarget(from:))
         viewModel.launch(targets)
-    }
-
-    private func installURLEventHandler() {
-        NSAppleEventManager.shared().setEventHandler(
-            self,
-            andSelector: #selector(handleGetURLEvent(_:withReplyEvent:)),
-            forEventClass: AEEventClass(kAEGetURL),
-            andEventID: AEEventID(kAEGetURL)
-        )
-    }
-
-    @objc func handleGetURLEvent(
-        _ event: NSAppleEventDescriptor,
-        withReplyEvent replyEvent: NSAppleEventDescriptor
-    ) {
-        guard let urlString = event.paramDescriptor(
-            forKeyword: keyDirectObject
-        )?.stringValue,
-            !urlString.isEmpty
-        else { return }
-        showLauncherWindow()
-        viewModel.launch([urlString])
     }
 
     func applicationShouldHandleReopen(

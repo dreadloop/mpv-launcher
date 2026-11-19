@@ -66,7 +66,7 @@ controls. Only the floating, icon-only copy button is circular.
 | File picker | File-system paths | One batch |
 | Finder / LaunchServices files | Absolute file URL string | One batch per open event |
 | macOS open-URL event | Absolute URL string, with file authority preserved | One batch |
-| Web link dropped on the Dock icon | Absolute URL string, delivered as a `kAEGetURL` Apple event | One batch per dropped link |
+| Web link dropped on the Dock icon | Absolute URL string, delivered as a macOS open-URL event | One batch per dropped link |
 | Drag and drop onto the launcher page | Absolute URL string, with file authority preserved; plain text → unchanged text | One batch after every provider loads |
 | URL sheet | Trimmed text, with `https://` added if no scheme exists | Single target |
 | **Paste URL** button | Trimmed clipboard text, with `https://` added if no scheme exists | Single target |
@@ -650,9 +650,8 @@ pipeline as a window drop.
 The Dock accepts a browser link dragged onto the icon only because the bundle
 claims the link's scheme. Document-type declarations alone never make the Dock
 offer non-file URL or text drags; browsers accept them through their own
-scheme claims. A dropped link arrives as a raw `kAEGetURL` Apple event. On
-current macOS it is not routed through the open-URL delegate callback. The app
-forwards it unchanged into normal validation, which still requires a host for
+scheme claims. A dropped link arrives as an open-URL event, and the app forwards
+its absolute URL into normal validation, which still requires a host for
 HTTP(S). Claiming `http`/`https` adds the launcher as a candidate handler for
 web links; it does not by itself make it the default browser.
 

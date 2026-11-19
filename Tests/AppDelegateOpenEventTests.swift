@@ -34,17 +34,12 @@ struct AppDelegateOpenEventTests {
         #expect(recorder.targets == ["file:///tmp/first%20item.mkv", "mpv://https://example.com/video"])
     }
 
-    @Test("A URL Apple event submits its direct object unchanged")
-    func urlEventSubmitsDirectObject() async {
+    @Test("An opened web link keeps its credentials, query, and fragment")
+    func openedWebLinkKeepsAbsoluteForm() async throws {
         let recorder = Recorder()
         let delegate = makeDelegate(recording: recorder)
-        let event = NSAppleEventDescriptor.appleEvent(
-            withEventClass: AEEventClass(kAEGetURL), eventID: AEEventID(kAEGetURL),
-            targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID),
-            transactionID: AETransactionID(kAnyTransactionID)
-        )
-        event.setParam(NSAppleEventDescriptor(string: "https://example.com/video?id=1"), forKeyword: keyDirectObject)
-        delegate.handleGetURLEvent(event, withReplyEvent: .null())
-        #expect(await TestSupport.waitUntil { recorder.targets == ["https://example.com/video?id=1"] })
+        let link = "https://user:pw@example.com:8443/a%2Fb?id=1#frag"
+        delegate.application(NSApplication.shared, open: [try #require(URL(string: link))])
+        #expect(await TestSupport.waitUntil { recorder.targets == [link] })
     }
 }

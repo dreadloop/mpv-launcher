@@ -94,10 +94,9 @@ See the product contract for drop behavior.
 Finder file events and URL events reuse the same view model and batch pipeline.
 The delegate does not launch one process per target.
 
-A web link dropped on the Dock icon arrives as a raw `kAEGetURL` Apple event,
-which current macOS does not route through `application(_:open:)`. The
-delegate installs an Apple-event handler at launch that forwards the absolute
-URL string into the same view-model launch path. This works only because the
+AppKit delivers a web link dropped on the Dock icon through
+`application(_:open:)`, which forwards its absolute URL string into the same
+view-model launch path. The Dock offers this drop only because the
 bundle claims the `http` and `https` schemes; see
 [Bundle integration](PRODUCT_BEHAVIOR.md#bundle-integration) for why document
 types alone never enable Dock URL drops.
