@@ -150,7 +150,7 @@ guard receiveMonitoringRequests(from: client) else { exit(4) }
 send([#"{"request_id":0,"error":"success"}"#], to: client)
 
 /// Answers the confirmation request the launcher sends at handoff, as mpv does.
-private func confirmDetach(after received: Data, to client: Int32) -> Bool {
+@Sendable private func confirmDetach(after received: Data, to client: Int32) -> Bool {
     guard received.firstRange(of: Data(#""request_id":900"#.utf8)) != nil else { return false }
     send([#"{"request_id":900,"error":"success","data":1}"#], to: client)
     return true

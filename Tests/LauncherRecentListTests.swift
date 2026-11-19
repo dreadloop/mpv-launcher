@@ -348,8 +348,16 @@ private final class HostedList {
     }
 
     private func click(at location: NSPoint, send: (NSEvent) -> Void) async {
-        for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
-            if let event = mouseEvent(type, at: location) { send(event) }
+        // Some macOS versions draw a SwiftUI button with an AppKit control,
+        // which tracks a mouse-down until it dequeues a real mouse-up. A
+        // synthetic up arrives only afterwards, so that loop would wait forever.
+        if let contentView = hostingWindow.contentView,
+           let control = contentView.hitTest(contentView.convert(location, from: nil)) as? NSControl {
+            control.performClick(nil)
+        } else {
+            for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+                if let event = mouseEvent(type, at: location) { send(event) }
+            }
         }
         try? await Task.sleep(nanoseconds: 50_000_000)
     }
