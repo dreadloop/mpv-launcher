@@ -30,17 +30,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         super.init()
     }
 
-    func applicationWillFinishLaunching(_ notification: Notification) {
-        // Stale cleanup need not delay the first window. The reaper verifies
-        // age and ownership, so concurrent launches' fresh resources stay intact.
-        Task.detached(priority: .utility) {
-            MPVTemporaryResourceReaper.reapStaleResources()
-        }
-    }
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         showLauncherWindow()
         viewModel.reconcileRecentDocumentsIfIdle()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // A handed-off mpv must finish its last writes before this end of its
+        // connection stops being read, or mpv cannot quit later. Quit again once
+        // they finish; terminateLater would wait inside the current main-actor
+        // work, which the drain may need.
+        // Postponing a logout, restart, or shutdown would cancel it, so let those
+        // proceed even if mpv may later fail to quit.
+        let isSystemQuit = NSAppleEventManager.shared().currentAppleEvent?
+            .attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) != nil
+        guard MPVLaunchSession.hasPendingHandoffs, !isSystemQuit else { return .terminateNow }
+        MPVLaunchSession.afterPendingHandoffs { sender.terminate(nil) }
+        return .terminateCancel
     }
 
     func applicationWillTerminate(_ notification: Notification) {

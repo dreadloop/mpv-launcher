@@ -6,22 +6,6 @@ import Testing
 @Suite("MPV launch session integration", .serialized, .timeLimit(.minutes(1)))
 @MainActor
 struct MPVLaunchSessionIntegrationTests {
-    @Test("Discarding an unstarted session removes its prepared IPC directory")
-    func discardedPreparedSession() throws {
-        let fixture = try Fixture()
-        defer { fixture.cleanup() }
-        let ipcPath: String
-        do {
-            let session = try MPVLaunchSession(
-                executableURL: fixture.executableURL, targets: ["integration://wait"],
-                environment: fixture.environment, onReady: { _ in }, onFailure: { _ in }
-            )
-            ipcPath = session.ipcDirectoryPath
-            #expect(FileManager.default.fileExists(atPath: ipcPath))
-        }
-        #expect(!FileManager.default.fileExists(atPath: ipcPath))
-    }
-
     @Test("Cancel retains an activity until a stubborn child exits after escalation")
     func cancellationActivityLifetime() async throws {
         let fixture = try Fixture()
@@ -50,12 +34,10 @@ struct MPVLaunchSessionIntegrationTests {
         let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
         defer { cleanupChild(identity); session.cancel() }
         #expect(activities.values.contains("Observing mpv launch"))
-        // Let the fixture finish binding and receive its monitoring requests.
-        // Removing the IPC directory earlier makes it exit before escalation.
+        // Let the fixture receive its monitoring requests before cancelling.
         #expect(await TestSupport.waitUntil { connected })
         session.cancel()
         #expect(Array(activities.values) == ["Stopping pending mpv"])
-        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
         #expect(await TestSupport.waitUntil { signals.contains(SIGKILL) && activities.isEmpty })
         #expect(await TestSupport.waitUntil { !session.isProcessRunning })
     }
@@ -89,16 +71,15 @@ struct MPVLaunchSessionIntegrationTests {
             .init(targets: targets, titleSources: .init(mediaTitle: "Accepted Second Item"))
         ])
         #expect(session.isProcessRunning == (scenario == "partial-success"))
-        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
-    @Test("A child that never creates IPC fails within the initial deadline")
+    @Test("A child that never answers fails within the initial deadline")
     func missingInitialSocket() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
         var failure: MPVLaunchFailure?
         let session = try MPVLaunchSession(
-            executableURL: fixture.executableURL, targets: ["integration://no-socket"],
+            executableURL: fixture.executableURL, targets: ["integration://no-response"],
             environment: fixture.environment, connectionDeadlineNanoseconds: 200_000_000,
             onReady: { _ in Issue.record("Unexpected readiness") },
             onFailure: { failure = $0 }
@@ -109,12 +90,11 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(await TestSupport.waitUntil { failure != nil })
         #expect(failure?.details?.contains("couldn’t establish a control connection") == true)
         #expect(failure?.title == "Couldn’t complete the launch")
-        #expect(failure?.message == "mpv Launcher couldn’t complete the launch for “no-socket”.")
+        #expect(failure?.message == "mpv Launcher couldn’t complete the launch for “no-response”.")
         #expect(!session.isProcessRunning)
-        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
-    @Test("Uses a private socket, preserves arguments, and completes on load")
+    @Test("Passes the control connection, preserves arguments, and completes on load")
     func successfulNoWindowLaunch() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
@@ -128,9 +108,7 @@ struct MPVLaunchSessionIntegrationTests {
             onReady: { _ in didBecomeReady = true },
             onFailure: { receivedFailure = $0 }
         )
-        try assertPrivateDirectory(at: session.ipcDirectoryPath)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: session.ipcDirectoryPath).isEmpty)
-        #expect(Array(session.launchArguments.dropFirst()) == ["--"] + targets)
+        #expect(session.launchArguments == ["--input-ipc-client=fd://3", "--"] + targets)
 
         try session.start()
         let cleanupToken = MPVChildIdentity.capture(pid: session.processIdentifier)
@@ -143,13 +121,92 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(becameReady)
         #expect(receivedFailure == nil)
         #expect(session.isProcessRunning)
-        #expect(!FileManager.default.fileExists(
-            atPath: session.ipcDirectoryPath
-        ))
 
         let recorded = try fixture.recordedArguments()
         #expect(Array(recorded.dropFirst()) == ["--"] + targets)
 
+    }
+
+    @Test("mpv inherits only its standard streams and connection, with reset signals")
+    func spawnedChildState() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var ready = false
+        var environment = fixture.environment
+        environment["HOME"] = fixture.directoryURL.path
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL, targets: ["integration://spawn-state"],
+            environment: environment, currentDirectoryPath: "/",
+            onReady: { _ in ready = true }, onFailure: { Issue.record("Unexpected failure: \($0.title)") }
+        )
+        // The launcher keeps SIGPIPE ignored and SIGUSR1 blocked here; neither
+        // may reach mpv.
+        let previous = signal(SIGPIPE, SIG_IGN)
+        var blocked = sigset_t(), original = sigset_t()
+        sigemptyset(&blocked)
+        sigaddset(&blocked, SIGUSR1)
+        pthread_sigmask(SIG_BLOCK, &blocked, &original)
+        defer {
+            signal(SIGPIPE, previous)
+            pthread_sigmask(SIG_SETMASK, &original, nil)
+        }
+        try session.start()
+        let identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(identity); session.cancel() }
+        #expect(await TestSupport.waitUntil { ready })
+
+        let data = try Data(contentsOf: URL(fileURLWithPath: fixture.argumentRecordURL.path + ".spawn"))
+        let state = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(state["descriptors"] as? [String: String]
+            == ["0": "socket", "1": "socket", "2": "socket", "3": "socket"])
+        #expect(state["ignored"] as? [Int] == [])
+        #expect(state["blocked"] as? Int == 0)
+        #expect(state["groupLeader"] as? Bool == true)
+        let home = try #require(realpath(fixture.directoryURL.path, nil))
+        defer { free(home) }
+        #expect(state["directory"] as? String == String(cString: home))
+    }
+
+    @Test("After handoff mpv keeps its connection open and is told to stop sending")
+    func handoffKeepsConnectionOpen() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var ready = false
+        var drainPendingAtReady = false
+        var quit = false
+        var identity: MPVChildIdentity?
+        do {
+            let session = try MPVLaunchSession(
+                executableURL: fixture.executableURL, targets: ["integration://handoff-keepalive"],
+                environment: fixture.environment,
+                onReady: { _ in
+                    // Readiness is reported at once; quitting waits for the drain.
+                    ready = true
+                    drainPendingAtReady = MPVLaunchSession.hasPendingHandoffs
+                    MPVLaunchSession.afterPendingHandoffs { quit = true }
+                },
+                onFailure: { Issue.record("Unexpected failure: \($0.title)") }
+            )
+            try session.start()
+            identity = MPVChildIdentity.capture(pid: session.processIdentifier)
+            #expect(await TestSupport.waitUntil { ready })
+            #expect(drainPendingAtReady)
+            #expect(await TestSupport.waitUntil { quit })
+            #expect(!MPVLaunchSession.hasPendingHandoffs)
+        }
+        // The session is gone, as when the launcher exits after handoff.
+        defer { cleanupChild(identity) }
+        let resultURL = URL(fileURLWithPath: fixture.argumentRecordURL.path + ".keepalive")
+        #expect(await TestSupport.waitUntil(timeoutNanoseconds: 6_000_000_000) {
+            FileManager.default.fileExists(atPath: resultURL.path)
+        })
+        let result = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: resultURL)) as? [String: Any])
+        #expect(result["endOfFile"] as? Bool == false)
+        let received = result["received"] as? String ?? ""
+        #expect(received.contains(#"["disable_event","all"]"#))
+        #expect(received.contains(#"["request_log_messages","no"]"#))
+        #expect(received.contains(#"["unobserve_property",16]"#))
+        #expect(received.contains(#""request_id":900"#))
     }
 
     @Test("A file with no selected audio or video track is not accepted")
@@ -218,9 +275,6 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(receivedFailure?.details?.contains("fixture load failed") == true)
         #expect(receivedFailure?.details?.contains("fixture diagnostic") == true)
         #expect(!session.isProcessRunning)
-        #expect(!FileManager.default.fileExists(
-            atPath: session.ipcDirectoryPath
-        ))
     }
 
     @Test("Rejects an oversized newline-terminated IPC message")
@@ -272,9 +326,6 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(didStop)
         #expect(!didBecomeReady)
         #expect(receivedFailure == nil)
-        #expect(!FileManager.default.fileExists(
-            atPath: session.ipcDirectoryPath
-        ))
     }
 
     @Test("Surfaces either startup stream when the child exits before IPC connects",
@@ -306,9 +357,6 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(failure.details?.contains("mpv startup output:") == true)
         #expect(failure.details?.contains("mpv diagnostics:") != true)
         #expect(!session.isProcessRunning)
-        #expect(!FileManager.default.fileExists(
-            atPath: session.ipcDirectoryPath
-        ))
     }
 
     @Test("A connected failure without log events keeps mpv's startup output")
@@ -372,9 +420,6 @@ struct MPVLaunchSessionIntegrationTests {
                 < MPVStartupOutputCapture.tailByteLimit + 512
         )
         #expect(!session.isProcessRunning)
-        #expect(!FileManager.default.fileExists(
-            atPath: session.ipcDirectoryPath
-        ))
     }
 
     @Test("The process manager remembers only after observed acceptance", arguments: ["primary", "recovery", "secondary"])
@@ -482,9 +527,12 @@ struct MPVLaunchSessionIntegrationTests {
         defer { cleanupChild(cleanupToken); session.cancel() }
 
         #expect(await TestSupport.waitUntil { readyCount == 1 })
-        try await Task.sleep(nanoseconds: 100_000_000)
+        // The handoff drain lets mpv finish the write it was blocked in.
+        #expect(await TestSupport.waitUntil {
+            FileManager.default.fileExists(atPath: fixture.argumentRecordURL.path + ".write-finished")
+        })
+        #expect(await TestSupport.waitUntil { !MPVLaunchSession.hasPendingHandoffs })
         #expect(session.isProcessRunning)
-        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
     @Test("Terminal failure cannot be reversed by a late load or readiness fallback")
@@ -537,7 +585,6 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(result["error"] == Int(EPIPE))
         #expect(result["stdoutError"] == Int(EPIPE))
         #expect(session.isProcessRunning)
-        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
     @Test("Titles are opportunistic, sanitized, and tied to an accepted item",
@@ -597,7 +644,6 @@ struct MPVLaunchSessionIntegrationTests {
         } else {
             #expect(MPVRecentTitle.resolved(sources) == "Example Show - S01E30")
         }
-        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
     @Test("An existing window waits for metadata reported just after load")
@@ -659,7 +705,6 @@ struct MPVLaunchSessionIntegrationTests {
         }
         #expect(sources.shortTitle == "Example Show - S01E02")
         #expect(session.isProcessRunning)
-        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
     @Test("Launches without an identity record do not wait")
@@ -710,7 +755,6 @@ struct MPVLaunchSessionIntegrationTests {
         try await Task.sleep(nanoseconds: 1_000_000_000)
         #expect(!ready && failure == nil)
         #expect(fixture.persistence.recentLaunches.isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
     @Test("A resolved shortcut batch launches and persists without rereading after approval")
@@ -744,7 +788,6 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(fixture.persistence.recentLaunches.isEmpty)
         #expect(await TestSupport.waitUntil { handoff })
         #expect(fixture.persistence.recentLaunches.map(\.targets) == [accepted])
-        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
     @Test("History reopening promotes only after success and preserves stored title evidence",
@@ -788,7 +831,6 @@ struct MPVLaunchSessionIntegrationTests {
             #expect(history[0] == previous[1])
             #expect(history[0].displayTitle == "Example Show - S01E30 - Pilot")
         }
-        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
     @Test("Reopen Most Recent preserves the newest batch without duplicates across repeated launches")
@@ -874,7 +916,6 @@ struct MPVLaunchSessionIntegrationTests {
         } else {
             #expect(history.first { $0.targets == targets } == original)
         }
-        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
     private func historyDependencies(
@@ -922,7 +963,6 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(await TestSupport.waitUntil { ready || failure != nil })
         #expect(ready && failure == nil)
         #expect(session.isProcessRunning)
-        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
         if scenario == "large-unrelated-metadata" {
             #expect(MPVRecentTitle.resolved(sources) == "Example Show - S01E30")
         }
@@ -971,8 +1011,8 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(await TestSupport.waitUntil { !session.isProcessRunning })
     }
 
-    @Test("Monitoring recovers or fails within a deadline without timing out connected media",
-          arguments: ["disconnect", "reconnect", "disconnect-loaded", "slow-load"])
+    @Test("A closed connection fails within a deadline without timing out connected media",
+          arguments: ["disconnect", "disconnect-loaded", "slow-load"])
     func monitoringRecovery(_ scenario: String) async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
@@ -993,15 +1033,12 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(await TestSupport.waitUntil { ready || failure != nil })
         if scenario == "disconnect" {
             #expect(!ready)
-            #expect(failure?.details?.contains("connection was lost") == true)
+            #expect(failure?.details?.contains("connection closed before any item loaded") == true)
             #expect(!session.isProcessRunning)
-            #expect(progress == [.connected, .disconnected])
+            #expect(progress == [.connected])
         } else {
             #expect(ready && failure == nil)
-            let expected: [MPVLaunchSession.Progress] = scenario == "reconnect"
-                ? [.connected, .disconnected, .connected, .fileLoaded]
-                : [.connected, .fileLoaded]
-            #expect(progress == expected)
+            #expect(progress == [.connected, .fileLoaded])
         }
     }
 
@@ -1102,7 +1139,6 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(failures.count == 1)
         #expect(failures.first?.title == "mpv couldn’t be stopped")
         #expect(session.isProcessRunning)
-        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
     @Test("Missing identity still permits graceful exit and silent cancellation", arguments: [false, true])
@@ -1130,7 +1166,6 @@ struct MPVLaunchSessionIntegrationTests {
         if !cancel { #expect(await TestSupport.waitUntil { !failures.isEmpty }) }
         #expect(failures.count == (cancel ? 0 : 1))
         #expect(failures.first?.title != "mpv couldn’t be stopped")
-        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
     private func cleanupChild(_ identity: MPVChildIdentity?) {
@@ -1168,17 +1203,6 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(receivedFailure?.message == "mpv Launcher couldn’t complete the launch for “\(RecentLaunchPresentation.targetLabel(target))”.")
         #expect(receivedFailure?.details?.contains(expectedDetail) == true)
         #expect(!session.isProcessRunning)
-        #expect(!FileManager.default.fileExists(
-            atPath: session.ipcDirectoryPath
-        ))
-    }
-
-    private func assertPrivateDirectory(at path: String) throws {
-        var info = stat()
-        #expect(Darwin.lstat(path, &info) == 0)
-        #expect(info.st_uid == geteuid())
-        #expect((info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFDIR))
-        #expect((info.st_mode & mode_t(0o077)) == 0)
     }
 
     private func validatedTarget(

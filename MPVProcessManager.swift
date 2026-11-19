@@ -376,6 +376,16 @@ enum MPVProcessManager {
             ))
         }
 
+        // These open the launcher-provided descriptors in mpv, including its
+        // control connection, rather than any media.
+        if ["fd", "fdclose"].contains(scheme.lowercased()) {
+            return .failure(MPVLaunchFailure(
+                title: "Unsupported URL",
+                message: "mpv Launcher can’t open file descriptor URLs.",
+                details: resolved
+            ))
+        }
+
         let schemesRequiringHost = ["http", "https", "ftp", "ftps", "rtmp", "rtsp"]
         if schemesRequiringHost.contains(scheme.lowercased()),
            components.host?.isEmpty != false {

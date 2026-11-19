@@ -117,8 +117,8 @@ struct MPVProcessManagerLaunchTests {
         }
     }
 
-    @Test("A real spawn failure cleans the session IPC directory")
-    func spawnFailureCleansIPC() throws {
+    @Test("A real spawn failure leaves no running child")
+    func spawnFailureLeavesNoChild() throws {
         let directory = try TestSupport.temporaryDirectory()
         defer { TestSupport.removeTemporaryItem(directory) }
         let executable = directory.appendingPathComponent("broken")
@@ -127,10 +127,8 @@ struct MPVProcessManagerLaunchTests {
         let bundled = try MPVPlayerBundle.executable(for: executable, root: directory.appendingPathComponent("Players"))
         let session = try MPVLaunchSession(executableURL: bundled, targets: ["test:spawn"], environment: [:],
             onReady: { _ in Issue.record("Unexpected readiness") }, onFailure: { _ in })
-        #expect(FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
         #expect(throws: (any Error).self) { try session.start() }
         #expect(!session.isProcessRunning)
-        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
 }

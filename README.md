@@ -30,7 +30,8 @@ The app launches mpv as a separate process and uses your mpv configuration.
 - [mpv](https://mpv.io/installation/) installed in one of these locations:
   `/opt/homebrew/bin/mpv`, `/usr/local/bin/mpv`, `/usr/bin/mpv`,
   `~/.homebrew/bin/mpv`, or a directory on `PATH`
-- mpv 0.40 or newer to open browser-style `mpv://https://…` links
+- mpv 0.33 or newer, and 0.40 or newer to open browser-style
+  `mpv://https://…` links
 
 Building from source also requires Xcode Command Line Tools with a Swift 6
 compiler. Running the Swift Testing-based test suite requires a current full
@@ -145,7 +146,7 @@ window use a short fallback after mpv confirms the load. If an mpv script report
 that it is still looking up the item's canonical name, the launcher waits up to
 one more second for it. The loading screen first
 says "Preparing launch…". It can then report reading dropped items, input checks,
-the mpv connection, reconnection, media loading, and the final handoff when those
+the mpv connection, media loading, and the final handoff when those
 stages last long enough to show. It does not estimate playback progress or
 remaining time. Cancel stays responsive during validation and loading.
 
@@ -227,11 +228,11 @@ FTP(S), RTMP, and RTSP URLs also need a host name.
 
 ### mpv starts but the launcher reports a failure
 
-mpv Launcher requires mpv's JSON IPC socket to observe whether an item loads.
-The app reports a failure if it cannot establish the control connection within
-five seconds, if a lost connection cannot be restored within five seconds before
-acceptance, if every playlist entry fails, or if mpv exits before accepting an
-item. When available, recent mpv warning and error messages appear in the
+mpv Launcher watches mpv over a private control connection to see whether an
+item loads. The app reports a failure if mpv does not answer on that connection
+within five seconds, if the connection closes before an item loads and mpv does
+not exit within five seconds, if every playlist entry fails, or if mpv exits
+before accepting an item. When available, recent mpv warning and error messages appear in the
 selectable details area, and failures from before that connection include the
 last part of mpv's startup output instead. These details may identify
 configuration, yt-dlp, network, format, or codec problems. If no diagnostic text

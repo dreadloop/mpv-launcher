@@ -59,8 +59,9 @@ Preserve these unless the requested change explicitly replaces them:
 4. Add `https://` only at explicit URL entry points. General input may be a file
    path and must not be rewritten as web input.
 5. Preserve input order.
-6. Invoke mpv with Foundation `Process`, never by interpolating targets into a
-   shell command.
+6. Start mpv with `posix_spawn` and an argument vector, never through a shell.
+   Pass only descriptors 0 to 3, reset signals, and keep `MPVChildProcess`
+   reaping the child on the main actor.
 7. Keep every user-controlled target after the mpv `--` argument separator.
 8. Do not treat successful process creation as successful handoff. At least one
    target must be observed as loaded, through a `file-loaded` event or a selected
@@ -70,14 +71,17 @@ Preserve these unless the requested change explicitly replaces them:
    no target loads or another terminal startup condition occurs.
 10. Keep the no-window fallback for audio and `force-window=no`.
 11. A successful handoff terminates the launcher but leaves mpv running.
-12. Canceling a pending launch terminates that child and cleans up its IPC
-    resources.
+12. Canceling a pending launch terminates that child and stops observing it.
 13. Store **Recently Opened** only after observed acceptance. Store the complete
     resolved submitted batch, and keep it user-clearable. Stored batch size is
     deliberately unlimited.
-14. Preserve the private IPC directory's uniqueness, `0700` mode, ownership/type
-    verification, path-length check, 1 MiB message bounds, and cleanup. An
-    oversized message after a load ends observation and must not stop mpv.
+14. Watch mpv only over the private socket pair it inherits as descriptor 3, and
+    never pass `--input-ipc-server`. mpv quits when that connection closes, so
+    keep a copy of the launcher's end on mpv's standard input and never shut the
+    socket down. After handoff, keep reading until mpv confirms the detach
+    requests, and never wait for that synchronously. Preserve the 1 MiB message
+    bounds. An oversized message after a load ends observation and must not stop
+    mpv.
 15. Preserve the 1 MiB `.webloc` bound and the changed-during-read check.
 16. Recover only through verified managed bundles, never raw mpv fallback.
     Leave occupied slots untouched, publish exclusively, and retain old bundles
@@ -122,8 +126,8 @@ product behavior.
 - `MPVLaunchSession.swift`: child process, IPC observation, launch outcome,
   cancellation, and cleanup.
 - `MPVLaunchPersistence.swift`: **Recently Opened** storage.
-- `MPVTemporaryResourceReaper.swift`: stale temporary resource cleanup. Keep its
-  age and ownership checks.
+- `MPVChildProcess.swift`: `posix_spawn` start, inherited descriptors, exit
+  watching, and reaping.
 - `MPVPlayerBundle.swift`: executable validation and private, persistent player
   identity bundles. Keep the executable symlink unresolved at process launch.
 - `MPVRecentDocuments.swift`: Dock recent documents and private URL link files.
@@ -139,8 +143,8 @@ product behavior.
 - `Tests/`: deterministic behavior tests using Swift Testing. Inject only
   temporary player storage roots, including failure cases.
 
-Keep UI details out of the process layer and process/Unix-socket mechanics out
-of views.
+Keep UI details out of the process layer and process and connection mechanics
+out of views.
 
 If a production Swift file is added, removed, or renamed, update both:
 

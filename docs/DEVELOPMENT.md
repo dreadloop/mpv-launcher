@@ -36,7 +36,7 @@ Xcode setup before testing.
 ├── MPVProcessManager.swift    validation, mpv discovery, launch setup
 ├── MPVLaunchSession.swift     child process, IPC, launch outcome, cleanup
 ├── MPVLaunchPersistence.swift Recently Opened storage
-├── MPVTemporaryResourceReaper.swift stale temporary resource cleanup
+├── MPVChildProcess.swift      posix_spawn child start and reaping
 ├── MPVRecentDocuments.swift   Dock recent documents and private URL links
 ├── MPVRecentPresentation.swift recent labels and target actions
 ├── MPVRecentTitle.swift       bounded title evidence and local movie/episode labels
@@ -169,28 +169,26 @@ validation, `.webloc` parsing and bounds, mixed-batch view-model decisions,
 recent-launch persistence, launch-outcome transitions,
 drop-provider behavior, IPC event parsing, and diagnostic retention.
 
-A test-only `FakeMPV` executable also exercises the real Foundation `Process`
-and Unix-socket boundary. It verifies the private IPC directory, argument
-separator and target order, successful no-window handoff, all-failed
+A test-only `FakeMPV` executable also exercises the real `posix_spawn` and
+inherited-connection boundary. It verifies the inherited descriptors and reset
+signal state, that the connection stays open after handoff and receives the
+detach requests, the argument separator and target order, successful no-window handoff, all-failed
 diagnostics, later playlist acceptance and complete-batch persistence (including
-an immediate nonzero exit), an initial missing-socket deadline,
+an immediate nonzero exit), a deadline for a child that never answers,
 pre-connection startup-output capture with its size bound,
 rejection of oversized IPC framing, stubborn-child cancellation, immediate-exit
-IPC draining, reconnection deadlines, child termination, and
-cleanup. Regression cases cover terminal errors followed by load/fallback,
+IPC draining, a deadline after an early close, and child termination. Regression cases cover terminal errors followed by load/fallback,
 stale drop callbacks, retry history modes, optional source-field decoding,
 conservative movie/episode parsing, source redaction and playlist ownership,
 optional observer errors, and large unrelated metadata. Output-flooding cases
 cover successful handoff without SIGPIPE, blocking, or a disk log. The suite
 checks delayed loading status updates, stale progress callbacks, and progress
-reports across IPC connection, disconnection, reconnection, and file load. It
+reports across the IPC connection and file load. It
 also checks `start-file` progress and ignores later playlist loads after the
-first accepted item. The `monitoringRecovery` case covers reconnection status
-because an established Unix-socket connection is not practical to interrupt
-manually. The suite does not infer a percentage or time estimate from those
-events. It also verifies conservative startup reaping of stale private
-launch resources using synthetic metadata and temporary directories, never the
-real `/tmp`. Manager-level tests cover empty input and process-start failure
+first accepted item. The `monitoringRecovery` case covers a connection that
+closes while mpv keeps running, which is not practical to trigger manually.
+The suite does not infer a percentage or time estimate from those
+events. Manager-level tests cover empty input and process-start failure
 without invoking the user's mpv installation. The suite uses synthetic events
 and temporary files; it does not read the user's mpv configuration, launch real
 media, or access the network.
@@ -204,8 +202,8 @@ list whenever injecting an executable, including failure fixtures; never write
 test bundles to the real Application Support folder. Manager fixtures use the
 raw FakeMPV path and assert the actual session executable is the managed bundle
 path.
-A nonexistent-interpreter fixture exercises `Process.run()` failure and IPC
-cleanup independently of executable pre-validation.
+A nonexistent-interpreter fixture exercises a spawn failure independently of
+executable pre-validation.
 
 If the tool reports `no such module 'Testing'`, the selected Command Line Tools
 toolchain does not provide the framework used by this package. Use a current
@@ -344,8 +342,8 @@ Use the rows related to the code you changed:
 | `.webloc` via Finder | Right-click an internet shortcut and choose **Open With → mpv Launcher** (app must be in `/Applications` or freshly rebuilt) | The app is listed; opening it resolves the URL, sends it to mpv, and stores the resolved value |
 | `.webloc` via Dock | Drag a `.webloc` file onto the launcher's Dock icon | Same resolution and storage as the window drop |
 | `.webloc` default unchanged | Double-click a `.webloc` in Finder | It still opens in the default browser; the launcher never takes over the default handler |
-| App shutdown | Close the launcher while a target is pending | Pending child is terminated and IPC temp files are removed |
-| Crash residue | Place a private socket directory older than 24 hours under an isolated test root and invoke the reaper | Stale socket directories are removed; fresh, malformed, or unexpectedly populated directories remain, including directories with obsolete diagnostic files |
+| App shutdown | Close the launcher while a target is pending | Pending child is terminated |
+| Configured IPC socket | With `input-ipc-server` set in a disposable mpv configuration, launch a video and connect to that socket | The socket exists and answers while mpv plays |
 
 Do not alter or remove a user's real mpv configuration merely to run a test.
 Use a temporary account/configuration or an explicit mpv test setup for
@@ -421,8 +419,9 @@ Update `PRODUCT_BEHAVIOR.md` if any ordered rule changes.
 
 Read the full `MPVLaunchSession` before editing. Test success, all-failed,
 partial-failure, audio-only, early exit, five-second IPC timeout, cancel, and
-cleanup. Preserve the one-terminal-transition rule and the ability to unblock a
-socket read.
+the connection after handoff. Preserve the one-terminal-transition rule, the
+ability to wake the reader, and the launcher's copy of the connection on mpv's
+standard input.
 
 ### Changing bundle integration
 
@@ -542,8 +541,7 @@ in the task handoff or PR description, not this guide.
 - Test delayed validation completion after Cancel and replacement input.
 - Test a shortcut FIFO and a symlink to a regular shortcut; only the latter
   resolves as a shortcut. Null-bearing targets must fail before launch.
-- Test a disconnected control socket, successful reconnection, slow connected
-  media, immediate load-and-exit, and a child that permanently ignores SIGTERM.
+- Test a control connection that closes early, slow connected media, immediate load-and-exit, and a child that permanently ignores SIGTERM.
 - In the app, check selected accessibility state and long scrollable failures.
 
 ### Lifecycle regressions

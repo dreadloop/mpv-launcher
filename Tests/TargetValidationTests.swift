@@ -237,6 +237,13 @@ struct TargetValidationTests {
         #expect(failure.title == "Full path needed")
     }
 
+    @Test("Rejects file descriptor URLs", arguments: ["fd://0", "fd://3", "FD://3", "fdclose://3"])
+    @MainActor
+    func rejectsFileDescriptorURLs(_ value: String) throws {
+        let failure = try #require(try failure(MPVProcessManager.validatedTarget(value)))
+        #expect(failure.title == "Unsupported URL")
+    }
+
     @Test("Rejects raw and decoded null characters", arguments: ["https://example.com/a\0b", "file:///tmp/a%00b", "FILE:///tmp/a%00b", "/tmp/a\0b"])
     func rejectsNulls(_ value: String) {
         guard case .failure(let failure) = MPVProcessManager.validatedTarget(value) else {

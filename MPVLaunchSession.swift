@@ -233,7 +233,14 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         static let videoTrackProbe = 1
         static let idleStateProbe = 2
         static let audioTrackProbe = 3
+        static let detachConfirmation = 900
     }
+
+    /// How long a handoff waits for mpv to confirm the detach requests. mpv
+    /// normally answers within milliseconds, even after a megabyte of backlog.
+    /// The bound keeps a stuck mpv from holding the launcher open; past it, the
+    /// quit hang the drain prevents could return.
+    static let detachDrainNanoseconds: UInt64 = 500_000_000
 
     private enum IPCObserverID {
         static let idleState = 1
@@ -281,14 +288,16 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
     enum Progress: Equatable, Sendable {
         case connected
-        case disconnected
         case fileStarted
         case fileLoaded
     }
 
     typealias SignalChild = @MainActor @Sendable (MPVChildIdentity, Int32) -> MPVChildIdentity.SignalResult
 
-    private let process: Process
+    private let process: MPVChildProcess
+    private let control: MPVControlChannel
+    private let childEnvironment: [String: String]
+    private let childDirectoryURL: URL?
     private let captureIdentity: @MainActor (pid_t) -> MPVChildIdentity?
     private let signalChild: SignalChild
     private let windowIsVisible: @MainActor (pid_t) -> Bool
@@ -296,8 +305,6 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private let connectionDeadlineNanoseconds: UInt64
     private let beginActivity: @MainActor (String) -> NSObjectProtocol
     private let endActivity: @MainActor (NSObjectProtocol) -> Void
-    private let ipcDirectoryURL: URL
-    private let ipcURL: URL
     private let startupOutput: MPVStartupOutputCapture
     private let targetDescription: String
     private let onProgress: @MainActor @Sendable (Progress) -> Void
@@ -319,7 +326,6 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private var currentIdentity: MediaIdentity?
     private var canonicalTitleWaitTask: Task<Void, Never>?
     private var diagnosticLog = MPVDiagnosticLogBuffer()
-    private var activeIPCDescriptor: Int32?
     private var ipcTask: Task<Void, Never>?
     private var windowTask: Task<Void, Never>?
     private var readinessFallbackTask: Task<Void, Never>?
@@ -358,42 +364,26 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         self.onReady = onReady
         self.onFailure = onFailure
 
-        let capture = try MPVStartupOutputCapture()
-        let ipcResources = try Self.createPrivateIPCResources()
-        startupOutput = capture
-        ipcDirectoryURL = ipcResources.directory
-        ipcURL = ipcResources.socket
-
-        process = Process()
-        process.executableURL = executableURL
-        process.arguments = [
-            "--input-ipc-server=\(ipcURL.path)",
-            "--"
-        ] + targets
+        startupOutput = try MPVStartupOutputCapture()
+        control = try MPVControlChannel()
+        // mpv reports through the inherited connection, so it never needs a
+        // socket path and leaves any input-ipc-server setting to the user.
+        process = MPVChildProcess(
+            executableURL: executableURL,
+            arguments: ["--input-ipc-client=fd://\(MPVControlChannel.childDescriptorNumber)", "--"] + targets
+        )
         var childEnvironment = environment
         // Do not pass the launcher's bundle/service hints to the player.
         // Its executable bundle path establishes the separate macOS identity.
         childEnvironment.removeValue(forKey: "__CFBundleIdentifier")
         childEnvironment.removeValue(forKey: "XPC_SERVICE_NAME")
-        if let directory = Self.childWorkingDirectory(
-            inherited: currentDirectoryPath, home: environment["HOME"]
-        ) {
-            process.currentDirectoryURL = directory
+        let directory = Self.childWorkingDirectory(inherited: currentDirectoryPath, home: environment["HOME"])
+        if let directory {
             // mpv's working-directory property prefers PWD over the real directory.
             childEnvironment["PWD"] = directory.path
         }
-        process.environment = childEnvironment
-        // mpv reports some startup errors on stdout (including option errors),
-        // and native runtime failures may use stderr. Both share one bound.
-        process.standardOutput = startupOutput.writer
-        process.standardError = startupOutput.writer
-    }
-
-    deinit {
-        // Also cover a prepared session that is discarded before start(). An
-        // observing session is retained by its watcher until explicit cleanup.
-        Darwin.unlink(ipcURL.path)
-        Darwin.rmdir(ipcDirectoryURL.path)
+        self.childEnvironment = childEnvironment
+        childDirectoryURL = directory
     }
 
     /// LaunchServices starts apps in the read-only `/`, where mpv cannot save
@@ -418,73 +408,6 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             return RecentLaunchPresentation.targetLabel(targets[0])
         }
         return "\(targets.count) items"
-    }
-
-    private nonisolated static func createPrivateIPCResources() throws -> (
-        directory: URL,
-        socket: URL
-    ) {
-        let directoryPath = "/tmp/mpvl-\(geteuid())-\(UUID().uuidString)"
-        guard Darwin.mkdir(directoryPath, mode_t(0o700)) == 0 else {
-            throw ipcSetupError(
-                code: errno,
-                description: "The launcher could not create its private mpv control directory."
-            )
-        }
-
-        guard Darwin.chmod(directoryPath, mode_t(0o700)) == 0 else {
-            let errorCode = errno
-            Darwin.rmdir(directoryPath)
-            throw ipcSetupError(
-                code: errorCode,
-                description: "The launcher could not secure its private mpv control directory."
-            )
-        }
-
-        var directoryInfo = stat()
-        guard Darwin.lstat(directoryPath, &directoryInfo) == 0 else {
-            let errorCode = errno
-            Darwin.rmdir(directoryPath)
-            throw ipcSetupError(
-                code: errorCode,
-                description: "The launcher could not verify its private mpv control directory."
-            )
-        }
-        guard directoryInfo.st_uid == geteuid(),
-              (directoryInfo.st_mode & mode_t(S_IFMT)) == mode_t(S_IFDIR),
-              (directoryInfo.st_mode & mode_t(0o077)) == 0 else {
-            Darwin.rmdir(directoryPath)
-            throw ipcSetupError(
-                code: EACCES,
-                description: "The launcher could not verify its private mpv control directory."
-            )
-        }
-
-        let socketPath = "\(directoryPath)/ipc.sock"
-        let socketAddress = sockaddr_un()
-        guard socketPath.utf8.count < MemoryLayout.size(ofValue: socketAddress.sun_path) else {
-            Darwin.rmdir(directoryPath)
-            throw ipcSetupError(
-                code: ENAMETOOLONG,
-                description: "The private mpv control socket path is too long."
-            )
-        }
-
-        return (
-            URL(fileURLWithPath: directoryPath, isDirectory: true),
-            URL(fileURLWithPath: socketPath)
-        )
-    }
-
-    private nonisolated static func ipcSetupError(
-        code: Int32,
-        description: String
-    ) -> NSError {
-        NSError(
-            domain: NSPOSIXErrorDomain,
-            code: Int(code),
-            userInfo: [NSLocalizedDescriptionKey: description]
-        )
     }
 
     nonisolated static func composedFailureDetails(
@@ -519,22 +442,34 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     }
 
     func start() throws {
-        process.terminationHandler = { [weak self] process in
-            let status = process.terminationStatus
-            let reason = process.terminationReason
+        process.terminationHandler = { [weak self] status, reason in
             Task { @MainActor [weak self] in
                 await self?.processDidTerminate(status: status, reason: reason)
             }
         }
 
         do {
-            try process.run()
+            // mpv's output goes to the capture, it talks on the child end, and
+            // its standard input holds a copy of the launcher's end. mpv never
+            // reads that input, and it gives its own helpers /dev/null instead.
+            try process.run(
+                environment: childEnvironment,
+                currentDirectoryURL: childDirectoryURL,
+                descriptors: [
+                    STDIN_FILENO: control.descriptor,
+                    STDOUT_FILENO: startupOutput.writer.fileDescriptor,
+                    STDERR_FILENO: startupOutput.writer.fileDescriptor,
+                    MPVControlChannel.childDescriptorNumber: control.childDescriptor
+                ]
+            )
             childIdentity = captureIdentity(process.processIdentifier)
-            startupOutput.closeParentWriter()
         } catch {
-            cleanupIPCFile()
+            control.closeChildCopy()
+            releaseResources()
             throw error
         }
+        control.closeChildCopy()
+        startupOutput.closeParentWriter()
 
         phase = .observing
         appNapActivity = beginActivity("Observing mpv launch")
@@ -548,7 +483,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         terminateChild()
         stopObserving()
         diagnosticLog.removeAll()
-        cleanupIPCFile()
+        releaseResources()
     }
 
     func cancelForApplicationTermination() {
@@ -574,8 +509,9 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         if result != .sent, result != .exitedOrReplaced {
             if let result { Self.reportSignalFailure(result) }
             else { NSLog("mpv Launcher: child identity capture failed; force-stop is disabled.") }
-            // Foundation owns its immediate signaling/reaping synchronization.
-            // Never substitute a delayed raw-PID kill for identity-safe signaling.
+            // The child is reaped only on the main actor, so this immediate
+            // signal cannot reach a reused PID. Never substitute a delayed
+            // raw-PID kill for identity-safe signaling.
             process.terminate()
         }
         let shutdownID = UUID()
@@ -618,7 +554,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         guard phase == .observing, process.isRunning else { return }
         phase = .failed
         stopObserving()
-        cleanupIPCFile()
+        releaseResources()
         diagnosticLog.removeAll()
         onFailure(MPVLaunchFailure(
             title: "mpv couldn’t be stopped",
@@ -649,14 +585,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         process.isRunning
     }
 
-    var ipcDirectoryPath: String {
-        ipcDirectoryURL.path
-    }
-
     var executableURL: URL? { process.executableURL }
 
     var launchArguments: [String] {
-        process.arguments ?? []
+        process.arguments
     }
 
     private func watchForMPVWindow() {
@@ -681,72 +613,25 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     }
 
     private func watchIPCEvents() {
-        let ipcPath = ipcURL.path
+        let control = self.control
         ipcTask = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self else { return }
-            await Self.runIPCWatcher(for: self, ipcPath: ipcPath)
+            // A failed send can mean mpv already exited; its events still need reading.
+            _ = Self.sendMonitoringRequests(over: control)
+            if let unread = await Self.readIPCEvents(from: control, session: self),
+               await self.phase == .succeeded {
+                Self.drainUntilDetached(control, startingWith: unread)
+            }
+            await self.controlConnectionDidClose()
         }
     }
 
-    private nonisolated static func runIPCWatcher(
-        for session: MPVLaunchSession,
-        ipcPath: String
-    ) async {
-        while !Task.isCancelled, await session.shouldContinueWatching {
-            guard Darwin.access(ipcPath, F_OK) == 0,
-                  let descriptor = connectToIPCSocket(at: ipcPath) else {
-                guard await pauseBeforeIPCRetry() else { return }
-                continue
-            }
-
-            guard await session.registerIPCDescriptor(descriptor) else {
-                Darwin.close(descriptor)
-                return
-            }
-
-            guard sendMonitoringRequests(to: descriptor) else {
-                await session.unregisterIPCDescriptor(descriptor)
-                Darwin.close(descriptor)
-                guard await pauseBeforeIPCRetry() else { return }
-                continue
-            }
-
-            await session.recordIPCConnected()
-            await readIPCEvents(from: descriptor, session: session)
-            await session.unregisterIPCDescriptor(descriptor)
-            Darwin.close(descriptor)
-        }
-    }
-
-    private nonisolated static func pauseBeforeIPCRetry() async -> Bool {
-        do {
-            try await Task.sleep(nanoseconds: 10_000_000)
-            return true
-        } catch {
-            return false
-        }
-    }
-
-    private func registerIPCDescriptor(_ descriptor: Int32) -> Bool {
-        guard phase == .observing else { return false }
-        activeIPCDescriptor = descriptor
-        return true
-    }
-
-    private func unregisterIPCDescriptor(_ descriptor: Int32) {
-        if activeIPCDescriptor == descriptor {
-            activeIPCDescriptor = nil
-            isIPCConnected = false
-            if phase == .observing, process.isRunning,
-               !outcomeTracker.didLoadFile {
-                if didConnectToIPC,
-                   outcomeTracker.terminalFailureReason == nil {
-                    onProgress(.disconnected)
-                }
-                // Each lost connection gets a new recovery interval. A live
-                // connection may load indefinitely; real mpv keeps it open.
-                scheduleIPCStartupTimeout()
-            }
+    private func controlConnectionDidClose() {
+        isIPCConnected = false
+        // mpv keeps its end open until it exits, so an early close normally
+        // precedes the exit. Bound the wait in case mpv keeps running.
+        if phase == .observing, process.isRunning, !outcomeTracker.didLoadFile {
+            scheduleIPCStartupTimeout()
         }
     }
 
@@ -763,7 +648,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     }
 
     private nonisolated static func sendMonitoringRequests(
-        to descriptor: Int32
+        over control: MPVControlChannel
     ) -> Bool {
         // The target is passed directly to MPV. These probes recover the current
         // state if a very fast load or failure completed before IPC connected.
@@ -809,42 +694,52 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             ["command": ["observe_property", IPCObserverID.mediaIdentity, "user-data/media-identity"]]
         ]
 
-        for request in requests {
-            guard sendIPCMessage(request, to: descriptor) else {
-                return false
-            }
-        }
-
-        return true
+        return control.send(requests.compactMap(encodedIPCMessage).reduce(Data(), +))
     }
 
-    private nonisolated static func sendIPCMessage(
-        _ message: [String: Any],
-        to descriptor: Int32
-    ) -> Bool {
-        guard var data = try? JSONSerialization.data(withJSONObject: message) else {
-            return false
-        }
-        data.append(0x0A)
+    /// Sent at handoff so mpv stops writing to a connection nobody reads.
+    private nonisolated static var detachRequests: Data {
+        let observers = Array(IPCObserverID.idleState...IPCObserverID.mediaIdentity)
+        let commands: [[Any]] = [["disable_event", "all"], ["request_log_messages", "no"]]
+            + observers.map { ["unobserve_property", $0] }
+        let confirmation: [String: Any] = [
+            "command": ["get_property", "pid"], "request_id": IPCRequestID.detachConfirmation
+        ]
+        return (commands.map { ["command": $0] } + [confirmation])
+            .compactMap(encodedIPCMessage).reduce(Data(), +)
+    }
 
-        return data.withUnsafeBytes { bytes -> Bool in
-            guard let baseAddress = bytes.baseAddress else { return false }
-            var sent = 0
-            while sent < bytes.count {
-                let result = Darwin.write(
-                    descriptor,
-                    baseAddress.advanced(by: sent),
-                    bytes.count - sent
-                )
-                if result < 0 {
-                    if errno == EINTR { continue }
-                    return false
-                }
-                guard result > 0 else { return false }
-                sent += result
-            }
-            return true
+    /// mpv's control thread blocks writing once nobody reads, and mpv waits for
+    /// that thread before quitting. After handoff, discard everything until mpv
+    /// answers the detach requests' last command; nothing follows that reply.
+    private nonisolated static func drainUntilDetached(
+        _ control: MPVControlChannel, startingWith unread: [UInt8]
+    ) {
+        let marker = detachMarker
+        var window = unread
+        if window.firstRange(of: marker) != nil { return }
+        var buffer = [UInt8](repeating: 0, count: 65_536)
+        while let count = control.receive(into: &buffer), count > 0 {
+            window += buffer.prefix(count)
+            if window.firstRange(of: marker) != nil { return }
+            window = Array(window.suffix(marker.count - 1))
         }
+    }
+
+    private nonisolated static let detachMarker =
+        Array(#""request_id":\#(IPCRequestID.detachConfirmation)"#.utf8)
+
+    /// Matches only a top-level reply, not a script value that nests the same key.
+    private nonisolated static func isDetachConfirmation(_ line: Data) -> Bool {
+        guard line.firstRange(of: detachMarker) != nil,
+              let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return false }
+        return object["request_id"] as? Int == IPCRequestID.detachConfirmation
+    }
+
+    private nonisolated static func encodedIPCMessage(_ message: [String: Any]) -> Data? {
+        guard var data = try? JSONSerialization.data(withJSONObject: message) else { return nil }
+        data.append(0x0A)
+        return data
     }
 
     private func scheduleIPCStartupTimeout() {
@@ -863,86 +758,25 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             }
             self.recordTerminalFailure(
                 self.didConnectToIPC
-                    ? "mpv’s control connection was lost and could not be restored."
+                    ? "mpv’s control connection closed before any item loaded."
                     : "mpv Launcher couldn’t establish a control connection to check whether an item loaded."
             )
         }
     }
 
-    private var shouldContinueWatching: Bool {
-        phase == .observing && process.isRunning
-    }
-
-    private nonisolated static func connectToIPCSocket(
-        at path: String
-    ) -> Int32? {
-        let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard descriptor >= 0 else { return nil }
-
-        var noSignal: Int32 = 1
-        guard setsockopt(
-            descriptor,
-            SOL_SOCKET,
-            SO_NOSIGPIPE,
-            &noSignal,
-            socklen_t(MemoryLayout.size(ofValue: noSignal))
-        ) == 0 else {
-            Darwin.close(descriptor)
-            return nil
-        }
-
-        var address = sockaddr_un()
-        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
-        address.sun_family = sa_family_t(AF_UNIX)
-
-        let maximumPathLength = MemoryLayout.size(ofValue: address.sun_path)
-        guard path.utf8.count < maximumPathLength else {
-            Darwin.close(descriptor)
-            return nil
-        }
-
-        path.withCString { source in
-            withUnsafeMutableBytes(of: &address.sun_path) { destination in
-                destination.initializeMemory(as: UInt8.self, repeating: 0)
-                destination.baseAddress?.copyMemory(
-                    from: source,
-                    byteCount: path.utf8.count
-                )
-            }
-        }
-
-        let result = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.connect(
-                    descriptor,
-                    $0,
-                    socklen_t(MemoryLayout<sockaddr_un>.size)
-                )
-            }
-        }
-
-        guard result == 0 else {
-            Darwin.close(descriptor)
-            return nil
-        }
-        return descriptor
-    }
-
+    /// Returns nil once mpv confirms the detach requests sent at handoff.
+    /// Otherwise returns the unread tail, so a drain can still find a reply
+    /// split across reads.
     private nonisolated static func readIPCEvents(
-        from descriptor: Int32,
+        from control: MPVControlChannel,
         session: MPVLaunchSession
-    ) async {
+    ) async -> [UInt8]? {
         var pending = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)
+        var didReceiveMessage = false
 
         while !Task.isCancelled, await session.phase == .observing {
-            let byteCount = buffer.withUnsafeMutableBytes {
-                Darwin.read(descriptor, $0.baseAddress, $0.count)
-            }
-            if byteCount < 0, errno == EINTR {
-                continue
-            }
-            guard byteCount > 0 else { return }
+            guard let byteCount = control.receive(into: &buffer), byteCount > 0 else { return unread(pending) }
             // Previously buffered bytes have already been searched. Scanning
             // them again for each read makes a long frame quadratic to parse.
             var searchStart = pending.endIndex
@@ -954,10 +788,15 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
                     await session.handleIPCEvent(.monitoringFailed(
                         "mpv’s control socket sent an oversized message."
                     ))
-                    return
+                    return unread(pending)
                 }
+                if isDetachConfirmation(Data(line)) { return nil }
                 pending.removeSubrange(...newline)
                 searchStart = pending.startIndex
+                if !didReceiveMessage {
+                    didReceiveMessage = true
+                    await session.recordIPCConnected()
+                }
                 if let event = parseIPCEvent(Data(line)) {
                     await session.handleIPCEvent(event)
                 }
@@ -967,8 +806,13 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
                 await session.handleIPCEvent(.monitoringFailed(
                     "mpv’s control socket sent an oversized unterminated message."
                 ))
-                return
+                return unread(pending)
             }
+        }
+        return unread(pending)
+
+        func unread(_ pending: Data) -> [UInt8] {
+            Array(pending.suffix(detachMarker.count - 1))
         }
     }
 
@@ -1219,15 +1063,51 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
               outcomeTracker.didLoadFile,
               outcomeTracker.terminalFailureReason == nil else { return }
         phase = .succeeded
-        stopObserving()
+        // Keep the reader until mpv confirms it will send nothing more; see
+        // drainUntilDetached. The bound covers an mpv that never answers.
+        control.sendWithoutWaiting(Self.detachRequests)
+        let reader = ipcTask
+        ipcTask = nil
+        stopObserving(keepingReader: true)
         diagnosticLog.removeAll()
-        cleanupIPCFile()
+        releaseResources()
+        let control = self.control
+        let handoffID = UUID()
+        Self.pendingHandoffs[handoffID] = Task { @MainActor in
+            let deadline = Task { @MainActor in
+                do { try await Task.sleep(nanoseconds: Self.detachDrainNanoseconds) } catch { return }
+                control.wake()
+            }
+            await reader?.value
+            deadline.cancel()
+            control.wake()
+            Self.pendingHandoffs[handoffID] = nil
+        }
+        // Report success in this same turn, so cancellation and new input can
+        // never see an accepted launch that is not yet reported. The app waits
+        // for the drain before it exits; see afterPendingHandoffs.
         onReady(acceptedTitleSources)
+    }
+
+    /// Handoffs whose reader is still draining mpv's replies.
+    private static var pendingHandoffs: [UUID: Task<Void, Never>] = [:]
+
+    static var hasPendingHandoffs: Bool { !pendingHandoffs.isEmpty }
+
+    /// Runs `body` once every current drain ends, each within
+    /// detachDrainNanoseconds. Never wait for a drain synchronously: success is
+    /// often reported from main-actor code the drain itself needs to resume.
+    static func afterPendingHandoffs(_ body: @escaping @MainActor () -> Void) {
+        let handoffs = Array(pendingHandoffs.values)
+        Task { @MainActor in
+            for handoff in handoffs { await handoff.value }
+            body()
+        }
     }
 
     private func processDidTerminate(
         status: Int32,
-        reason: Process.TerminationReason
+        reason: MPVChildProcess.TerminationReason
     ) async {
         terminationTask?.cancel()
         terminationTask = nil
@@ -1244,8 +1124,8 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         // the socket must not keep finalization waiting indefinitely.
         let drainDeadline = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
-            guard !Task.isCancelled, let descriptor = self?.activeIPCDescriptor else { return }
-            Darwin.shutdown(descriptor, SHUT_RDWR)
+            guard !Task.isCancelled else { return }
+            self?.control.wake()
         }
         await ipcTask?.value
         drainDeadline.cancel()
@@ -1280,7 +1160,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             : startupOutput.snapshot()
 
         stopObserving()
-        cleanupIPCFile()
+        releaseResources()
 
         let failureMessage: String
         if eventFailureReason != nil {
@@ -1303,7 +1183,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         onFailure(failure)
     }
 
-    private func stopObserving() {
+    private func stopObserving(keepingReader: Bool = false) {
         // Observation cleanup must not cancel a pending child's termination
         // grace task. Successful handoff never schedules that task.
         windowTask?.cancel()
@@ -1314,12 +1194,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         canonicalTitleWaitTask = nil
         ipcStartupTimeoutTask?.cancel()
         ipcStartupTimeoutTask = nil
-        ipcTask?.cancel()
-        ipcTask = nil
-
-        if let descriptor = activeIPCDescriptor {
-            activeIPCDescriptor = nil
-            Darwin.shutdown(descriptor, SHUT_RDWR)
+        if !keepingReader {
+            ipcTask?.cancel()
+            ipcTask = nil
+            control.wake()
         }
         if let activity = appNapActivity {
             endActivity(activity)
@@ -1327,9 +1205,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         }
     }
 
-    private func cleanupIPCFile() {
-        Darwin.unlink(ipcURL.path)
-        Darwin.rmdir(ipcDirectoryURL.path)
+    private func releaseResources() {
         startupOutput.stop()
     }
 
@@ -1357,4 +1233,123 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         }
     }
 
+}
+
+/// The launcher's end of mpv's control connection, plus a pipe that wakes a
+/// reader blocked waiting for it. mpv quits when the connection closes, so it
+/// also holds a copy of this end; the launcher can exit without stopping it.
+/// Never shut the socket down: that would close mpv's copy too.
+final class MPVControlChannel: @unchecked Sendable {
+    static let childDescriptorNumber: Int32 = 3
+
+    let descriptor: Int32
+    let childDescriptor: Int32
+    private let wakeReader: Int32
+    private let wakeWriter: Int32
+    private let lock = NSLock()
+    private var childCopyIsOpen = true
+
+    init() throws {
+        var pair: [Int32] = [-1, -1]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { throw Self.setupError(errno) }
+        var wake: [Int32] = [-1, -1]
+        guard pipe(&wake) == 0 else {
+            let code = errno
+            pair.forEach { Darwin.close($0) }
+            throw Self.setupError(code)
+        }
+        var noSignal: Int32 = 1
+        let configured = (pair + wake).allSatisfy { fcntl($0, F_SETFD, FD_CLOEXEC) == 0 }
+            && fcntl(wake[1], F_SETFL, O_NONBLOCK) == 0
+            && setsockopt(pair[0], SOL_SOCKET, SO_NOSIGPIPE, &noSignal,
+                          socklen_t(MemoryLayout.size(ofValue: noSignal))) == 0
+        guard configured else {
+            let code = errno
+            (pair + wake).forEach { Darwin.close($0) }
+            throw Self.setupError(code)
+        }
+        descriptor = pair[0]
+        childDescriptor = pair[1]
+        wakeReader = wake[0]
+        wakeWriter = wake[1]
+    }
+
+    deinit {
+        closeChildCopy()
+        [descriptor, wakeReader, wakeWriter].forEach { Darwin.close($0) }
+    }
+
+    /// The parent's copy of mpv's end must close after spawning, or mpv's exit
+    /// would never reach the reader as end-of-file.
+    func closeChildCopy() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard childCopyIsOpen else { return }
+        childCopyIsOpen = false
+        Darwin.close(childDescriptor)
+    }
+
+    /// Ends any current or later wait. The wake stays pending once sent.
+    func wake() {
+        var byte: UInt8 = 1
+        _ = Darwin.write(wakeWriter, &byte, 1)
+    }
+
+    /// Waits for data. Returns nil once woken or on error, and 0 at end-of-file.
+    func receive(into buffer: inout [UInt8]) -> Int? {
+        while waitUntilReady(events: Int16(POLLIN)) {
+            let count = buffer.withUnsafeMutableBytes {
+                Darwin.recv(descriptor, $0.baseAddress, $0.count, MSG_DONTWAIT)
+            }
+            if count >= 0 { return count }
+            guard errno == EINTR || errno == EAGAIN else { return nil }
+        }
+        return nil
+    }
+
+    /// Writes all of `data`, unless the connection fails or a wake arrives.
+    func send(_ data: Data) -> Bool {
+        data.withUnsafeBytes { bytes in
+            guard let base = bytes.baseAddress else { return true }
+            var sent = 0
+            while sent < bytes.count {
+                guard waitUntilReady(events: Int16(POLLOUT)) else { return false }
+                let result = Darwin.send(descriptor, base + sent, bytes.count - sent, MSG_DONTWAIT)
+                if result > 0 { sent += result; continue }
+                if result < 0, errno == EINTR || errno == EAGAIN { continue }
+                return false
+            }
+            return true
+        }
+    }
+
+    /// Writes what fits now. Used on the main actor, which must never block.
+    func sendWithoutWaiting(_ data: Data) {
+        data.withUnsafeBytes { bytes in
+            guard let base = bytes.baseAddress else { return }
+            _ = Darwin.send(descriptor, base, bytes.count, MSG_DONTWAIT)
+        }
+    }
+
+    private func waitUntilReady(events: Int16) -> Bool {
+        var descriptors = [
+            pollfd(fd: descriptor, events: events, revents: 0),
+            pollfd(fd: wakeReader, events: Int16(POLLIN), revents: 0)
+        ]
+        while true {
+            let result = poll(&descriptors, 2, -1)
+            if result < 0, errno == EINTR { continue }
+            guard result > 0, descriptors[1].revents == 0 else { return false }
+            // A hang-up still lets recv report end-of-file.
+            return descriptors[0].revents & Int16(POLLNVAL) == 0
+        }
+    }
+
+    private static func setupError(_ code: Int32) -> NSError {
+        NSError(
+            domain: NSPOSIXErrorDomain,
+            code: Int(code),
+            userInfo: [NSLocalizedDescriptionKey: "mpv Launcher couldn’t prepare its connection to mpv."]
+        )
+    }
 }

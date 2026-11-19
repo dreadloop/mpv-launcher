@@ -16,7 +16,7 @@ Given one or more candidate targets, mpv Launcher:
 3. validates every target before creating an mpv process;
 4. offers to skip invalid members of a mixed batch;
 5. launches all accepted targets in one mpv process;
-6. observes mpv over a private JSON IPC socket;
+6. observes mpv over a private JSON IPC connection;
 7. closes only after mpv loads at least one target; and
 8. otherwise remains open and presents an actionable error.
 
@@ -138,7 +138,9 @@ are rejected before filesystem/process use. Other rules run in this order:
 7. Reject explicitly relative paths (`./` or `../`) with **Full path needed**.
 8. Otherwise reject line breaks and other control characters, then require a
    URL scheme.
-9. For HTTP(S), FTP(S), RTMP, and RTSP, also require a host.
+9. Reject `fd://` and `fdclose://` URLs, which would open the descriptors the
+   launcher gives mpv, including its control connection. For HTTP(S), FTP(S),
+   RTMP, and RTSP, also require a host.
 10. Require Foundation to be able to construct a URL from the full string.
 
 Existing local directories pass validation. Local input must be an absolute
@@ -207,15 +209,14 @@ value, such as a `.webloc` file's URL. The card derives icons from file
 extensions and never reads the filesystem. "Preparing launch…" appears
 immediately. Later statuses can
 report that the app is reading dropped items, checking targets, connecting to
-mpv, waiting for media to load, reconnecting after an IPC disconnect, or
-finishing after mpv loads a file. A requested status appears only if it remains
+mpv, waiting for media to load, or finishing after mpv loads a file. A requested status appears only if it remains
 current for 300 ms, so fast stages may never appear. The status gives no
 percentage or time estimate. A failed playlist entry does not become a failure
 status while mpv may advance to another entry.
 
 Starting a new launch cancels the currently observed launch first.
-While a launch is pending, the launcher prevents App Nap so socket connection,
-load observation, cancellation, and the five-second startup deadline continue
+While a launch is pending, the launcher prevents App Nap so the control
+connection, load observation, cancellation, and the five-second startup deadline continue
 to run when the app is not frontmost. Cancellation keeps a separate activity
 until the child exits or its termination grace task finishes.
 
@@ -224,6 +225,19 @@ that case mpv starts in the home folder, so screenshots save there unless the
 mpv configuration sets `screenshot-dir` or pseudo-GUI mode. If the launcher
 started anywhere else, or the home folder is unusable, mpv inherits the
 launcher's working directory.
+
+The launcher adds one mpv option, `--input-ipc-client=fd://3`, which hands mpv
+its end of a private connection created for this launch. mpv 0.33 and newer
+support it. The rest of the mpv configuration applies unchanged, including an
+`input-ipc-server` socket for other tools. mpv quits when that connection
+closes, so mpv's standard input holds a second copy of the launcher's end and
+the player keeps running after the launcher exits. mpv never reads its standard
+input; helpers started with mpv's `subprocess` command get `/dev/null` instead.
+At handoff the launcher asks mpv to stop sending events and log messages on the
+connection, because nothing reads it afterwards. The launch counts as successful
+at once, but the app keeps reading until mpv confirms, for at most 500 ms,
+before it quits. This keeps mpv's control thread from being left blocked on a
+write, because mpv waits for that thread when it quits.
 
 ### Success
 
@@ -269,10 +283,10 @@ the player process use **mpv couldn’t start**. Neither records a successful la
 The launch fails when, among other cases:
 
 - mpv cannot be found or started;
-- the private IPC directory or socket cannot be prepared;
-- the launcher cannot establish the IPC connection and monitoring requests
-  within five seconds;
-- a lost IPC connection cannot be restored within five seconds before any load;
+- the control connection cannot be prepared;
+- mpv does not answer on the control connection within five seconds;
+- the connection closes before any load and mpv does not exit within five
+  seconds;
 - IPC sends an individual or unterminated message larger than 1 MiB before any
   target loads;
 - mpv becomes idle without ever loading a target; or
@@ -281,8 +295,8 @@ The launch fails when, among other cases:
 The failure page uses **Couldn’t complete the launch** for media-load and
 monitoring failures. Its message names a single item with the redacted
 **Recently Opened** label; the details can still contain mpv's exact output. The message and details describe the observed condition
-without assuming that mpv rejected the media or that a missing connection means
-no socket was created.
+without assuming that mpv rejected the media or that a silent connection means
+mpv failed to start.
 
 If all playlist entries fail and an `idle=yes` configuration keeps mpv alive,
 the launcher terminates that mpv process so it can surface the retained error.
@@ -314,7 +328,7 @@ mpv when the launcher exits.
 
 A connected, slow-loading target has no media-load deadline. On child exit,
 the launcher drains pending IPC events before deciding the outcome, with a
-250 ms bound if another process keeps the socket open. The failure screen
+250 ms bound if another process keeps the connection open. The failure screen
 centers its title and message above a fixed Retry/Back footer. Details appear
 in a selectable box sized to their text, up to a scrolling maximum, with a
 floating copy button that briefly shows a checkmark after a successful copy.
@@ -324,8 +338,8 @@ lines. Return and Escape both choose Back.
 ### Cancellation
 
 Canceling the loading screen, closing the app during a pending launch, or
-starting another launch stops observation, removes the private IPC resources,
-and terminates the mpv process created for that pending launch. Cancellation
+starting another launch stops observation, closes the launcher's end of the
+connection, and terminates the mpv process created for that pending launch. Cancellation
 after success does nothing because the session is already terminal.
 
 For a child whose process identity was obtained, cancellation and terminal failure
@@ -673,20 +687,22 @@ wrapped launch is stored in its `mpv://…` form for **Recently Opened**.
   [packaging checks](DEVELOPMENT.md#release-packaging-and-checks).
 - There is no updater, installer, preferences UI, telemetry, or media playback
   engine.
-- With `track-auto-selection=no`, a file that finishes loading before the launcher
-  connects leaves no selected track to observe, so the launch stays pending until
-  Cancel.
+- Helpers started with mpv's `run` command inherit mpv's standard streams, so
+  their standard input is the launcher's end of the connection. A helper that
+  reads standard input waits instead of reaching end-of-file, and one that writes
+  to it sends commands to mpv. They never receive mpv's own connection
+  descriptor.
 - Startup command-line arguments are deliberately not accepted as media
   targets. Terminal automation should invoke mpv directly.
-- Diagnostics include warning and error events emitted after the launcher
-  connects to mpv's JSON IPC socket, plus a bounded pre-connection
-  stdout/stderr tail; full debug output remains unavailable.
+- Diagnostics include warning and error events emitted after mpv processes the
+  launcher's log request, plus a bounded stdout/stderr tail when those events
+  supply nothing; full debug output remains unavailable.
 - Bare scheme-less web text is normalized only in explicit URL entry points.
 - The app does not verify that a target's codec, site, directory contents, or
   playlist format is playable.
 - Automated tests cover normalization and validation, `.webloc` parsing and
   bounds, mixed-batch decisions, history persistence, drop providers, launch
-  outcomes, IPC parsing and diagnostics, and real child-process/Unix-socket
+  outcomes, IPC parsing and diagnostics, and real child-process and connection
   success, failure, cancellation, and cleanup using a synthetic mpv helper.
   Optional smoke tests can exercise the installed mpv. Real playback, mpv's own
   protocol implementation, Finder, LaunchServices, system window detection, and
@@ -705,9 +721,9 @@ When changing launch behavior, explicitly verify:
 - Do audio-only and no-window configurations still complete?
 - Does cancel terminate only the pending mpv child?
 - Are stored values written only after acceptance and clearable by the user?
-- Are the private IPC permissions, ownership check, size bounds, and cleanup
-  preserved?
-- Do failures before IPC connects surface mpv's startup output without
+- Does mpv still receive only its standard streams and its connection, with the
+  launcher's copy on standard input, and are the 1 MiB message bounds intact?
+- Do failures before mpv answers surface mpv's startup output without
   persisting it anywhere?
 - Do `Package.swift` and `build.sh` still compile the same production sources?
 - Were tests, this contract, architecture notes, and user-facing docs updated

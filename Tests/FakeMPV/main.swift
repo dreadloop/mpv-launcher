@@ -1,53 +1,17 @@
 import Darwin
 import Foundation
 
-private func socketPath(from arguments: [String]) -> String? {
-    let prefix = "--input-ipc-server="
+/// The launcher passes mpv's end of the control connection as an inherited
+/// descriptor, the way real mpv receives it.
+private func clientDescriptor(from arguments: [String]) -> Int32? {
+    let prefix = "--input-ipc-client=fd://"
     return arguments.first { $0.hasPrefix(prefix) }
-        .map { String($0.dropFirst(prefix.count)) }
+        .flatMap { Int32($0.dropFirst(prefix.count)) }
 }
 
 private func targets(from arguments: [String]) -> [String] {
     guard let separator = arguments.firstIndex(of: "--") else { return [] }
     return Array(arguments.dropFirst(separator + 1))
-}
-
-private func makeServer(at path: String) -> Int32? {
-    let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
-    guard descriptor >= 0 else { return nil }
-
-    var address = sockaddr_un()
-    address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
-    address.sun_family = sa_family_t(AF_UNIX)
-    guard path.utf8.count < MemoryLayout.size(ofValue: address.sun_path) else {
-        Darwin.close(descriptor)
-        return nil
-    }
-
-    path.withCString { source in
-        withUnsafeMutableBytes(of: &address.sun_path) { destination in
-            destination.initializeMemory(as: UInt8.self, repeating: 0)
-            destination.baseAddress?.copyMemory(
-                from: source,
-                byteCount: path.utf8.count
-            )
-        }
-    }
-
-    let didBind = withUnsafePointer(to: &address) {
-        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-            Darwin.bind(
-                descriptor,
-                $0,
-                socklen_t(MemoryLayout<sockaddr_un>.size)
-            )
-        }
-    } == 0
-    guard didBind, Darwin.listen(descriptor, 1) == 0 else {
-        Darwin.close(descriptor)
-        return nil
-    }
-    return descriptor
 }
 
 private func send(_ data: Data, to descriptor: Int32) {
@@ -143,15 +107,15 @@ if ProcessInfo.processInfo.environment["FAKE_MPV_DID_EXEC"] == "1",
     if let record = ProcessInfo.processInfo.environment["FAKE_MPV_ARGUMENT_RECORD"] {
         try! Data().write(to: URL(fileURLWithPath: record + ".after-exec"))
     }
-    // No IPC dependency: cancellation may have removed the directory before exec.
+    // No IPC dependency: cancellation may have closed the connection before exec.
     while true { pause() }
 }
 
-// These scenarios exit before creating an IPC socket, reproducing failures
-// where the launcher never connects and only standard error explains why.
+// These scenarios never answer on the control connection, reproducing failures
+// where the launcher hears nothing and only standard error explains why.
 switch targets(from: arguments).first {
-case "integration://no-socket":
-    // A live child that never creates IPC must hit the initial deadline.
+case "integration://no-response":
+    // A live child that never answers must hit the initial deadline.
     while true { pause() }
 case "integration://stdout-crash":
     FileHandle.standardOutput.write(Data("mpv: unknown stdout option\n".utf8))
@@ -172,20 +136,38 @@ default:
     break
 }
 
-guard let path = socketPath(from: arguments),
-      let server = makeServer(at: path) else {
-    exit(2)
-}
-defer {
-    Darwin.close(server)
-    Darwin.unlink(path)
-}
-
-let client = Darwin.accept(server, nil, nil)
-guard client >= 0 else { exit(3) }
+guard let client = clientDescriptor(from: arguments) else { exit(2) }
 defer { Darwin.close(client) }
 
 guard receiveMonitoringRequests(from: client) else { exit(4) }
+// Real mpv answers every command; the first reply shows the launcher it is live.
+send([#"{"request_id":0,"error":"success"}"#], to: client)
+
+/// Answers the confirmation request the launcher sends at handoff, as mpv does.
+private func confirmDetach(after received: Data, to client: Int32) -> Bool {
+    guard received.firstRange(of: Data(#""request_id":900"#.utf8)) != nil else { return false }
+    send([#"{"request_id":900,"error":"success","data":1}"#], to: client)
+    return true
+}
+
+let scenarioName = targets(from: arguments).first ?? ""
+// These scenarios read the connection themselves, as mpv's single IPC thread does.
+let answersDetachInline = [
+    "integration://handoff-keepalive", "integration://oversized-after-load",
+    "integration://oversized-unterminated-after-load"
+].contains(scenarioName)
+if !answersDetachInline {
+    Thread.detachNewThread {
+        var received = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = Darwin.read(client, &buffer, buffer.count)
+            guard count > 0 else { return }
+            received.append(buffer, count: count)
+            if confirmDetach(after: received, to: client) { return }
+        }
+    }
+}
 
 let scenario = targets(from: arguments).first ?? ""
 switch scenario {
@@ -220,22 +202,56 @@ case "integration://immediate-success":
 case "integration://immediate-failure":
     send([#"{"event":"log-message","level":"error","text":"final diagnostic"}"#], to: client)
     exit(7)
-case "integration://disconnect", "integration://reconnect", "integration://disconnect-loaded":
+case "integration://disconnect", "integration://disconnect-loaded":
     if scenario.hasSuffix("disconnect-loaded") {
         send([#"{"event":"file-loaded"}"#], to: client)
     }
-    if !scenario.hasSuffix("reconnect") {
-        Darwin.close(server)
-        Darwin.unlink(path)
-    }
     Darwin.shutdown(client, SHUT_RDWR)
-    if scenario.hasSuffix("reconnect") {
-        let replacement = Darwin.accept(server, nil, nil)
-        guard replacement >= 0, receiveMonitoringRequests(from: replacement) else { exit(5) }
-        send([#"{"event":"file-loaded"}"#], to: replacement)
-        Thread.sleep(forTimeInterval: 10)
-        Darwin.close(replacement)
-        exit(0)
+    while true { pause() }
+case "integration://spawn-state":
+    // Record what the child inherited, then load so the launch completes.
+    var descriptors: [String: String] = [:]
+    for descriptor in Int32(0)..<256 where fcntl(descriptor, F_GETFD) != -1 {
+        var info = stat()
+        fstat(descriptor, &info)
+        descriptors[String(descriptor)] = (info.st_mode & S_IFMT) == S_IFSOCK ? "socket" : "other"
+    }
+    var ignored: [Int] = []
+    for number in Int32(1)..<32 {
+        var action = sigaction()
+        sigaction(number, nil, &action)
+        if unsafeBitCast(action.__sigaction_u.__sa_handler, to: Int.self) == 1 { ignored.append(Int(number)) }
+    }
+    var blocked = sigset_t()
+    sigprocmask(SIG_BLOCK, nil, &blocked)
+    let state: [String: Any] = [
+        "descriptors": descriptors, "ignored": ignored, "blocked": Int(blocked),
+        "groupLeader": getpgrp() == getpid(), "directory": FileManager.default.currentDirectoryPath
+    ]
+    if let record = ProcessInfo.processInfo.environment["FAKE_MPV_ARGUMENT_RECORD"] {
+        try? JSONSerialization.data(withJSONObject: state).write(to: URL(fileURLWithPath: record + ".spawn"))
+    }
+    send([#"{"event":"file-loaded"}"#], to: client)
+case "integration://handoff-keepalive":
+    // Real mpv quits when its connection closes. Record whether that happens
+    // after handoff, and what the launcher said before leaving.
+    send([#"{"event":"file-loaded"}"#], to: client)
+    var received = Data()
+    var buffer = [UInt8](repeating: 0, count: 4096)
+    var timeout = timeval(tv_sec: 3, tv_usec: 0)
+    _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+    var sawEndOfFile = false
+    var confirmed = false
+    while true {
+        let count = Darwin.read(client, &buffer, buffer.count)
+        if count == 0 { sawEndOfFile = true; break }
+        guard count > 0 else { break }
+        received.append(buffer, count: count)
+        if !confirmed { confirmed = confirmDetach(after: received, to: client) }
+    }
+    if let record = ProcessInfo.processInfo.environment["FAKE_MPV_ARGUMENT_RECORD"] {
+        let result: [String: Any] = ["endOfFile": sawEndOfFile, "received": String(decoding: received, as: UTF8.self)]
+        try? JSONSerialization.data(withJSONObject: result).write(to: URL(fileURLWithPath: record + ".keepalive"))
     }
     while true { pause() }
 case "integration://slow-load":
@@ -255,10 +271,22 @@ case "integration://terminal-late-load":
     ], to: client)
     while true { pause() }
 case "integration://oversized-after-load", "integration://oversized-unterminated-after-load":
+    // Like mpv's IPC thread, this write blocks until the launcher reads the
+    // rest. The launcher stops at 1 MiB, so finishing needs its handoff drain.
     send([#"{"event":"file-loaded"}"#], to: client)
-    var oversized = Data(repeating: 0x20, count: 1_048_577)
+    var oversized = Data(repeating: 0x20, count: 2_100_000)
     if scenario == "integration://oversized-after-load" { oversized.append(0x0A) }
     send(oversized, to: client)
+    if let record = ProcessInfo.processInfo.environment["FAKE_MPV_ARGUMENT_RECORD"] {
+        try? Data().write(to: URL(fileURLWithPath: record + ".write-finished"))
+    }
+    var received = Data()
+    var buffer = [UInt8](repeating: 0, count: 4096)
+    while !confirmDetach(after: received, to: client) {
+        let count = Darwin.read(client, &buffer, buffer.count)
+        guard count > 0 else { break }
+        received.append(buffer, count: count)
+    }
     while true { pause() }
 case "integration://title", "integration://unsafe-title":
     let title = scenario == "integration://title"

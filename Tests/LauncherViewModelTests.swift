@@ -51,8 +51,8 @@ struct LauncherViewModelTests {
         #expect(await TestSupport.waitUntil { self.status(of: model) == .mediaLoaded })
 
         recorder.completeLaunch(at: 0)
-        recorder.reportProgress(.disconnected, at: 0)
-        #expect(recorder.terminationCount == 1)
+        recorder.reportProgress(.connected, at: 0)
+        #expect(await TestSupport.waitUntil { recorder.terminationCount == 1 })
         #expect(status(of: model) == .mediaLoaded)
     }
 
@@ -148,21 +148,6 @@ struct LauncherViewModelTests {
         } else {
             Issue.record("Reading status never appeared")
         }
-    }
-
-    @Test("Disconnection reports reconnection and clears when mpv connects again")
-    func reportsReconnection() async {
-        let recorder = LaunchRecorder()
-        let model = LauncherViewModel(dependencies: recorder.dependencies())
-        model.launch("test:pending")
-        #expect(await TestSupport.waitUntil { !model.isValidating })
-
-        recorder.reportProgress(.connected, at: 0)
-        #expect(await TestSupport.waitUntil { self.status(of: model) == .waitingForMedia })
-        recorder.reportProgress(.disconnected, at: 0)
-        #expect(await TestSupport.waitUntil { self.status(of: model) == .reconnecting })
-        recorder.reportProgress(.connected, at: 0)
-        #expect(await TestSupport.waitUntil { self.status(of: model) == .waitingForMedia })
     }
 
     @Test("Cancel and replacement input discard pending and late progress")
@@ -467,7 +452,20 @@ struct LauncherViewModelTests {
 
         recorder.completeLaunch(at: 0)
 
-        #expect(recorder.terminationCount == 1)
+        #expect(await TestSupport.waitUntil { recorder.terminationCount == 1 })
+    }
+
+    @Test("Input that arrives before the deferred quit keeps the app open")
+    func inputBeforeQuitWins() async throws {
+        let recorder = LaunchRecorder()
+        let viewModel = LauncherViewModel(dependencies: recorder.dependencies())
+        viewModel.launch("test:success")
+        #expect(await TestSupport.waitUntil { !viewModel.isValidating })
+
+        recorder.completeLaunch(at: 0)
+        viewModel.launch("test:next")
+        try await Task.sleep(nanoseconds: 100_000_000)
+        #expect(recorder.terminationCount == 0)
     }
 
     @Test("The view model exposes the stored history")

@@ -19,7 +19,7 @@ observable behavior. This document explains how the implementation produces it.
 | `MPVProcessManager.swift` | Target normalization/resolution/validation, `.webloc` reading, mpv discovery, launch setup |
 | `MPVLaunchSession.swift` | Child-process launch, IPC observation, launch outcomes, cancellation, cleanup |
 | `MPVLaunchPersistence.swift` | **Recently Opened** storage |
-| `MPVTemporaryResourceReaper.swift` | Age- and ownership-checked cleanup of stale temporary resources |
+| `MPVChildProcess.swift` | `posix_spawn` child start with exact descriptor inheritance, exit watching, and main-actor reaping |
 | `MPVPlayerBundle.swift` | Executable validation and atomic preparation, verification, and bounded recovery of player identity bundles |
 | `MPVRecentDocuments.swift` | Dock recent-documents updates and private link files for URLs |
 | `MPVRecentPresentation.swift` | Pure recent-item labels, target classification, and row actions shared by UI, history, and Dock code |
@@ -59,7 +59,7 @@ flowchart TD
     I -- "Cancel" --> J["Return to idle"]
     I -- "Open Remaining" --> K["Find mpv, prepare player bundle, create session"]
     G -- "All valid" --> K
-    K --> L["Start mpv with private IPC socket and -- separator"]
+    K --> L["Start mpv with its control connection and -- separator"]
     L --> M{"Observed outcome"}
     M -- "At least one file loaded" --> N["Remember resolved batch; terminate launcher"]
     M -- "Startup/load failure" --> O["Keep launcher open; show failure"]
@@ -220,7 +220,7 @@ Its executable is a symlink to the discovered mpv path, not a copy or a helper
 process. Launching through this bundle gives macOS separate player metadata;
 an unbundled child can otherwise inherit the launcher's application identity,
 even with a clean environment. Do not resolve the bundle's executable symlink
-before passing it to `Process`. The link retains Homebrew's stable `bin/mpv`
+before spawning it. The link retains Homebrew's stable `bin/mpv`
 path so package upgrades keep working. The bundle survives handoff so Dock
 **Show in Finder** has a real, persistent player location.
 
@@ -262,15 +262,33 @@ The launch session also removes inherited `__CFBundleIdentifier` and
 The managed bundle contains no media, history, or mpv configuration and does
 not register file types or URL schemes.
 
-The child is created with Foundation `Process`, not a shell:
+`MPVChildProcess` starts the child with `posix_spawn`, not a shell:
 
 ```text
-<managed mpv.app/Contents/MacOS/mpv symlink> --input-ipc-server=<private socket> -- <target 1> <target 2> …
+<managed mpv.app/Contents/MacOS/mpv symlink> --input-ipc-client=fd://3 -- <target 1> <target 2> …
 ```
 
 The `--` separator is a security and correctness boundary: every user-controlled
 target after it is an operand, even if it begins with a hyphen. The launcher
-adds only its IPC option and otherwise leaves mpv configuration in control.
+adds only its control option and otherwise leaves mpv configuration in control,
+including any `input-ipc-server` socket.
+
+Foundation's `Process` cannot pass a descriptor beyond standard input, output,
+and error, so the launcher spawns mpv itself and matches what `Process` sets up:
+`POSIX_SPAWN_CLOEXEC_DEFAULT` closes every descriptor that is not mapped,
+`POSIX_SPAWN_SETSIGDEF` and an empty mask reset signals, and the child leads a
+new process group. The mapped descriptors are:
+
+| Child descriptor | Contents |
+| --- | --- |
+| 0 | A copy of the launcher's end of the control connection |
+| 1, 2 | The startup output capture |
+| 3 | mpv's end of the control connection |
+
+Sources are first duplicated above descriptor 10 so one mapping cannot overwrite
+another's source. A dedicated thread waits for exit with `waitid(WNOWAIT)` and
+leaves the child unreaped. The main actor then reaps it with `waitpid`, so an
+immediate `kill` from the main actor can never reach a recycled PID.
 
 `MPVStartupOutputCapture` connects both stdout and stderr to one anonymous
 Unix stream socket pair. mpv sends some startup errors, including option
@@ -278,7 +296,7 @@ errors, to stdout; runtime/loader failures may instead use stderr. The writer
 has `O_NONBLOCK` and `SO_NOSIGPIPE`, and requests a 64 KiB kernel send buffer.
 A serial dispatch source drains into a 16 KiB byte tail; each drain turn is
 bounded so a continuous writer cannot starve cleanup. The parent closes its
-writer copy after `Process.run` and closes the reader on completion. Child
+writer copy once the child starts and closes the reader on completion. Child
 writes then fail without blocking or SIGPIPE, even after the launcher exits.
 
 This is best-effort diagnostic capture: a burst that outruns the bounded
@@ -289,14 +307,14 @@ EOF and cancellation close the descriptor on that queue.
 
 ## Launch-session state machine
 
-`MPVLaunchSession` is `@MainActor`-isolated. It owns the child `Process`, IPC
-resources, watcher tasks, accumulated outcome flags, and callbacks.
+`MPVLaunchSession` is `@MainActor`-isolated. It owns the child process, the
+control connection, watcher tasks, accumulated outcome flags, and callbacks.
 
 ```mermaid
 stateDiagram-v2
     [*] --> initialized
-    initialized --> observing: "process.run succeeds"
-    initialized --> failed: "process.run fails"
+    initialized --> observing: "spawn succeeds"
+    initialized --> failed: "spawn fails"
     observing --> succeeded: "load + window or fallback"
     observing --> failed: "terminal load/startup outcome"
     observing --> cancelled: "user/app cancellation"
@@ -312,21 +330,22 @@ window detection, and fallback success while child termination is pending.
 
 ### IPC setup and watcher
 
-Before the child starts, the session creates a unique directory resembling
-`/tmp/mpvl-<uid>-<uuid>`:
+`MPVControlChannel` creates a Unix stream socket pair and a wake pipe for each
+session, all close-on-exec. mpv receives one end as descriptor 3 and treats it
+as an accepted IPC client. mpv quits when that connection closes, so its standard
+input holds a copy of the launcher's end; the connection then outlives the
+launcher. mpv never reads that input, and its `subprocess` helpers get
+`/dev/null` instead. Never shut the socket down, because that would close mpv's
+copy too. The parent closes its copy of mpv's end right after spawning, so mpv's
+exit reaches the reader as end-of-file.
 
-- `mkdir` and `chmod` set mode `0700`;
-- `lstat` verifies it is a directory owned by the effective user with no
-  group/other permissions; and
-- the socket path is checked against `sockaddr_un.sun_path` capacity.
-
-The actual socket is created by mpv. A detached task retries connecting every
-10 ms while the session is active. Once connected, it:
+mpv delivers every event from the moment it creates the client, so a load that
+finishes before the launcher's requests arrive is still reported. A detached
+task sends these requests, then reads replies and events:
 
 1. requests warning and error `log-message` events;
 2. observes `media-title` and `filename` for recent-launch labels;
-3. probes the selected video and audio tracks to recover a load that completed
-   before connection;
+3. probes the selected video and audio tracks;
 4. probes `idle-active` to recover an early all-failed state;
 5. observes future `idle-active` changes;
 6. observes whitelisted `metadata/by-key/<key>` display tags, without requesting
@@ -335,22 +354,25 @@ The actual socket is created by mpv. A detached task retries connecting every
    follows the metadata tag range; and
 8. reads newline-delimited JSON events.
 
+The reader waits in `poll` on the connection and the wake pipe, so stopping
+observation wakes it without closing anything mpv holds. Writes from the main
+actor use `MSG_DONTWAIT` and never block.
+
 Socket messages and unterminated buffers are limited to 1 MiB. Exceeding the
 limit is a terminal failure before a load. After a load, it ends observation
-with a successful handoff so the launcher cannot stop a playing mpv. Socket work is
+with a successful handoff so the launcher cannot stop a playing mpv. Connection work is
 performed off the main thread; parsed events are delivered back to the
 main-actor session. Newline scanning examines only newly appended bytes, keeping
 framing work linear even for large messages.
 
-If the connection and monitoring requests are not established within five
-seconds, the session records a terminal monitoring failure and terminates the
-child. A disconnect before acceptance starts another five-second connection
-deadline; reconnection cancels it. This
-does not impose a deadline on media loading while monitoring remains connected.
+The first message from mpv marks the connection as live. If none arrives within
+five seconds, the session records a terminal monitoring failure and terminates
+the child. If the connection closes before acceptance while mpv keeps running,
+another five-second deadline starts; mpv's exit normally ends the launch first.
+This does not impose a deadline on media loading while mpv is answering.
 On process termination, readiness timers stop and the IPC reader drains through
-EOF before finalization. A 250 ms shutdown timer bounds a reader retained by
-another process. The reader does not stop merely because `Process.isRunning`
-became false.
+end-of-file before finalization. A 250 ms timer wakes a reader whose connection
+another process keeps open.
 
 ### Success detection
 
@@ -380,8 +402,20 @@ it, and cancel terminates the child. `finishSuccessfully` remains the only
 path that reports readiness, so history is still written only after observed
 acceptance.
 
-Completion cancels the observers and removes the socket and directory. It does
-not terminate mpv.
+Completion asks mpv to stop sending, with `disable_event all`,
+`request_log_messages no`, and an `unobserve_property` for each observer,
+followed by a `get_property` with request ID 900, and reports readiness in the
+same main-actor turn. The reader keeps reading, discarding everything, until a
+top-level reply with that ID arrives, with a 500 ms bound. The app quits only
+after every such drain ends: the view model's termination and
+`applicationShouldTerminate` both go through
+`MPVLaunchSession.afterPendingHandoffs`, which never waits synchronously,
+because the drain may need the main actor that reported success. Input that
+arrives before that deferred quit cancels it. A logout, restart, or shutdown
+quits at once, because postponing it would cancel it. Without this, a message still in flight
+at handoff can leave mpv's control thread blocked writing to a connection
+nobody reads, and mpv waits for that thread when it quits. mpv keeps its copies
+of the connection, so it keeps running.
 
 ### Failure accumulation
 
@@ -397,22 +431,13 @@ termination remain authoritative. On failure, the tail is appended to the
 structured reason; on success or cancellation it is discarded. Because the
 text may repeat private paths or URLs supplied to mpv, it is never persisted.
 
-Failures that occur before the IPC connection is established, or that have no
+Failures that occur before mpv answers, or that have no
 warning or error log event, additionally include a bounded tail of mpv's captured stdout/stderr (at most 16 KiB,
 decoded without splitting multi-byte characters) under an "mpv startup
 output:" heading. This is what makes configuration parse errors, unknown
 options, and startup crashes visible. Failures with log events use only those
 events so the same text does not appear twice; mpv echoes them on its terminal
 streams too. Captured bytes are discarded on completion.
-A crash can leave the IPC directory behind, so the next launcher startup
-best-effort removes, on a detached utility task, verified `mpvl-<uid>-<UUID>` directories whose newest
-directory or expected-child timestamp is more than 24 hours old. The only
-expected child is `ipc.sock`; directories containing other entries remain
-untouched.
-Cleanup uses descriptor-relative, no-follow inspection; it skips entries with
-unexpected names, ownership, types, permissions, or contents rather than
-recursively deleting them.
-
 Process termination combines exit status, termination reason, confirmed-load
 state, retained IPC errors, diagnostic log tail, and any pre-connection
 stdout/stderr tail into the final user-facing failure.
@@ -420,9 +445,7 @@ stdout/stderr tail into the final user-facing failure.
 ### Cancellation and cleanup
 
 Cancellation moves the session to a terminal state, cancels watcher tasks,
-shuts down any active IPC descriptor to unblock its reader, terminates a running
-child, and unlinks the socket and directory. Cleanup functions tolerate already
-absent paths. Child termination captures the PID and `proc_pid_rusage` process birth time,
+wakes the reader, and terminates a running child. Child termination captures the PID and `proc_pid_rusage` process birth time,
 which remains stable across `exec`. Before each signal, `MPVChildIdentity` obtains
 a fresh audit token through a task-name port, then verifies the original birth
 time. The ordering prevents adopting a recycled PID; the kernel atomically
@@ -437,8 +460,9 @@ enter the registry. Signal errors are checked and logged without target data.
 The audit-token signaling function is resolved with `dlsym` because older
 macOS 14 libproc versions lack the symbol despite the current SDK's unannotated
 declaration. Missing initial process identity or an unavailable/denied capability
-falls back to Foundation's immediate
-termination request, never a delayed raw-PID kill. If a terminal startup failure
+falls back to an immediate SIGTERM from
+`MPVChildProcess`, which is safe because the child is reaped only on the main
+actor. It never uses a delayed raw-PID kill. If a terminal startup failure
 cannot stop the child, it reports that condition after the grace period rather
 than remaining in loading indefinitely. Injectable identity capture and signaling operations test
 these paths without requiring an older OS or changing machine permissions.
@@ -575,16 +599,16 @@ do not supply an acknowledgement that Finder displayed the item.
   terminal path ends that activity. A separate activity belongs to the pending
   child's termination grace task. It ends when child exit cancels the task or
   escalation finishes.
-- Stale-resource reaping runs off the main actor so filesystem enumeration
-  cannot delay the first window.
-- The blocking Unix-socket read loop lives in a detached task.
+- The control-connection reader waits in `poll` in a detached task, with a
+  wake pipe for stopping it.
+- A dedicated thread waits for child exit without reaping it, and the main actor
+  reaps the child.
 - Cross-actor queries and IPC events use `await`.
-- Process termination callbacks hop explicitly back to `MainActor`.
 - UI callbacks capture owners weakly so a terminal session does not keep the UI
   alive.
 
 When changing concurrency, preserve the single terminal transition and ensure a
-blocked socket read can still be interrupted during cancellation.
+waiting reader can still be woken during cancellation.
 
 ## Testing boundaries
 
@@ -600,9 +624,9 @@ for deterministic testing. The main ones are:
   tests.
 
 The package also builds a test-only `FakeMPV` executable. Integration tests
-launch it through the real `MPVLaunchSession`, communicate over a real Unix
-socket, and verify arguments, IPC permissions, lifecycle outcomes, child
-termination, and cleanup. The helper is under `Tests/`, is excluded from the app
+launch it through the real `MPVLaunchSession`, communicate over the real inherited
+connection, and verify arguments, inherited descriptors and signal state,
+lifecycle outcomes, the connection after handoff, and child termination. The helper is under `Tests/`, is excluded from the app
 target, and is not included by `build.sh`.
 
 ## Architectural invariants
@@ -610,5 +634,5 @@ target, and is not included by `build.sh`.
 The [behavior invariants](../AGENTS.md#behavior-invariants) are the design
 constraints for this architecture.
 
-Player executable paths must retain their managed bundle symlink when passed
-to `Process`; resolving it would discard the separate application identity.
+Player executable paths must retain their managed bundle symlink when spawned;
+resolving it would discard the separate application identity.

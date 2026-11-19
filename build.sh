@@ -141,7 +141,7 @@ swiftc -O -whole-module-optimization -parse-as-library \
   MPVProcessManager.swift \
   MPVLaunchSession.swift \
   MPVLaunchPersistence.swift \
-  MPVTemporaryResourceReaper.swift \
+  MPVChildProcess.swift \
   MPVRecentDocuments.swift \
   MPVRecentPresentation.swift \
   MPVRecentTitle.swift \

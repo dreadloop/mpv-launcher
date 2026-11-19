@@ -59,7 +59,7 @@ final class MPVStartupOutputCapture: @unchecked Sendable {
 
     deinit { stop() }
 
-    /// The child has its own descriptor after Process.run. Drop the parent's
+    /// The child has its own descriptors once it starts. Drop the parent's
     /// copy so child exit produces EOF, even while its session is retained.
     func closeParentWriter() {
         try? writer.close()

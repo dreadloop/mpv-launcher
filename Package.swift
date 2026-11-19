@@ -30,7 +30,7 @@ let package = Package(
                 "MPVProcessManager.swift",
                 "MPVLaunchSession.swift",
                 "MPVLaunchPersistence.swift",
-                "MPVTemporaryResourceReaper.swift",
+                "MPVChildProcess.swift",
                 "MPVRecentDocuments.swift",
                 "MPVRecentPresentation.swift",
                 "MPVRecentTitle.swift",

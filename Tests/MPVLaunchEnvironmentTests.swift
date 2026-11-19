@@ -63,7 +63,6 @@ struct MPVLaunchEnvironmentTests {
             #expect(lines.contains("\(key)=\(value)"))
         }
         #expect(!session.isProcessRunning)
-        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
     }
 
     @Test("A child started from / runs in the home folder")

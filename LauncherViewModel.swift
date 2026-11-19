@@ -184,7 +184,6 @@ final class LauncherViewModel: ObservableObject {
         case checkingItems
         case connecting
         case waitingForMedia
-        case reconnecting
         case mediaLoaded
 
         var message: String {
@@ -194,7 +193,6 @@ final class LauncherViewModel: ObservableObject {
             case .checkingItems: "Checking items…"
             case .connecting: "Connecting to mpv…"
             case .waitingForMedia: "Waiting for media to load…"
-            case .reconnecting: "Reconnecting to mpv…"
             case .mediaLoaded: "Media loaded. Finishing launch…"
             }
         }
@@ -406,8 +404,6 @@ final class LauncherViewModel: ObservableObject {
                 switch progress {
                 case .connected, .fileStarted:
                     self.requestLoadingStatus(.waitingForMedia, for: currentSessionID)
-                case .disconnected:
-                    self.requestLoadingStatus(.reconnecting, for: currentSessionID)
                 case .fileLoaded:
                     self.requestLoadingStatus(.mediaLoaded, for: currentSessionID)
                 }
@@ -418,7 +414,13 @@ final class LauncherViewModel: ObservableObject {
                 self.launchSession = nil
                 self.sessionID = UUID()
                 self.inputID = UUID()
-                self.dependencies.terminateApplication()
+                // Quit once mpv's handoff drain ends. Input that arrives first
+                // wins; its own launch decides whether the app quits.
+                let handoffInputID = self.inputID
+                MPVLaunchSession.afterPendingHandoffs { [weak self] in
+                    guard let self, self.inputID == handoffInputID else { return }
+                    self.dependencies.terminateApplication()
+                }
             },
             { [weak self] failure in
                 guard let self, self.sessionID == currentSessionID else { return }
