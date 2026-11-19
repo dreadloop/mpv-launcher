@@ -127,23 +127,25 @@ are rejected before filesystem/process use. Other rules run in this order:
    hosts, credentials, and ports rather than discarding them. Whitespace decoded
    from the URL stays in the filename.
 3. Expand a leading `~/`.
-4. If the normalized value ends in `.webloc` (case-insensitive) and points to an
-   existing non-directory, resolve its `URL` property. Apply the same file-URL
+4. If the normalized value is an absolute path ending in `.webloc`
+   (case-insensitive) and points to an existing non-directory, resolve its `URL`
+   property. Apply the same file-URL
    authority and null checks to that value without resolving another shortcut.
 5. Reject an empty result.
-6. If the result exists on disk, require it to be readable and accept it. Anchor relative local paths to
-   the current working directory without resolving symlinks.
-7. If it looks like an absolute or explicitly relative path (`/`, `./`, or
-   `../`) but cannot be found, report **Item not found**. If permissions block
-   the lookup, report **Item isn’t readable**.
+6. If the result is an absolute path, require it to exist and be readable. Report
+   **Item not found** if it is missing and **Item isn’t readable** if permissions
+   block the lookup.
+7. Reject explicitly relative paths (`./` or `../`) with **Full path needed**.
 8. Otherwise reject line breaks and other control characters, then require a
    URL scheme.
 9. For HTTP(S), FTP(S), RTMP, and RTSP, also require a host.
 10. Require Foundation to be able to construct a URL from the full string.
 
-Existing local directories pass validation. Relative bare file names such as
-`video.mp4` are not treated as paths if they do not exist in the process's
-working directory; without a scheme, they produce an invalid-URL error.
+Existing local directories pass validation. Local input must be an absolute
+path, a `~/` path, or a local file URL, because apps opened from Finder or the
+Dock start in `/` and a relative path has no useful base there. Bare names such
+as `video.mp4` or `Movies/video.mp4` have no URL scheme, so they produce an
+invalid-URL error even if a matching item exists.
 
 ### `.webloc` safety rules
 

@@ -140,7 +140,7 @@ struct TargetValidationTests {
             try failure(MPVProcessManager.validatedTarget("video.mp4"))
         )
         #expect(failure.title == "Invalid URL")
-        #expect(failure.details == "Choose an existing file or folder, or include a URL scheme such as https://.")
+        #expect(failure.details == "Choose a file or folder, or include a URL scheme such as https://.")
     }
 
     @Test(
@@ -184,11 +184,57 @@ struct TargetValidationTests {
         #expect(failure.title == "Nothing to open")
     }
 
-    @Test("Anchors existing relative targets without resolving symlinks")
-    func anchorsRelativeTarget() throws {
-        let target = try MPVProcessManager.validatedTarget("./README.md").get()
-        #expect(target.original == "./README.md")
-        #expect(target.resolved == FileManager.default.currentDirectoryPath + "/./README.md")
+    @Test("Rejects explicit relative paths to existing items", arguments: ["./README.md", "../", "./Tests"])
+    @MainActor
+    func rejectsExplicitRelativePath(_ path: String) throws {
+        #expect(FileManager.default.fileExists(atPath: path))
+        let failure = try #require(try failure(MPVProcessManager.validatedTarget(path)))
+        #expect(failure.title == "Full path needed")
+    }
+
+    @Test("Treats bare names of existing items as incomplete URLs", arguments: ["README.md", "Tests", "Tests/TestSupport.swift"])
+    @MainActor
+    func rejectsBareRelativePath(_ path: String) throws {
+        #expect(FileManager.default.fileExists(atPath: path))
+        let failure = try #require(try failure(MPVProcessManager.validatedTarget(path)))
+        #expect(failure.title == "Invalid URL")
+    }
+
+    @Test("Accepts a home-relative path as a full path")
+    @MainActor
+    func acceptsHomeRelativePath() throws {
+        let target = try #require(try success(MPVProcessManager.validatedTarget("~/")))
+        #expect(target.resolved.hasPrefix("/"))
+    }
+
+    @Test("Does not read a shortcut through a relative path")
+    @MainActor
+    func rejectsRelativeShortcutBeforeReading() throws {
+        let directory = try TestSupport.temporaryDirectory()
+        defer { TestSupport.removeTemporaryItem(directory) }
+        let shortcut = directory.appendingPathComponent("broken.webloc")
+        try Data("not a property list".utf8).write(to: shortcut)
+        let depth = FileManager.default.currentDirectoryPath.split(separator: "/").count
+        let relative = String(repeating: "../", count: depth) + shortcut.path.dropFirst()
+
+        #expect(FileManager.default.fileExists(atPath: relative))
+        let failure = try #require(try failure(MPVProcessManager.validatedTarget(relative)))
+        #expect(failure.title == "Full path needed")
+    }
+
+    @Test("Rejects a shortcut whose URL is a relative path")
+    @MainActor
+    func rejectsRelativePathInsideShortcut() throws {
+        let directory = try TestSupport.temporaryDirectory()
+        defer { TestSupport.removeTemporaryItem(directory) }
+        let shortcut = directory.appendingPathComponent("relative.webloc")
+        let contents = try PropertyListSerialization.data(
+            fromPropertyList: ["URL": "./README.md"], format: .xml, options: 0
+        )
+        try contents.write(to: shortcut)
+
+        let failure = try #require(try failure(MPVProcessManager.validatedTarget(shortcut.path)))
+        #expect(failure.title == "Full path needed")
     }
 
     @Test("Rejects raw and decoded null characters", arguments: ["https://example.com/a\0b", "file:///tmp/a%00b", "FILE:///tmp/a%00b", "/tmp/a\0b"])

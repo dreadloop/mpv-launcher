@@ -631,6 +631,8 @@ These are design constraints, not incidental implementation details:
 11. Persistence happens only after observed acceptance.
 12. IPC paths stay private, bounded, unique, verified, and cleaned up,
     while startup output uses bounded in-memory storage with a safe detached writer.
+13. Local input is absolute after normalization. Validation never resolves a
+    relative path.
 
 Player executable paths must retain their managed bundle symlink when passed
 to `Process`; resolving it would discard the separate application identity.

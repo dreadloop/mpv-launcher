@@ -1881,7 +1881,8 @@ enum MPVProcessManager {
         }
         guard !normalized.contains("\0") else { return .failure(Self.invalidNULTarget) }
         // Dock entries for URLs are shortcuts without the extension.
-        guard normalized.lowercased().hasSuffix(".webloc") || recentLinks.owns(normalized) else {
+        guard normalized.hasPrefix("/"),
+              normalized.lowercased().hasSuffix(".webloc") || recentLinks.owns(normalized) else {
             return .success(normalized)
         }
 
@@ -2072,29 +2073,36 @@ enum MPVProcessManager {
             ))
         }
 
-        let fileManager = FileManager.default
-        let unreadableItem = MPVLaunchFailure(
-            title: "Item isn’t readable",
-            message: "mpv Launcher couldn’t read “\(resolved)”.",
-            details: "Check the item’s permissions and try again."
-        )
-        var info = stat()
-        let itemExists = stat(resolved, &info) == 0
-        let lookupError = errno
-        if itemExists {
-            guard fileManager.isReadableFile(atPath: resolved) else { return .failure(unreadableItem) }
-            return .success(ValidatedTarget(
-                original: target,
-                resolved: resolved.hasPrefix("/") ? resolved : fileManager.currentDirectoryPath + "/" + resolved
-            ))
-        }
-
-        if resolved.hasPrefix("/") || resolved.hasPrefix("./") || resolved.hasPrefix("../") {
+        if resolved.hasPrefix("/") {
+            let unreadableItem = MPVLaunchFailure(
+                title: "Item isn’t readable",
+                message: "mpv Launcher couldn’t read “\(resolved)”.",
+                details: "Check the item’s permissions and try again."
+            )
+            var info = stat()
+            let itemExists = stat(resolved, &info) == 0
+            let lookupError = errno
+            if itemExists {
+                guard FileManager.default.isReadableFile(atPath: resolved) else {
+                    return .failure(unreadableItem)
+                }
+                return .success(ValidatedTarget(original: target, resolved: resolved))
+            }
             if lookupError == EACCES || lookupError == EPERM { return .failure(unreadableItem) }
             return .failure(MPVLaunchFailure(
                 title: "Item not found",
                 message: "The selected item couldn’t be found.",
                 details: resolved
+            ))
+        }
+
+        // Apps opened from Finder or the Dock start in /, so a relative path
+        // has no meaningful base and could open an unrelated system item.
+        if resolved.hasPrefix("./") || resolved.hasPrefix("../") {
+            return .failure(MPVLaunchFailure(
+                title: "Full path needed",
+                message: "“\(resolved)” is a relative path.",
+                details: "Enter a path that starts with / or ~/."
             ))
         }
 
@@ -2111,8 +2119,8 @@ enum MPVProcessManager {
               !scheme.isEmpty else {
             return .failure(MPVLaunchFailure(
                 title: "Invalid URL",
-                message: "“\(resolved)” isn’t a complete URL or an existing local path.",
-                details: "Choose an existing file or folder, or include a URL scheme such as https://."
+                message: "“\(resolved)” isn’t a complete URL or a full path.",
+                details: "Choose a file or folder, or include a URL scheme such as https://."
             ))
         }
 
