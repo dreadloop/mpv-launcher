@@ -13,7 +13,9 @@ observable behavior. This document explains how the implementation produces it.
 | --- | --- |
 | `MPVLauncherApp.swift` | AppKit entry point; installs `AppDelegate` without creating a SwiftUI scene |
 | `AppDelegate.swift` | Owns the single shared view model and window; receives Finder files, URL events, and Dock web-link drops |
-| `ContentView.swift` | UI, `LauncherViewModel`, launch-state transitions, input gathering, partial-validation prompts, config-folder actions |
+| `ContentView.swift` | Root view, launcher, loading, failure, and URL pages, and app-level prompts |
+| `LauncherViewModel.swift` | Launch-state transitions, input gathering, drop loading, partial-validation decisions, config-folder actions |
+| `RecentLaunchViews.swift` | **Recently Opened** list, rows, selection, and key handling |
 | `MPVProcessManager.swift` | Target normalization/resolution/validation, `.webloc` reading, mpv discovery, launch setup |
 | `MPVLaunchSession.swift` | Child-process launch, IPC observation, launch outcomes, cancellation, cleanup |
 | `MPVLaunchPersistence.swift` | **Recently Opened** storage |
@@ -536,7 +538,7 @@ reconcile until `startLaunch`. A validated link's retry target is its URL becaus
 reconcile can rename or delete the file. Stores
 created without the list, including tests, never touch the user's Dock menu.
 
-Recent row context menus live in `ContentView.swift`. The pure
+Recent row context menus live in `RecentLaunchViews.swift`. The pure
 `RecentTargetAction` classifier in `MPVRecentPresentation.swift` distinguishes local paths and file URLs from non-file
 URLs without filesystem reads or shortcut resolution. Local actions require an
 absolute path or an absolute file URL; unresolved stored paths have no action.

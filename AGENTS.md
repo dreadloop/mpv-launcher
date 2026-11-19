@@ -111,8 +111,12 @@ product behavior.
 - `MPVLauncherApp.swift`: app entry only.
 - `AppDelegate.swift`: macOS lifecycle, window ownership, Finder/open-URL
   delivery.
-- `ContentView.swift`: SwiftUI presentation, view-model state, input collection,
-  batch prompts, config-folder interaction.
+- `ContentView.swift`: root view and the launcher, loading, failure, and URL
+  pages.
+- `LauncherViewModel.swift`: view-model state, input collection, batch prompts,
+  config-folder interaction.
+- `RecentLaunchViews.swift`: **Recently Opened** list, rows, selection, and key
+  handling.
 - `MPVProcessManager.swift`: normalization, `.webloc`, validation, mpv discovery,
   and launch setup.
 - `MPVLaunchSession.swift`: child process, IPC observation, launch outcome,

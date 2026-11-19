@@ -30,7 +30,9 @@ Xcode setup before testing.
 .
 ├── MPVLauncherApp.swift       AppKit application entry
 ├── AppDelegate.swift          macOS lifecycle and external open events
-├── ContentView.swift          UI and LauncherViewModel
+├── ContentView.swift          root view and main pages
+├── LauncherViewModel.swift    launch state and input coordination
+├── RecentLaunchViews.swift    Recently Opened list and rows
 ├── MPVProcessManager.swift    validation, mpv discovery, launch setup
 ├── MPVLaunchSession.swift     child process, IPC, launch outcome, cleanup
 ├── MPVLaunchPersistence.swift Recently Opened storage
@@ -402,7 +404,7 @@ version, confirm that Swift Testing and the macOS 14 build target still work.
 
 ### Adding a UI control
 
-Keep presentation in `ContentView`, put behavior and state in
+Keep presentation in the SwiftUI views, put behavior and state in
 `LauncherViewModel`, and reuse the existing validation/launch pipeline. Add a
 keyboard shortcut, accessibility label, and help text when appropriate. Check
 the fixed 340×358 window at macOS 14-compatible APIs and in both light and dark

@@ -149,6 +149,8 @@ swiftc -O -whole-module-optimization -parse-as-library \
   MPVStartupOutputCapture.swift \
   AppDelegate.swift \
   ContentView.swift \
+  LauncherViewModel.swift \
+  RecentLaunchViews.swift \
   MPVLauncherApp.swift \
   -o "${STAGED_BUNDLE}/Contents/MacOS/${APP_NAME}"
 

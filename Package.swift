@@ -38,6 +38,8 @@ let package = Package(
                 "MPVStartupOutputCapture.swift",
                 "AppDelegate.swift",
                 "ContentView.swift",
+                "LauncherViewModel.swift",
+                "RecentLaunchViews.swift",
                 "MPVLauncherApp.swift"
             ]
         ),
