@@ -351,8 +351,10 @@ private final class HostedList {
         // Some macOS versions draw a SwiftUI button with an AppKit control,
         // which tracks a mouse-down until it dequeues a real mouse-up. A
         // synthetic up arrives only afterwards, so that loop would wait forever.
+        // The hit view can sit inside that control, which receives its clicks.
         if let contentView = hostingWindow.contentView,
-           let control = contentView.hitTest(contentView.convert(location, from: nil)) as? NSControl {
+           let hit = contentView.hitTest(contentView.convert(location, from: nil)),
+           let control = sequence(first: hit, next: \.superview).lazy.compactMap({ $0 as? NSControl }).first {
             control.performClick(nil)
         } else {
             for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
