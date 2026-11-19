@@ -358,11 +358,12 @@ private final class HostedList {
 
     private func click(at location: NSPoint, send: (NSEvent) -> Void) async {
         // AppKit routes a click by hit-testing the window's root view, in
-        // window coordinates; the SwiftUI content view itself is flipped.
+        // window coordinates; the SwiftUI content view itself is flipped. Only
+        // buttons track the mouse; a title-bar label, for example, does not.
         if !SyntheticClicks.reachAppKitButtons,
            let root = hostingWindow.contentView?.superview,
            let hit = root.hitTest(location),
-           sequence(first: hit, next: \.superview).contains(where: { $0 is NSControl }) {
+           sequence(first: hit, next: \.superview).contains(where: { $0 is NSButton }) {
             Issue.record("A synthetic click can't press an AppKit button on this macOS version.")
             return
         }
