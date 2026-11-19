@@ -100,6 +100,19 @@ struct LauncherRecentListTests {
         #expect(list.removed.isEmpty)
     }
 
+    @Test("Escape clears launcher keyboard focus", arguments: [2, 0])
+    func escapeClearsKeyboardFocus(rowCount: Int) async throws {
+        let list = try await HostedList(rowCount: rowCount)
+        defer { list.close() }
+        list.focusHostingView()
+
+        await list.press(.escape, modifiers: .shift)
+        #expect(!list.hasNoKeyboardFocus)
+
+        await list.press(.escape)
+        #expect(list.hasNoKeyboardFocus)
+    }
+
     @Test("Keys with modifiers or for another window don't reach the list")
     func ignoresOtherKeys() async throws {
         let list = try await HostedList(rowCount: 2)

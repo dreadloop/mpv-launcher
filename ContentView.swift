@@ -1463,6 +1463,7 @@ private struct RecentLaunchKeyMonitor: NSViewRepresentable {
                 if !event.isARepeat { onRemove?() }
             case 53:
                 onEscape?()
+                window?.makeFirstResponder(nil)
             default:
                 return false
             }

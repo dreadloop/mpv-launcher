@@ -372,8 +372,8 @@ row reopens it, and each row has a remove control and a context menu. With no hi
 can be dropped anywhere in the window. No launcher row starts selected. Either
 arrow key selects the newest row, then the arrow keys move the selection and keep
 it in view. With a row selected, Return opens it, Backspace removes it and selects
-the row that takes its place, and Escape clears the selection. Without a selection,
-those three keys do nothing. Clicking empty space or the title bar also clears the selection,
+the row that takes its place. Escape clears the selection and keyboard focus. Without
+a selection, Return and Backspace do nothing. Clicking empty space or the title bar also clears the selection,
 and it resets when another page replaces the launcher. A drop shows a full-window overlay
 until the pointer leaves or the drop is released. **Clear History…** sits at the right of the
 section heading while history exists. Each row shows a drive glyph for a
