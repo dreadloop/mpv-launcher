@@ -385,7 +385,10 @@ Also review the diff for:
 ## GitHub checks
 
 [CI](../.github/workflows/ci.yml) runs when a `v*` version tag is pushed and
-on manual runs from GitHub's Actions tab (`gh workflow run CI`). Ordinary
+on manual runs from GitHub's Actions tab (`gh workflow run CI`). If the tests
+run longer than five minutes there, `scripts/check.sh` prints a stack sample of
+each test process and the remaining child processes, then fails, so a hang
+reports where it is stuck. Ordinary
 pushes and pull requests do not run it, because macOS minutes count ten times
 against the private repository's Actions allowance; run the checks locally for
 everyday changes. It uses an

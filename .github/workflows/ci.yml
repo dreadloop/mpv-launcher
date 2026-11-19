@@ -38,6 +38,8 @@ jobs:
           swift --version
 
       - name: Run project checks
+        env:
+          MPV_LAUNCHER_TEST_WATCHDOG_SECONDS: 300
         run: scripts/check.sh
 
       - name: Check that generated files leave the source unchanged
