@@ -47,7 +47,7 @@ struct RealMPVSmokeTests {
                 mp.register_event("playback-restart", function() mp.commandv("screenshot", "video") end)
                 """.utf8).write(to: scripts.appendingPathComponent("screenshot.lua"))
             },
-            whileRunning: { home in
+            whileRunning: { home, _ in
                 savedScreenshot = await TestSupport.waitUntil(timeoutNanoseconds: 5_000_000_000) {
                     let names = (try? FileManager.default.contentsOfDirectory(atPath: home.path)) ?? []
                     return names.contains { $0.hasPrefix("mpv-shot") }
@@ -58,11 +58,34 @@ struct RealMPVSmokeTests {
         #expect(savedScreenshot)
     }
 
+    @Test("An oversized script update after a load leaves mpv running")
+    func survivesOversizedMessageAfterLoad() async throws {
+        var stayedRunning = false
+        let outcome = try await launch(
+            "av://lavfi:testsrc=duration=5:size=64x64:rate=5",
+            prepare: { home in
+                let scripts = home.appendingPathComponent("scripts")
+                try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
+                try Data("""
+                mp.register_event("file-loaded", function()
+                    mp.set_property_native("user-data/media-identity", {full = string.rep("x", 2000000)})
+                end)
+                """.utf8).write(to: scripts.appendingPathComponent("oversized.lua"))
+            },
+            whileRunning: { _, session in
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                stayedRunning = session.isProcessRunning
+            }
+        )
+        #expect(outcome == .ready)
+        #expect(stayedRunning)
+    }
+
     private func launch(
         _ target: String,
         currentDirectoryPath: String = FileManager.default.currentDirectoryPath,
         prepare: (URL) throws -> Void = { _ in },
-        whileRunning: (URL) async -> Void = { _ in }
+        whileRunning: (URL, MPVLaunchSession) async -> Void = { _, _ in }
     ) async throws -> Outcome {
         let home = try TestSupport.temporaryDirectory()
         defer { TestSupport.removeTemporaryItem(home) }
@@ -85,7 +108,7 @@ struct RealMPVSmokeTests {
             if let identity { _ = identity.send(SIGKILL) }
         }
         #expect(await TestSupport.waitUntil(timeoutNanoseconds: 10_000_000_000) { outcome != nil })
-        if outcome == .ready { await whileRunning(home) }
+        if outcome == .ready { await whileRunning(home, session) }
         return try #require(outcome)
     }
 }

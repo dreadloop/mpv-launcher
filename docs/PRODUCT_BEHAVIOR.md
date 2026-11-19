@@ -273,7 +273,8 @@ The launch fails when, among other cases:
 - the launcher cannot establish the IPC connection and monitoring requests
   within five seconds;
 - a lost IPC connection cannot be restored within five seconds before any load;
-- IPC sends an individual or unterminated message larger than 1 MiB;
+- IPC sends an individual or unterminated message larger than 1 MiB before any
+  target loads;
 - mpv becomes idle without ever loading a target; or
 - mpv exits before a target is accepted.
 
@@ -286,6 +287,8 @@ no socket was created.
 If all playlist entries fail and an `idle=yes` configuration keeps mpv alive,
 the launcher terminates that mpv process so it can surface the retained error.
 Once a terminal failure is recorded, later events cannot turn it into success.
+An oversized IPC message after a target loads is not a failure. The launcher
+stops observing, completes the handoff, and leaves mpv running.
 Input-collection failures also cancel any pending launch before replacing its
 loading screen, so a failure never hides that child's Cancel control.
 

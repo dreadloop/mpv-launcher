@@ -464,16 +464,38 @@ struct MPVLaunchSessionIntegrationTests {
         )
     }
 
-    @Test("Terminal failure cannot be reversed by load or readiness fallback",
-          arguments: ["terminal-late-load", "terminal-after-load"])
-    func terminalFailureWins(_ scenario: String) async throws {
+    @Test("An oversized message after a load hands off and leaves mpv running",
+          arguments: ["oversized-after-load", "oversized-unterminated-after-load"])
+    func oversizedMessageAfterLoad(_ scenario: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        var readyCount = 0
+        let session = try MPVLaunchSession(
+            executableURL: fixture.executableURL,
+            targets: ["integration://" + scenario],
+            environment: fixture.environment,
+            onReady: { _ in readyCount += 1 },
+            onFailure: { Issue.record("Unexpected failure: \($0.title)") }
+        )
+        try session.start()
+        let cleanupToken = MPVChildIdentity.capture(pid: session.processIdentifier)
+        defer { cleanupChild(cleanupToken); session.cancel() }
+
+        #expect(await TestSupport.waitUntil { readyCount == 1 })
+        try await Task.sleep(nanoseconds: 100_000_000)
+        #expect(session.isProcessRunning)
+        #expect(!FileManager.default.fileExists(atPath: session.ipcDirectoryPath))
+    }
+
+    @Test("Terminal failure cannot be reversed by a late load or readiness fallback")
+    func terminalFailureWins() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
         var readyCount = 0
         var failures: [MPVLaunchFailure] = []
         let session = try MPVLaunchSession(
             executableURL: fixture.executableURL,
-            targets: ["integration://" + scenario],
+            targets: ["integration://terminal-late-load"],
             environment: fixture.environment,
             onReady: { _ in readyCount += 1 },
             onFailure: { failures.append($0) }
@@ -486,9 +508,7 @@ struct MPVLaunchSessionIntegrationTests {
         #expect(readyCount == 0)
         #expect(failures.count == 1)
         #expect(!session.isProcessRunning)
-        #expect(failures.first?.details?.contains(
-            scenario == "terminal-late-load" ? "returned to idle" : "oversized"
-        ) == true)
+        #expect(failures.first?.details?.contains("returned to idle") == true)
     }
 
     @Test("Captured stderr remains bounded and safe after handoff")

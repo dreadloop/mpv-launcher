@@ -63,7 +63,8 @@ Preserve these unless the requested change explicitly replaces them:
     resolved submitted batch, and keep it user-clearable. Stored batch size is
     deliberately unlimited.
 14. Preserve the private IPC directory's uniqueness, `0700` mode, ownership/type
-    verification, path-length check, 1 MiB message bounds, and cleanup.
+    verification, path-length check, 1 MiB message bounds, and cleanup. An
+    oversized message after a load ends observation and must not stop mpv.
 15. Preserve the 1 MiB `.webloc` bound and the changed-during-read check.
 16. Recover only through verified managed bundles, never raw mpv fallback.
     Leave occupied slots untouched, publish exclusively, and retain old bundles

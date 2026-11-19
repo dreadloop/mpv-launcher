@@ -1325,7 +1325,13 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         case .logMessage(let prefix, let level, let text):
             diagnosticLog.append(prefix: prefix, level: level, text: text)
         case .monitoringFailed(let reason):
-            recordTerminalFailure(reason)
+            // After a load, mpv may be playing. Losing the launcher's view of it
+            // ends observation and must not stop the player.
+            if outcomeTracker.didLoadFile {
+                finishSuccessfully()
+            } else {
+                recordTerminalFailure(reason)
+            }
         }
     }
 

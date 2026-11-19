@@ -331,7 +331,9 @@ The actual socket is created by mpv. A detached task retries connecting every
    follows the metadata tag range; and
 8. reads newline-delimited JSON events.
 
-Socket messages and unterminated buffers are limited to 1 MiB. Socket work is
+Socket messages and unterminated buffers are limited to 1 MiB. Exceeding the
+limit is a terminal failure before a load. After a load, it ends observation
+with a successful handoff so the launcher cannot stop a playing mpv. Socket work is
 performed off the main thread; parsed events are delivered back to the
 main-actor session. Newline scanning examines only newly appended bytes, keeping
 framing work linear even for large messages.

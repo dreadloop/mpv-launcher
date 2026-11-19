@@ -247,19 +247,18 @@ case "integration://success":
         #"{"event":"log-message","prefix":"fixture","level":"warn","text":"harmless startup warning\n"}"#,
         #"{"event":"file-loaded"}"#
     ], to: client)
-case "integration://terminal-late-load", "integration://terminal-after-load":
+case "integration://terminal-late-load":
     signal(SIGTERM, SIG_IGN)
-    if scenario == "integration://terminal-late-load" {
-        send([
-            #"{"request_id":2,"error":"success","data":true}"#,
-            #"{"event":"file-loaded"}"#
-        ], to: client)
-    } else {
-        send([#"{"event":"file-loaded"}"#], to: client)
-        var oversized = Data(repeating: 0x20, count: 1_048_577)
-        oversized.append(0x0A)
-        send(oversized, to: client)
-    }
+    send([
+        #"{"request_id":2,"error":"success","data":true}"#,
+        #"{"event":"file-loaded"}"#
+    ], to: client)
+    while true { pause() }
+case "integration://oversized-after-load", "integration://oversized-unterminated-after-load":
+    send([#"{"event":"file-loaded"}"#], to: client)
+    var oversized = Data(repeating: 0x20, count: 1_048_577)
+    if scenario == "integration://oversized-after-load" { oversized.append(0x0A) }
+    send(oversized, to: client)
     while true { pause() }
 case "integration://title", "integration://unsafe-title":
     let title = scenario == "integration://title"
