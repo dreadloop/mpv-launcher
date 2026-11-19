@@ -617,10 +617,10 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         ipcTask = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self else { return }
             // A failed send can mean mpv already exited; its events still need reading.
-            _ = Self.sendMonitoringRequests(over: control)
+            _ = await control.performBlocking { Self.sendMonitoringRequests(over: control) }
             if let unread = await Self.readIPCEvents(from: control, session: self),
                await self.phase == .succeeded {
-                Self.drainUntilDetached(control, startingWith: unread)
+                await control.performBlocking { Self.drainUntilDetached(control, startingWith: unread) }
             }
             await self.controlConnectionDidClose()
         }
@@ -718,9 +718,8 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         let marker = detachMarker
         var window = unread
         if window.firstRange(of: marker) != nil { return }
-        var buffer = [UInt8](repeating: 0, count: 65_536)
-        while let count = control.receive(into: &buffer), count > 0 {
-            window += buffer.prefix(count)
+        while let chunk = control.receive(maximumCount: 65_536), !chunk.isEmpty {
+            window += chunk
             if window.firstRange(of: marker) != nil { return }
             window = Array(window.suffix(marker.count - 1))
         }
@@ -772,15 +771,15 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         session: MPVLaunchSession
     ) async -> [UInt8]? {
         var pending = Data()
-        var buffer = [UInt8](repeating: 0, count: 4096)
         var didReceiveMessage = false
 
         while !Task.isCancelled, await session.phase == .observing {
-            guard let byteCount = control.receive(into: &buffer), byteCount > 0 else { return unread(pending) }
+            guard let chunk = await control.performBlocking({ control.receive(maximumCount: 4096) }),
+                  !chunk.isEmpty else { return unread(pending) }
             // Previously buffered bytes have already been searched. Scanning
             // them again for each read makes a long frame quadratic to parse.
             var searchStart = pending.endIndex
-            pending.append(buffer, count: byteCount)
+            pending.append(contentsOf: chunk)
 
             while let newline = pending[searchStart...].firstIndex(of: 0x0A) {
                 let line = pending.prefix(upTo: newline)
@@ -1248,6 +1247,16 @@ final class MPVControlChannel: @unchecked Sendable {
     private let wakeWriter: Int32
     private let lock = NSLock()
     private var childCopyIsOpen = true
+    private let blockingQueue = DispatchQueue(label: "MPVLauncher.control-connection")
+
+    /// Runs a call that can wait on the connection on this channel's own
+    /// thread. Swift's cooperative pool has about one thread per CPU core, so
+    /// a waiting reader there can stall every other task on a small machine.
+    func performBlocking<T: Sendable>(_ body: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            blockingQueue.async { continuation.resume(returning: body()) }
+        }
+    }
 
     init() throws {
         var pair: [Int32] = [-1, -1]
@@ -1295,19 +1304,22 @@ final class MPVControlChannel: @unchecked Sendable {
         _ = Darwin.write(wakeWriter, &byte, 1)
     }
 
-    /// Waits for data. Returns nil once woken or on error, and 0 at end-of-file.
-    func receive(into buffer: inout [UInt8]) -> Int? {
+    /// Waits for data. Returns nil once woken or on error, and no bytes at
+    /// end-of-file. Call it only through performBlocking.
+    func receive(maximumCount: Int) -> [UInt8]? {
+        var buffer = [UInt8](repeating: 0, count: maximumCount)
         while waitUntilReady(events: Int16(POLLIN)) {
             let count = buffer.withUnsafeMutableBytes {
                 Darwin.recv(descriptor, $0.baseAddress, $0.count, MSG_DONTWAIT)
             }
-            if count >= 0 { return count }
+            if count >= 0 { return Array(buffer.prefix(count)) }
             guard errno == EINTR || errno == EAGAIN else { return nil }
         }
         return nil
     }
 
     /// Writes all of `data`, unless the connection fails or a wake arrives.
+    /// Call it only through performBlocking.
     func send(_ data: Data) -> Bool {
         data.withUnsafeBytes { bytes in
             guard let base = bytes.baseAddress else { return true }

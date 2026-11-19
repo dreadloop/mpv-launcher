@@ -599,8 +599,11 @@ do not supply an acknowledgement that Finder displayed the item.
   terminal path ends that activity. A separate activity belongs to the pending
   child's termination grace task. It ends when child exit cancels the task or
   escalation finishes.
-- The control-connection reader waits in `poll` in a detached task, with a
-  wake pipe for stopping it.
+- The control-connection reader runs in a detached task, but every call that
+  can wait (`poll`, `recv`, sending, and the handoff drain) runs on the
+  channel's own dispatch queue through `performBlocking`. Swift's cooperative
+  pool has about one thread per core, so a waiting reader there could stall
+  every other task on a small machine. A wake pipe stops the reader.
 - A dedicated thread waits for child exit without reaping it, and the main actor
   reaps the child.
 - Cross-actor queries and IPC events use `await`.

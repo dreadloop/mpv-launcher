@@ -13,7 +13,9 @@ done
 /usr/bin/perl scripts/check-build-sources.pl "$ROOT"
 git diff --check
 
-swift test
+# One cooperative thread exposes any task that blocks Swift's shared pool,
+# which a small CI runner would otherwise hit as a silent hang.
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test
 Tests/build-script-tests.sh
 
 # Packaging replaces dist/v<version>. Use a copy so a routine check cannot

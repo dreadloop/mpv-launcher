@@ -38,8 +38,9 @@ If no row fits or the effect is unclear, start with the
 - There are no third-party source dependencies and no Xcode project.
 - `Package.swift` exists for package compilation and Swift Testing.
 - mpv is a separate child process; this app is a launcher, not a player.
-- UI/process/session mutation is main-actor isolated; blocking IPC reads run
-  outside the main actor.
+- UI/process/session mutation is main-actor isolated. Blocking connection waits
+  run on the connection's own dispatch queue, never on the main actor or
+  Swift's cooperative pool, which has about one thread per CPU core.
 
 Do not claim that a command passed unless it was run successfully in the
 current environment. Distinguish project failures from environment/toolchain

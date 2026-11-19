@@ -367,7 +367,9 @@ git status --short
 ```
 
 It takes about 90 seconds. It checks metadata and script syntax, compares the
-source lists, runs `swift test` and both shell regression suites, and builds and
+source lists, runs `swift test` with Swift's cooperative pool limited to one
+thread, so a task that blocks it hangs here as it would on a small CI runner,
+runs both shell regression suites, and builds and
 verifies a release package in a temporary copy, so it leaves `dist/` alone. It
 does not update `mpv Launcher.app` or register anything with LaunchServices. Run
 `./build.sh` when you want to test the local app.
