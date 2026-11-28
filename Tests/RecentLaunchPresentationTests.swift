@@ -215,7 +215,7 @@ struct RecentLaunchPresentationTests {
         let launch = MPVLaunchPersistence.RecentLaunch(targets: [target], titleSources: sources)
         #expect(RecentLaunchPresentation.description(for: launch)
             == .init(title: "Show - S01E02 - Pilot", subtitle: "/tmp"))
-        #expect(RecentLaunchPresentation.hoverText(for: launch) == "Show - S01E02 - Pilot\n\(filename)")
+        #expect(RecentLaunchPresentation.hoverText(for: launch) == "Show - S01E02 - Pilot\n\n\(filename)")
         #expect(launch.titleSources == sources)
     }
 
@@ -224,12 +224,12 @@ struct RecentLaunchPresentationTests {
         let target = "mpv://https://user:password@example.com/watch?token=secret#chapter"
         #expect(RecentLaunchPresentation.hoverText(for: .init(targets: [target],
             titleSources: .init(mediaTitle: "Descriptive Movie", filename: "Movie.2020.1080p.mkv")))
-            == "Descriptive Movie\nMovie.2020.1080p.mkv")
+            == "Descriptive Movie\n\nMovie.2020.1080p.mkv")
         #expect(RecentLaunchPresentation.hoverText(for: .init(targets: [target],
             titleSources: .init(mediaTitle: "Descriptive Movie"))) == "Descriptive Movie")
         #expect(RecentLaunchPresentation.hoverText(for: .init(targets: [
             "https://example.com/Movie.2020.1080p.mkv?token=secret"
-        ])) == "Movie (2020)\nMovie.2020.1080p.mkv")
+        ])) == "Movie (2020)\n\nMovie.2020.1080p.mkv")
         #expect(RecentLaunchPresentation.hoverText(for: .init(targets: ["/tmp/Plain"])) == "Plain")
     }
 
@@ -238,7 +238,7 @@ struct RecentLaunchPresentationTests {
         let sources = MPVRecentTitle.Sources(mediaTitle: "Accepted Title", filename: "Accepted.mkv")
         #expect(RecentLaunchPresentation.hoverText(for: .init(
             targets: ["/tmp/First.mkv", "/tmp/Second.mkv"], titleSources: sources
-        )) == "Accepted Title\nFirst.mkv")
+        )) == "Accepted Title\n\nFirst.mkv")
         #expect(RecentLaunchPresentation.hoverText(for: .init(
             targets: ["https://user:password@example.com/watch?token=secret", "/tmp/Second.mkv"],
             titleSources: sources

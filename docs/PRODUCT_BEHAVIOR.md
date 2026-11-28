@@ -576,8 +576,8 @@ target with a title from a later accepted item. Without a usable source, the row
 uses its filename or redacted target label. Captured titles may already contain
 formatting applied by mpv or its scripts.
 
-A row's hover text adds the basename of the first stored local target, including
-its extension. Folders and playlists use their own names, regardless of which
+A row's hover text adds, after a blank line, the basename of the first stored
+local target, including its extension. Folders and playlists use their own names, regardless of which
 item mpv loaded inside them. A single network entry uses a safe captured
 filename when available, otherwise a recognisable media basename from its URL.
 A network batch uses its first submitted target's recognisable media basename,

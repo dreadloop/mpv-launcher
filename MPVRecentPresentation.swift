@@ -89,7 +89,7 @@ enum RecentLaunchPresentation {
     static func hoverText(for launch: MPVLaunchPersistence.RecentLaunch) -> String {
         let title = description(for: launch).title
         guard let filename = launch.displayFilename, filename != title else { return title }
-        return "\(title)\n\(filename)"
+        return "\(title)\n\n\(filename)"
     }
 
     enum Kind: Equatable {
