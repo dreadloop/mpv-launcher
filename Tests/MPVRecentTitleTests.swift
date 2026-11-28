@@ -14,35 +14,40 @@ struct MPVRecentTitleTests {
         ("Example_Show_s1e2_720p.mkv", "Example Show - S01E02"),
         ("Example.Show.1x03.WEB-DL.mkv", "Example Show - S01E03"),
         ("Example.Show.S01E01E02.1080p.mkv", "Example Show - S01E01E02"),
-        ("Example.Show.S01E01-E03.mkv", "Example Show - S01E01-03"),
-        ("Example.Show.1x01-03.mkv", "Example Show - S01E01-03"),
+        ("Example.Show.S01E01-E03.mkv", "Example Show - S01E01-E03"),
+        ("Example.Show.1x01-03.mkv", "Example Show - S01E01-E03"),
         ("Example Show (2020) S00E101.mkv", "Example Show (2020) - S00E101"),
         ("Show — S02E03", "Show - S02E03"),
         ("Show - S01E02 - Pilot", "Show - S01E02 - Pilot"),
         ("Show – S01E02 – Pilot", "Show - S01E02 - Pilot"),
         ("Show — S01E02 — Pilot", "Show - S01E02 - Pilot"),
-        ("Show - S01E02-E04 - Pilot", "Show - S01E02-04 - Pilot"),
+        ("Show - S01E02-E04 - Pilot", "Show - S01E02-E04 - Pilot"),
         ("Show - S01E02 - Part 2.mkv", "Show - S01E02 - Part 2"),
         ("Show.S01E02 - Pilot.mkv", "Show - S01E02 - Pilot"),
         ("Show - S01E02 - 1080p WEB-DL.mkv", "Show - S01E02"),
-        ("Show - S01E02 - HDR.mkv", "Show - S01E02"),
-        ("Show - S01E02 - Pilot [1080p].mkv", "Show - S01E02"),
-        ("Show - S01E02 - Pilot [GROUP].mkv", "Show - S01E02"),
+        ("Show - S01E02 - HDR.mkv", "Show - S01E02 - HDR"),
+        ("Show - S01E02 - Pilot [1080p].mkv", "Show - S01E02 - Pilot"),
+        ("Show - S01E02 - Pilot [GROUP].mkv", "Show - S01E02 - Pilot [GROUP]"),
         ("Show.1x02x03.mkv", "Show - S01E02E03"),
-        ("Show.1x02-1x04.mkv", "Show - S01E02-04"),
+        ("Show.1x02-1x04.mkv", "Show - S01E02-E04"),
         ("Show.S01E02v2.mkv", "Show - S01E02"),
         ("Show.1x02v2.mkv", "Show - S01E02"),
-        ("Show.S01E01E02-E04.mkv", "Show - S01E01E02-04"),
-        ("Show.[S01E02].Pilot.mkv", "Show - S01E02"),
-        ("Show (S01E02) Pilot.mkv", "Show - S01E02"),
-        ("S.W.A.T.S01E02.Pilot.mkv", "S.W.A.T. - S01E02"),
+        ("Show.[S01E02].Pilot.mkv", "Show - S01E02 - Pilot"),
+        ("Show (S01E02) Pilot.mkv", "Show - S01E02 - Pilot"),
+        ("S.W.A.T.S01E02.Pilot.mkv", "S.W.A.T. - S01E02 - Pilot"),
         ("Dr. Who S01E02.mkv", "Dr. Who - S01E02"),
         ("Show.S01E02-1080p.WEB-DL.mkv", "Show - S01E02"),
         ("Show.S01E02-EAC3.mkv", "Show - S01E02"),
         ("日本の番組.S02E03.mkv", "日本の番組 - S02E03"),
-        ("[Group] Garden Folk 1x06 [1ABC05] The Device [WEB-DL Disney+] [1080p].mkv", "Garden Folk - S01E06"),
-        ("[Group] Show.S01E02.Pilot.mkv", "Show - S01E02"),
-        ("[Group] S01E02.Pilot.mkv", "[Group] - S01E02")
+        ("[Group] Garden Folk 1x06 [1ABC05] The Device [WEB-DL Disney+] [1080p].mkv", "Garden Folk - S01E06 - The Device"),
+        ("[Group] Show.S01E02.Pilot.mkv", "Show - S01E02 - Pilot"),
+        ("[Group] S01E02.Pilot.mkv", "[Group] - S01E02 - Pilot"),
+        ("Show.S03E07.Radio.DV.HDR.2160p.ATVP.WEB.DL.DDPA5.1.H.265-GROUP.mkv", "Show - S03E07 - Radio"),
+        ("Show.S01E02.Pilot.1080p.WEB-DL.(GROUP).mkv", "Show - S01E02 - Pilot"),
+        ("Show.S01E02.Pilot.1280x720.WEB-DL.mkv", "Show - S01E02 - Pilot"),
+        ("Show.1x2.mkv", "Show - S01E02"),
+        ("Show.1x02x3.mkv", "Show - S01E02E03"),
+        ("Show.[S01E02.Pilot.1080p.mkv", "Show - S01E02 - Pilot")
     ])
     func episodeNames(_ input: String, _ expected: String) {
         #expect(resolve(.init(mediaTitle: input)) == expected)
@@ -50,7 +55,7 @@ struct MPVRecentTitleTests {
     }
 
     @Test("A premiere year after a show name is shown in parentheses", arguments: [
-        ("Some.Show.2021.S04E06.Pilot.1080p.WEB-DL.H.264-GROUP.mkv", "Some Show (2021) - S04E06"),
+        ("Some.Show.2021.S04E06.Pilot.1080p.WEB-DL.H.264-GROUP.mkv", "Some Show (2021) - S04E06 - Pilot"),
         ("Some Show [2021] S04E06.mkv", "Some Show (2021) - S04E06"),
         ("Some Show {2021} S04E06.mkv", "Some Show (2021) - S04E06"),
         ("Some Show (2021) - S04E06 - Pilot", "Some Show (2021) - S04E06 - Pilot"),
@@ -121,11 +126,11 @@ struct MPVRecentTitleTests {
         "A review of S01E01 from last year", "Movie 1917 (2019)",
         "Show.S01E04-E02.mkv", "Show.S01E02-E02.mkv", "Show.S01E02-E.mkv",
         "Show.S01E02.S02E03.mkv", "Show.S01E02.S02E03.1080p.mkv",
-        "Show.1x02-2x03.mkv", "Show.1x2.mkv", "Show.1x02x3.mkv",
+        "Show.1x02-2x03.mkv", "Show.S01E01E02-E04.mkv",
         "Show.S01E01E04-E03.mkv", "Show.S01E02v0.mkv", "Show.S01E02v02.mkv",
         "Show.S01E02v2E03.mkv", "Show.S01E02-E04E05.mkv", "Show.S01E02-E04-06.mkv",
         "Show.S01E02-E04-1x06.mkv", "Show.S01E.Pilot.1080p.mkv",
-        "Show.S01E02foo.1080p.mkv", "Show.[S01E02.Pilot.1080p.mkv",
+        "Show.S01E02foo.1080p.mkv",
         "My review of S01E02 - notes", "Show - S01E02 -", "Show.S01E02.Pilot"
     ])
     func conservativeParsing(_ text: String) {
@@ -137,6 +142,9 @@ struct MPVRecentTitleTests {
         ("Disclosure.Day.2026.2160p.ATV.WEB-DL.DDP5.1.DV.HDR.H.265-FLUX.mkv", "Disclosure Day (2026)"),
         ("Disclosure.Day.2026.UHD.BluRay.2160p.TrueHD.Atmos.7.1.DV.HDR10P.HEVC.HYBRID.REMUX-FraMeSToR.mkv", "Disclosure Day (2026)"),
         ("Movie.Title.2026.2160p.BluRay.HDR10+.HEVC.HYBRID-Group.mkv", "Movie Title (2026)"),
+        // DDPA and DDA mark Dolby Digital (Plus) with Atmos.
+        ("Movie.Title.2026.2160p.ATVP.WEB.DL.DDPA5.1.H.265-GROUP.mkv", "Movie Title (2026)"),
+        ("Movie.Title.1080p.WEB-DL.DDA5.1.H.264-GROUP.mkv", "Movie Title"),
         ("Movie_Title_2026_1080p_BluRay_x264-GROUP.MP4", "Movie Title (2026)"),
         ("Movie.Title.1080p.BluRay.x265-GROUP.mkv", "Movie Title"),
         ("Movie.Title.WEB-DL.mkv", "Movie Title"),
@@ -150,6 +158,10 @@ struct MPVRecentTitleTests {
         ("Movie.2020.Remastered.1080p.BluRay.Sub.ENG.mkv", "Movie (2020)"),
         ("Movie.2020.LIMITED.1080p.BluRay.FLAC-GROUP.mkv", "Movie (2020)"),
         ("Movie.2020.1080p.WEB-DL.(GROUP).mkv", "Movie (2020)"),
+        ("Movie.2020.1080p.WEB-DL.{GROUP}.mkv", "Movie (2020)"),
+        ("Movie.2020.BDRemux.1080i.[2xUKR_ENG].[GROUP].mkv", "Movie (2020)"),
+        ("Film.2021.[YTS.MX].mp4", "Film (2021)"),
+        ("Movie {2020} [1080p].mkv", "Movie (2020)"),
         ("Movie.2020.HDRip.XviD.AC3-EVO.avi", "Movie (2020)"),
         ("Movie.2020.1080p.WEB-DL.English.mkv", "Movie (2020)"),
         ("S.W.A.T.2003.1080p.BluRay.mkv", "S.W.A.T. (2003)"),
@@ -167,8 +179,8 @@ struct MPVRecentTitleTests {
         ("Movie.2020.Group.mkv", "Movie 2020 Group"),
         ("The.BluRay.Experiment.mkv", "The BluRay Experiment"),
         ("Movie.Title.1080p.HDR.Group.mkv", "Movie Title 1080p HDR Group"),
-        ("Movie.2020.[1080p].[WEB-DL].[Unknown.Words].mkv", "Movie 2020 [1080p] [WEB-DL] [Unknown Words]"),
-        ("Movie.2020.[1080p.WEB-DL.mkv", "Movie 2020 [1080p WEB-DL"),
+        ("Movie.2020.[1080p].[WEB-DL].[Unknown.Words].mkv", "Movie (2020)"),
+        ("Movie.2020.[1080p.WEB-DL.mkv", "Movie (2020)"),
         ("Movie.Title.x265-GROUP.mkv", "Movie Title"),
         ("Movie.Title.mkv", "Movie Title"),
         ("Movie Title (2026).mkv", "Movie Title (2026)"),
@@ -295,9 +307,9 @@ struct MPVRecentTitleTests {
             #expect(title.hasSuffix("… - S01E02"))
             #expect(!title.contains("\n"))
         }
-        let ranged = try #require(resolve(.init(filename: "\(show).S01E01E02-E04.mkv")))
+        let ranged = try #require(resolve(.init(filename: "\(show).S01E02-E04.mkv")))
         #expect(ranged.count == 200)
-        #expect(ranged.hasSuffix("… - S01E01E02-04"))
+        #expect(ranged.hasSuffix("… - S01E02-E04"))
     }
 
     @Test("Target evidence extracts only a media basename")
@@ -325,7 +337,7 @@ struct MPVRecentTitleTests {
         #expect(resolve(.init(mediaTitle: "S01E02", showName: "Show", season: "01")) == "Show - S01E02")
         #expect(resolve(.init(mediaTitle: "S01E02", showName: "Show", episode: "002")) == "Show - S01E02")
         #expect(resolve(.init(mediaTitle: "S01E02E03", showName: "Wrong Show", episode: "2")) == "S01E02E03")
-        #expect(resolve(.init(mediaTitle: "S01E02-E04", showName: "Wrong Show", episode: "2")) == "S01E02-04")
+        #expect(resolve(.init(mediaTitle: "S01E02-E04", showName: "Wrong Show", episode: "2")) == "S01E02-E04")
         #expect(resolve(.init(mediaTitle: "S01E02E03", showName: "Show", season: "1")) == "Show - S01E02E03")
         #expect(resolve(.init(mediaTitle: "S01E02", filename: "Show.S01E02.mkv",
             showName: "Wrong Show", season: "2")) == "Show - S01E02")
@@ -406,7 +418,14 @@ struct MPVRecentTitleTests {
         #expect(resolve(.init(metadataTitle: title, showName: "Show", season: "1", episode: "2")) == expected)
     }
 
-    @Test("Tagged episodes use a matching filename's episode name")
+    @Test("A malformed episode code is not a tagged episode's name", arguments: [
+        "1x2-2", "1x1234", "Show.1x2-2", "S01E02-E01"
+    ])
+    func malformedCodeIsNotEpisodeName(_ title: String) {
+        #expect(resolve(.init(metadataTitle: title, showName: "Show", season: "1", episode: "2")) == "Show - S01E02")
+    }
+
+        @Test("Tagged episodes use a matching filename's episode name")
     func taggedEpisodeUsesFilenameName() {
         let tags = MPVRecentTitle.Sources(filename: "Example Show - S01E02 - Pilot.mkv",
             showName: "Example Show", season: "1", episode: "2")

@@ -490,28 +490,36 @@ Each row has one label, chosen in this order:
 2. a real title from mpv or the file; and
 3. a cleaned filename.
 
-Without a record, the launcher's local title resolver applies these rules:
+Without a record, the launcher's local title resolver applies these rules.
+Filenames are read with the grammar of TitleOracle, an mpv title script, so the
+launcher labels a release name as TitleOracle would without that script
+installed. TitleOracle's optional GuessIt hints are not used.
 
 - Recognisable `S01E30` or `1x30` episode names become `Show Name - S01E30`.
   Filename separators are normalized and the trailing release details omitted.
-  Text after a spaced separator, as in `Show - S01E02 - Pilot.mkv`, is kept as
-  the episode name unless it holds release details or brackets.
-  A leading bracketed release group such as `[Group] Show 1x06` is omitted.
+  Words between the code and the release details are kept as the episode name,
+  so `Show.S01E02.Pilot.1080p.WEB-DL.mkv` becomes `Show - S01E02 - Pilot`.
+  A leading bracketed release group such as `[Group] Show 1x06` and a
+  production-code bracket such as `[1ABC05]` after the code are omitted.
   A premiere year after the show name is shown in parentheses, so
   `Show.2021.S01E02` and `Show [2021] S01E02` become `Show (2021) - S01E02`. A
   show named only by a year, or a year after next year, keeps its original form.
-  Repeated episode numbers and increasing episode ranges are retained, including
-  `1x02x03` and same-season `1x02-1x04` ranges. A positive version suffix such as
-  `S01E02v2` is omitted. Single-digit alternate forms such as `1x2` remain
-  unsupported. A leading `10x10` before a year is a title, a resolution such as
-  `1920x1080` is release detail, and `S21 Edge` is not an episode code. Malformed continuations, backward or equal-ended ranges,
-  cross-season ranges, and separate episode markers keep their original label.
-- A complete `Show - S01E02 - Episode Name` title supplies its own structure,
-  even without a filename or TV tags, and history keeps the episode name. Spaced
-  Unicode dash separators work too. Ordinary sentences
-  that merely mention an episode code do not supply that same evidence.
+  Repeated episode numbers and increasing episode ranges are retained as
+  `S01E02E03` and `S01E02-E04`, including `1x02x3` and same-season `1x02-1x04`
+  ranges. A positive version suffix such as `S01E02v2` is omitted. A leading
+  `10x10` before a year is a title, a resolution such as `1920x1080` is release
+  detail, and `S21 Edge` is not an episode code. Malformed continuations, ranges
+  after repeated numbers, backward or equal-ended ranges, cross-season ranges,
+  and separate episode markers keep their original label.
   Matching brackets around an episode marker are removed, and uppercase dotted
   initials such as `S.W.A.T.` survive filename separator cleanup.
+- Text without a video extension can be a title rather than a filename. It
+  supplies episode structure only when nothing, release details, or a spaced
+  label follows the code. A complete `Show - S01E02 - Episode Name` title
+  therefore supplies its own structure, even without a filename or TV tags, and
+  history keeps the episode name. Spaced Unicode dash separators work too.
+  Ordinary sentences that merely mention an episode code, and compact names such
+  as `Show.S01E02.Pilot`, keep their label.
 - A bare episode title can gain the show from a filename or metadata title with
   the same episode code, or from an explicit show tag. Conflicting complete
   season/episode evidence is not combined. Each available numeric tag must agree
@@ -539,7 +547,8 @@ Without a record, the launcher's local title resolver applies these rules:
   yearless release names become `Movie Title`. A trailing year is formatted only
   with release evidence or explicit brackets. Plain numeric title words such as
   `Class.of.1984.mkv` stay part of the title. The suffix may include short numeric
-  audio channel counts and one arbitrary alphanumeric group after a final hyphen.
+  audio channel counts and one arbitrary alphanumeric group after a final hyphen
+  or inside final brackets, as in `-GROUP`, `[GROUP]`, or `(GROUP)`.
   A final group joined with a dot or underscore is removed after a release year
   (`Movie.2020.BluRay.Remux.Group.mkv` becomes `Movie (2020)`). Without a year
   it also needs a source or codec tag and at least two release tags, so
@@ -549,14 +558,18 @@ Without a record, the launcher's local title resolver applies these rules:
   within a fully recognised technical suffix. Such labels before the first
   technical token require a valid trailing year to establish the boundary;
   words in yearless titles such as `The.Extended.1080p.mkv` stay in the title.
-  Bracketed technical tokens and one final bracketed alphanumeric release group
-  are supported. Unmatched brackets prevent movie suffix cleanup. Bare `Sub`
-  does not count as a subtitle label.
+  Bracketed technical tokens and counted language blocks such as `[2xUKR_ENG]`
+  are supported. Bare `Sub` does not count as a subtitle label.
   Filename-derived release years range from 1888 through the current year plus
   one. Out-of-range numbers remain title text. Descriptive metadata retains its
   own years and punctuation.
   Other unknown suffix words stay intact. This also applies when mpv reports a
   filename as its title.
+- A video filename that the grammar does not recognise, which TitleOracle would
+  leave unchanged, keeps its words with separators cleaned. A trailing release
+  suffix that starts at a resolution, source, or codec tag is removed, so
+  `Movie.Title.1080p.mkv` becomes `Movie Title`. Names with a malformed episode
+  code or a long hexadecimal hash keep their original label.
 
 A single target can supply a missing filename; batches never combine their first
 target with a title from a later accepted item. Without a usable source, the row

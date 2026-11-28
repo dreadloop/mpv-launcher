@@ -33,6 +33,7 @@ let package = Package(
                 "MPVChildProcess.swift",
                 "MPVRecentDocuments.swift",
                 "MPVRecentPresentation.swift",
+                "MPVReleaseName.swift",
                 "MPVRecentTitle.swift",
                 "MPVPlayerBundle.swift",
                 "MPVStartupOutputCapture.swift",

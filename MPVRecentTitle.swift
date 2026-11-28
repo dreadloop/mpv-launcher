@@ -186,7 +186,7 @@ enum MPVRecentTitle {
             // mpv or a title script can report a partially cleaned release name
             // as media-title. Matching filename evidence lets embedded metadata
             // outrank that name without displacing an independent display title.
-            if let metadataTitle = sources.metadataTitle, case .absent = episodeEvidence(metadataTitle) {
+            if let metadataTitle = sources.metadataTitle, case .absent = episodeEvidence(metadataTitle, currentYear: currentYear) {
                 // Spaced tags can also be release names. Require agreement with
                 // the filename before stripping words such as 4K from prose.
                 if movieFilenameTitle(metadataTitle, currentYear: currentYear, allowSpacedReleaseName: true) == movieTitle {
@@ -250,7 +250,7 @@ enum MPVRecentTitle {
         _ sources: Sources, show: String, code: String, fileEpisode: Episode?, currentYear: Int
     ) -> String? {
         for title in [sources.metadataTitle, sources.mediaTitle].compactMap({ $0 }) {
-            guard case .absent = episodeEvidence(title), !hasEpisodeMarker(title),
+            guard case .absent = episodeEvidence(title, currentYear: currentYear), !hasEpisodeMarker(title),
                   !hasMediaExtension(title),
                   movieFilenameTitle(title, currentYear: currentYear, allowSpacedReleaseName: true) == nil,
                   sources.filename.map({ comparableStem($0) != comparableStem(title) }) ?? true,
@@ -271,17 +271,6 @@ enum MPVRecentTitle {
         return title
     }
 
-    /// Text after a spaced separator names the episode unless it is release
-    /// detail, as in `Show - S01E02 - 1080p WEB-DL.mkv`.
-    private static func labeledEpisodeName(_ suffix: String) -> String? {
-        guard match(labelSeparatorPattern, suffix) != nil else { return nil }
-        let name = String(suffix.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty, match(movieReleasePattern, name) == nil,
-              match(movieReleaseTailPattern, name) == nil,
-              !name.contains(where: { "[]{}".contains($0) }) else { return nil }
-        return sanitized(name)
-    }
-
     private static func metadataCode(_ sources: Sources) -> String? {
         guard let season = sources.season.flatMap(Int.init), season <= 99,
               let episode = sources.episode.flatMap(Int.init) else { return nil }
@@ -291,21 +280,14 @@ enum MPVRecentTitle {
     private struct Episode {
         let show: String?
         let season: Int
-        let episodes: [Int]
-        let rangeEnd: Int?
+        let episode: Int
+        let multiple: Bool
+        let code: String
         let name: String?
-
-        var code: String {
-            let start = String(format: "S%02d", season)
-                + episodes.map { String(format: "E%02d", $0) }.joined()
-            return start + (rangeEnd.map { String(format: "-%02d", $0) } ?? "")
-        }
 
         func agrees(with sources: Sources) -> Bool {
             if let supplied = sources.season.flatMap(Int.init), supplied != season { return false }
-            if let supplied = sources.episode.flatMap(Int.init) {
-                return episodes.count == 1 && rangeEnd == nil && supplied == episodes[0]
-            }
+            if let supplied = sources.episode.flatMap(Int.init) { return !multiple && supplied == episode }
             return true
         }
     }
@@ -316,26 +298,21 @@ enum MPVRecentTitle {
         case parsed(Episode)
     }
 
-    // Read the entire numeric token before applying bounds. A regex restricted
-    // to valid widths can otherwise accept the prefix of a malformed token.
-    private static let episodeStartPattern = try! NSRegularExpression(pattern:
-        #"(?i)(?<![\p{L}\p{N}])(?:S([0-9]+)[ ._-]*E([0-9]+|(?!\p{L}))|([0-9]+)x([0-9]+))"#)
+    // MPVReleaseName holds the grammar shared with TitleOracle. The rules below
+    // are the launcher's own: unlike TitleOracle, it also reads titles, which
+    // can be prose, and it labels names TitleOracle leaves alone.
+
     // A leading NxM followed by a year names a title, as in 10x10.2018.
     private static let dimensionTitlePattern = try! NSRegularExpression(pattern:
         #"(?i)^[0-9]{1,2}x[0-9]{2,3}(?=[ ._(\[]+(?:19|20)[0-9]{2}(?![0-9]))"#)
-    private static let repeatedEpisodePattern = try! NSRegularExpression(pattern: #"(?i)^[ ._]*([ex])([0-9]+)"#)
-    private static let alternateRangePattern = try! NSRegularExpression(pattern: #"(?i)^-([0-9]+)x([0-9]+)"#)
-    private static let episodeRangePattern = try! NSRegularExpression(pattern: #"(?i)^-E?([0-9]+)"#)
-    private static let episodeVersionPattern = try! NSRegularExpression(pattern: #"(?i)^v([0-9]+)"#)
-    private static let unfinishedEpisodePattern = try! NSRegularExpression(pattern:
-        #"(?i)^(?:[ ._]*[ex](?:[0-9]|$|[ ._-])|-[0-9]|-e(?:[0-9]|$|[ ._-]))"#)
     private static let episodeReleaseSuffixPattern = try! NSRegularExpression(pattern:
         #"(?i)^[ ._-]+(?:[0-9]{3,4}[pi]|WEB|BluRay|HDTV|HDR)\b"#)
-    private static let leadingGroupPattern = try! NSRegularExpression(pattern: #"^\[[^\[\]]+\]"#)
     private static let labelSeparatorPattern = try! NSRegularExpression(pattern: #"^ [–—-] .+"#)
     private static let labelPrefixPattern = try! NSRegularExpression(pattern: #".+ [–—-] $"#)
-    private static let initialsPattern = try! NSRegularExpression(pattern:
-        #"(?<![\p{L}\p{N}])(?:[A-Z]\.){2,}(?:[A-Z](?![\p{L}\p{N}]))?"#)
+    private static let anyEpisodePattern = try! NSRegularExpression(pattern:
+        #"(?i)S[0-9]+[ ._-]*E(?:[0-9]+|(?!\p{L}))|(?<![0-9])[0-9]{1,2}x[0-9]+(?![0-9])"#)
+    private static let hashWordPattern = try! NSRegularExpression(pattern:
+        #"(?<![A-Za-z0-9])[0-9A-Fa-f]{16,}(?![A-Za-z0-9])"#)
     private static let mediaExtensions: Set<String> = [
         "mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "wmv",
         "mpg", "mpeg", "mp3", "m4a", "flac", "ogg", "opus", "wav", "aac"
@@ -345,164 +322,26 @@ enum MPVRecentTitle {
         mediaExtensions.contains((text as NSString).pathExtension.lowercased())
     }
 
-    private static let videoExtensions: Set<String> = [
-        "mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "wmv", "mpg", "mpeg"
-    ]
-    private static let nameSeparators = CharacterSet(charactersIn: " ._-–—")
-    // Strong evidence can start a release suffix. Edition and language words
-    // alone cannot, and four-digit years never belong to the suffix grammar.
-    private static let resolutionTokens = #"[0-9]{3,4}x[0-9]{3,4}|480[pi]|576[pi]|720[pi]|1080[pi]|1440[pi]|2160[pi]|4320[pi]|4k|8k|UHD"#
-    private static let sourceCodecTokens =
-        #"WEB[ ._-]*DL|WEB[ ._-]*Rip|(?:UHD)?Blu[ ._-]*Ray|BDRip|BRRip|DVD[ ._-]*Rip|HDTV|PDTV|REMUX|[xH][ ._-]*26[45]|HEVC|AVC|AV1|XviD|DivX|DDP?[0-9]{1,2}(?:[ ._-][0-9])?|E[ ._-]*AC3|AC3|TRUE[ ._-]*HD|DTS(?:[ ._-]*HD)?|AAC[0-9]{0,2}|FLAC|HDCAM|HDTS|CAMRip|TeleSync|DVDScr|HDRip|UHDRip"#
-    private static let movieReleaseTokens = resolutionTokens + "|" + sourceCodecTokens
-    private static let languageTokens =
-        #"English|German|Korean|French|Spanish|Japanese|Hindi|Italian|Russian|Chinese|Mandarin|Cantonese|eng|ger|deu|kor|fre|fra|spa|jpn|hin|ita|rus|chi|zho|Dubbed"#
-    private static let subtitleLanguages = #"eng|ger|deu|kor|fre|fra|spa|jpn|hin|ita|rus|chi|zho"#
-    // The atomic release tail keeps the first alternative that fits, so
-    // multi-word labels must precede their single-word prefixes.
-    private static let movieSecondaryTokens =
-        #"Dolby[ ._-]+Vision|Director'?s[ ._-]+Cut|Final[ ._-]+Cut|Theatrical(?:[ ._-]+Cut)?|Extended[ ._-]+Cut|Ultimate[ ._-]+Edition|(?:"#
-        + subtitleLanguages + #")[ ._-]+Subs?|Subs?[ ._-]+(?:"# + subtitleLanguages + #")|"#
-        + #"HDR10(?:\+|P|Plus)?|HDR|SDR|DV|DoVi|[0-9]{1,2}bit|[0-9]{1,2}ch|[0-9]{1,2}(?:[ ._-][0-9])?|Atmos|MA|HD|DDP?|REPACK[0-9]*|PROPER|INTERNAL|LIMITED|MULTI|DUAL|AUDIO|NF|AMZN|DSNP|HMAX|HULU|ATVP?|WEB|UHD|COMPLETE|EXTENDED|UNRATED|REMASTERED|IMAX|HYBRID|"#
-        + languageTokens
-    private static let movieReleasePattern = try! NSRegularExpression(pattern:
-        #"(?i)(?<![\p{L}\p{N}])(?:"# + movieReleaseTokens + #")(?![\p{L}\p{N}])"#)
-    // Tokens overlap, so each repetition must be atomic. Otherwise a failed
-    // match can retry exponentially many ways to split the same text.
-    private static let movieReleaseTailPattern = try! NSRegularExpression(pattern:
-        #"(?i)^(?>(?:"# + movieReleaseTokens + "|" + movieSecondaryTokens
-        + #")(?=$|[ ._\-\[\](){}])|[ ._\-\[\](){}])++$"#)
-    private static let leadingChannelsPattern = try! NSRegularExpression(pattern:
-        #"^[ ._\-\[\](){}]*[0-9]{1,2}(?=$|[ ._\-\[\](){}])"#)
-    private static let finalGroupPattern = try! NSRegularExpression(pattern:
-        #"(?:-[a-zA-Z0-9]+|\[[a-zA-Z0-9]+\]|\([a-zA-Z0-9]+\)|\{[a-zA-Z0-9]+\})$"#)
-    private static let dottedGroupPattern = try! NSRegularExpression(pattern:
-        #"(?<![ ._\-\[\](){}])[._](?=[0-9]*[a-zA-Z])[a-zA-Z0-9]+$"#)
-    private static let sourceCodecPattern = try! NSRegularExpression(pattern:
-        #"(?i)(?<![\p{L}\p{N}])(?:"# + sourceCodecTokens + #")(?![\p{L}\p{N}])"#)
-    private static let releaseTagPattern = try! NSRegularExpression(pattern:
-        #"(?i)(?<![\p{L}\p{N}])(?:"# + movieReleaseTokens + "|" + movieSecondaryTokens + #")(?![\p{L}\p{N}])"#)
-    private static let movieYearPattern = try! NSRegularExpression(pattern:
-        #"(?<![\p{L}\p{N}])(?:\(([0-9]{4})\)|\[([0-9]{4})\]|([0-9]{4}))(?![\p{L}\p{N}])"#)
-    private static let showYearPattern = try! NSRegularExpression(pattern:
-        #"^(.*\S)\s+(?:\(([0-9]{4})\)|\[([0-9]{4})\]|\{([0-9]{4})\}|([0-9]{4}))$"#)
-    private static let anyEpisodePattern = try! NSRegularExpression(pattern:
-        #"(?i)S[0-9]+[ ._-]*E(?:[0-9]+|(?!\p{L}))|(?<![0-9])[0-9]{1,2}x[0-9]{2,3}(?![0-9])"#)
+    // TitleOracle titles only video, so audio names keep their own label.
+    private static func isAudio(_ text: String) -> Bool {
+        hasMediaExtension(text) && !MPVReleaseName.hasVideoExtension(text)
+    }
 
     private static func hasEpisodeMarker(_ text: String) -> Bool {
         match(anyEpisodePattern, text) != nil && match(dimensionTitlePattern, text) == nil
     }
 
-    private static func fullRange(_ text: String) -> NSRange {
-        NSRange(location: 0, length: (text as NSString).length)
-    }
-
     private static func match(_ pattern: NSRegularExpression, _ text: String) -> NSTextCheckingResult? {
-        pattern.firstMatch(in: text, range: fullRange(text))
+        pattern.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length))
     }
 
-    private static func cleanSeparators(_ text: String) -> String {
-        var name = text.trimmingCharacters(in: nameSeparators.subtracting(CharacterSet(charactersIn: ".")))
-        let finalInitial = initialsPattern.matches(in: name, range: fullRange(name)).last
-        let endsInInitials = finalInitial.map { NSMaxRange($0.range) == (name as NSString).length } ?? false
-        if !endsInInitials { name = name.trimmingCharacters(in: CharacterSet(charactersIn: ".")) }
-        if !name.contains(" ") {
-            let value = name as NSString
-            var pieces: [String] = []
-            var end = 0
-            for initial in initialsPattern.matches(in: name, range: fullRange(name)) {
-                pieces.append(value.substring(with: NSRange(location: end, length: initial.range.location - end))
-                    .replacingOccurrences(of: ".", with: " "))
-                pieces.append(value.substring(with: initial.range))
-                if value.substring(with: initial.range).hasSuffix(".") { pieces.append(" ") }
-                end = NSMaxRange(initial.range)
-            }
-            pieces.append(value.substring(from: end).replacingOccurrences(of: ".", with: " "))
-            name = pieces.joined()
-        }
-        return name.replacingOccurrences(of: "_", with: " ")
-            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    }
-
-    private static func balancedBrackets(_ text: String) -> Bool {
-        var stack: [Character] = []
-        let closing: [Character: Character] = ["]": "[", ")": "(", "}": "{"]
-        for character in text {
-            if "[({".contains(character) { stack.append(character) }
-            if let opening = closing[character] {
-                guard stack.popLast() == opening else { return false }
-            }
-        }
-        return stack.isEmpty
-    }
-
-    /// A hyphen or bracket marks a final release group. A dot-joined group
-    /// (BluRay.Remux.Group) is one final word, accepted after a movie year
-    /// because title words never follow release tags there. Without a year,
-    /// one tag can be a title word (The.BluRay.Experiment), so the group also
-    /// needs source or codec evidence and at least two tags.
-    private enum DottedGroup { case afterYear, unanchored }
-
-    private static func recognizedReleaseTail(_ tail: String, dottedGroup: DottedGroup? = nil) -> Bool {
-        guard balancedBrackets(tail), match(leadingChannelsPattern, tail) == nil else { return false }
-        let technical: String
-        if match(movieReleaseTailPattern, tail) != nil {
-            technical = tail
-        } else if let group = match(finalGroupPattern, tail) {
-            technical = (tail as NSString).substring(to: group.range.location)
-            guard match(movieReleaseTailPattern, technical) != nil else { return false }
-        } else if let dottedGroup, let group = match(dottedGroupPattern, tail) {
-            technical = (tail as NSString).substring(to: group.range.location)
-            guard match(movieReleaseTailPattern, technical) != nil else { return false }
-            if dottedGroup == .unanchored {
-                guard match(sourceCodecPattern, technical) != nil,
-                      releaseTagPattern.numberOfMatches(in: technical, range: fullRange(technical)) >= 2
-                else { return false }
-            }
-        } else { return false }
-        return match(movieReleasePattern, technical) != nil
-    }
-
-    private static func yearValue(_ year: NSTextCheckingResult, in text: NSString, currentYear: Int) -> String? {
-        for index in 1...3 where year.range(at: index).location != NSNotFound {
-            let token = text.substring(with: year.range(at: index))
-            guard let number = Int(token), number >= 1888, number <= currentYear + 1 else { return nil }
-            // A bare capture inside mismatched year brackets is not a delimiter.
-            if index == 3, year.range.location > 0,
-               "([".contains(text.substring(with: NSRange(location: year.range.location - 1, length: 1))) {
-                return nil
-            }
-            return token
-        }
-        return nil
-    }
-
-    private static func releaseStart(in stem: String, currentYear: Int) -> Int? {
-        guard balancedBrackets(stem) else { return nil }
-        let value = stem as NSString
-        // A valid year permits secondary words before the first technical token.
-        for year in movieYearPattern.matches(in: stem, range: fullRange(stem)) {
-            guard yearValue(year, in: value, currentYear: currentYear) != nil,
-                  !cleanSeparators(value.substring(to: year.range.location)).isEmpty else { continue }
-            let start = NSMaxRange(year.range)
-            let tail = value.substring(from: start)
-            if recognizedReleaseTail(tail, dottedGroup: .afterYear) { return start }
-        }
-        for marker in movieReleasePattern.matches(in: stem, range: fullRange(stem)) {
-            var start = marker.range.location
-            if start > 0, "[({".contains(value.substring(with: NSRange(location: start - 1, length: 1))) {
-                start -= 1
-            }
-            if recognizedReleaseTail(value.substring(from: start), dottedGroup: .unanchored) { return start }
-        }
-        return nil
+    private static func release(_ text: String, currentYear: Int) -> MPVReleaseName.Result {
+        MPVReleaseName.parse(text, currentYear: currentYear,
+                             allowEpisodes: match(dimensionTitlePattern, MPVReleaseName.stem(text)) == nil)
     }
 
     private static func comparableStem(_ text: String) -> String {
-        let path = text as NSString
-        let stem = videoExtensions.contains(path.pathExtension.lowercased())
-            ? path.deletingPathExtension : text
-        return stem.replacingOccurrences(of: #"[ ._-]+"#, with: " ", options: .regularExpression)
+        MPVReleaseName.stem(text).replacingOccurrences(of: #"[ ._-]+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces).lowercased()
     }
 
@@ -516,147 +355,58 @@ enum MPVRecentTitle {
         return movieTitle
     }
 
+    /// Text without a video extension is a release name only with release
+    /// detail, and spaced text only when the caller has matching evidence.
     private static func movieFilenameTitle(
         _ text: String, currentYear: Int, allowSpacedReleaseName: Bool = false
     ) -> String? {
-        let path = text as NSString
-        let hasVideoExtension = videoExtensions.contains(path.pathExtension.lowercased())
-        // Audio extensions must not become codec tokens in a movie release name.
-        if hasMediaExtension(text), !hasVideoExtension { return nil }
-        let stem = hasVideoExtension ? path.deletingPathExtension : text
-        let value = stem as NSString
-        guard case .absent = episodeEvidence(stem), !hasEpisodeMarker(stem) else { return nil }
-        let release = releaseStart(in: stem, currentYear: currentYear)
-        guard hasVideoExtension || (release != nil
-            && (stem.contains(".") || stem.contains("_") || allowSpacedReleaseName)) else { return nil }
-        var name = (release.map { value.substring(to: $0) } ?? stem)
-            .trimmingCharacters(in: nameSeparators.subtracting(CharacterSet(charactersIn: ".")))
-        guard !name.isEmpty else { return nil }
-        var year: String?
-        let titleValue = name as NSString
-        if let lastYear = movieYearPattern.matches(in: name, range: fullRange(name)).last,
-           let token = yearValue(lastYear, in: titleValue, currentYear: currentYear) {
-            let suffix = titleValue.substring(from: NSMaxRange(lastYear.range)).trimmingCharacters(in: nameSeparators)
-            let candidate = titleValue.substring(to: lastYear.range.location)
-                .trimmingCharacters(in: nameSeparators.subtracting(CharacterSet(charactersIn: ".")))
-            let explicitlyDelimited = lastYear.range(at: 3).location == NSNotFound
-            if suffix.isEmpty, !candidate.isEmpty, release != nil || explicitlyDelimited {
-                year = token
-                name = candidate
-            }
+        guard !isAudio(text) else { return nil }
+        let video = MPVReleaseName.hasVideoExtension(text)
+        switch release(text, currentYear: currentYear) {
+        case .movie(let movie):
+            guard video || (movie.release
+                && (text.contains(".") || text.contains("_") || allowSpacedReleaseName)) else { return nil }
+            return sanitized(movie.display)
+        case .episode:
+            return nil
+        case .absent, .invalid:
+            // TitleOracle leaves an unrecognised filename alone. A history row
+            // still reads better cleaned, unless the name holds an episode
+            // marker or a hash the grammar rejected.
+            let stem = MPVReleaseName.stem(text)
+            guard video, !hasEpisodeMarker(stem), match(hashWordPattern, stem) == nil else { return nil }
+            let name = MPVReleaseName.cleanedUnrecognized(text)
+            return name.isEmpty ? nil : sanitized(name)
         }
-        name = cleanSeparators(name)
-        guard !name.isEmpty,
-              name.range(of: #"^[a-fA-F0-9]{16,}$"#, options: .regularExpression) == nil else { return nil }
-        return sanitized(year.map { "\(name) (\($0))" } ?? name)
     }
 
     private static func parseEpisode(_ text: String, currentYear: Int) -> Episode? {
-        guard case .parsed(let episode) = episodeEvidence(text) else { return nil }
-        return Episode(show: episode.show.map { displayShow($0, currentYear: currentYear) },
-                       season: episode.season, episodes: episode.episodes, rangeEnd: episode.rangeEnd,
-                       name: episode.name)
+        guard case .parsed(let episode) = episodeEvidence(text, currentYear: currentYear) else { return nil }
+        return episode
     }
 
-    /// Release names add a premiere year to separate remakes
-    /// (`Show.2021.S01E02`). Display it the way movie years are displayed. A
-    /// show named only by a year keeps it.
-    private static func displayShow(_ show: String, currentYear: Int) -> String {
-        guard let found = match(showYearPattern, show),
-              let index = (2...5).first(where: { found.range(at: $0).location != NSNotFound }) else { return show }
-        let value = show as NSString
-        guard let year = Int(value.substring(with: found.range(at: index))),
-              year >= 1888, year <= currentYear + 1 else { return show }
-        return "\(value.substring(with: found.range(at: 1))) (\(year))"
-    }
-
-    private static func episodeEvidence(_ text: String) -> EpisodeEvidence {
-        let stem = hasMediaExtension(text) ? (text as NSString).deletingPathExtension : text
-        let value = stem as NSString
-        guard match(dimensionTitlePattern, stem) == nil else { return .absent }
-        // Two long numbers joined by x are a resolution such as 1920x1080.
-        let starts = episodeStartPattern.matches(in: stem, range: fullRange(stem)).filter { start in
-            start.range(at: 3).location == NSNotFound
-                || start.range(at: 3).length < 3 || start.range(at: 4).length < 3
+    private static func episodeEvidence(_ text: String, currentYear: Int) -> EpisodeEvidence {
+        guard !isAudio(text) else { return .absent }
+        switch release(text, currentYear: currentYear) {
+        case .invalid:
+            // The grammar also rejects hashes and other unsafe text. Only a
+            // malformed or repeated episode code is invalid episode evidence.
+            return hasEpisodeMarker(text) ? .invalid : .absent
+        case .episode(let episode):
+            // Filenames supply structure. Other text also needs an explicit
+            // label or release detail after the code: an ordinary sentence
+            // that mentions a code is no evidence for a show name.
+            let suffix = episode.suffix
+            let scriptLabel = match(labelPrefixPattern, episode.prefix) != nil
+                && match(labelSeparatorPattern, suffix) != nil
+            if !MPVReleaseName.hasVideoExtension(text), !suffix.isEmpty, !scriptLabel,
+               !suffix.hasPrefix(" — "), !suffix.hasPrefix(" – "),
+               match(episodeReleaseSuffixPattern, suffix) == nil { return .absent }
+            return .parsed(Episode(show: episode.displayShow, season: episode.season,
+                                   episode: episode.episode, multiple: episode.multiple,
+                                   code: episode.code, name: episode.episodeTitle))
+        case .absent, .movie:
+            return .absent
         }
-        guard let start = starts.first else { return .absent }
-        let alternate = start.range(at: 1).location == NSNotFound
-        let seasonText = value.substring(with: start.range(at: alternate ? 3 : 1))
-        let episodeText = value.substring(with: start.range(at: alternate ? 4 : 2))
-        guard seasonText.count <= 2, let season = Int(seasonText),
-              episodeText.count <= 3, episodeText.count >= (alternate ? 2 : 1),
-              let firstEpisode = Int(episodeText) else { return .invalid }
-        var episodes = [firstEpisode]
-        var rangeEnd: Int?
-        var end = NSMaxRange(start.range)
-        while end < value.length {
-            let tail = value.substring(from: end)
-            // A hyphen before technical evidence is not an episode range.
-            if tail.hasPrefix("-"), recognizedReleaseTail(String(tail.dropFirst())) { break }
-            if let repeated = match(repeatedEpisodePattern, tail) {
-                let tailValue = tail as NSString
-                let marker = tailValue.substring(with: repeated.range(at: 1)).lowercased()
-                let number = tailValue.substring(with: repeated.range(at: 2))
-                guard rangeEnd == nil, marker == (alternate ? "x" : "e"),
-                      number.count <= 3, number.count >= (alternate ? 2 : 1),
-                      let episode = Int(number) else { return .invalid }
-                episodes.append(episode)
-                end += NSMaxRange(repeated.range)
-            } else if let range = match(alternateRangePattern, tail) {
-                let tailValue = tail as NSString
-                let otherSeason = tailValue.substring(with: range.range(at: 1))
-                let number = tailValue.substring(with: range.range(at: 2))
-                guard alternate, rangeEnd == nil, otherSeason.count <= 2,
-                      Int(otherSeason) == season, number.count >= 2, number.count <= 3,
-                      let episode = Int(number), episode > episodes.last! else { return .invalid }
-                rangeEnd = episode
-                end += NSMaxRange(range.range)
-            } else if let range = match(episodeRangePattern, tail) {
-                let number = (tail as NSString).substring(with: range.range(at: 1))
-                guard rangeEnd == nil, number.count <= 3, number.count >= (alternate ? 2 : 1),
-                      let episode = Int(number), episode > episodes.last! else { return .invalid }
-                rangeEnd = episode
-                end += NSMaxRange(range.range)
-            } else { break }
-        }
-        if let version = match(episodeVersionPattern, value.substring(from: end)) {
-            let number = (value.substring(from: end) as NSString).substring(with: version.range(at: 1))
-            guard !number.hasPrefix("0") else { return .invalid }
-            end += NSMaxRange(version.range)
-        }
-        var suffix = value.substring(from: end)
-        if let first = suffix.first, first.isLetter || first.isNumber { return .invalid }
-        let technicalSuffix = suffix.hasPrefix("-") && recognizedReleaseTail(String(suffix.dropFirst()))
-        if !technicalSuffix, match(unfinishedEpisodePattern, suffix) != nil { return .invalid }
-        // A same-season alternate range lies inside the consumed token. Other
-        // markers are separate identities and must not be silently discarded.
-        if starts.dropFirst().contains(where: { $0.range.location >= end }) { return .invalid }
-        var first = start.range.location
-        if first > 0 {
-            let before = value.substring(with: NSRange(location: first - 1, length: 1))
-            if let closing = ["[": "]", "(": ")"][before] {
-                guard suffix.hasPrefix(closing) else { return .invalid }
-                first -= 1
-                end += 1
-                suffix = value.substring(from: end)
-            }
-        }
-        let prefix = value.substring(to: first)
-        let scriptLabel = match(labelPrefixPattern, prefix) != nil && match(labelSeparatorPattern, suffix) != nil
-        let unicodeLabel = suffix.hasPrefix(" — ") || suffix.hasPrefix(" – ")
-        // Filenames and explicit labels supply structure. Ordinary prose that
-        // merely mentions a code is not sufficient evidence for a show name.
-        if !hasMediaExtension(text), !suffix.isEmpty, !scriptLabel, !unicodeLabel,
-           match(episodeReleaseSuffixPattern, suffix) == nil { return .absent }
-        // A leading bracket before a show name and episode code is a release
-        // group ([Group] Show 1x02). Movie titles such as [REC] are unaffected.
-        var show = cleanSeparators(prefix)
-        if let group = match(leadingGroupPattern, prefix) {
-            let rest = cleanSeparators((prefix as NSString).substring(from: NSMaxRange(group.range)))
-            if !rest.isEmpty { show = rest }
-        }
-        return .parsed(Episode(show: show.isEmpty ? nil : show, season: season,
-                               episodes: episodes, rangeEnd: rangeEnd,
-                               name: labeledEpisodeName(suffix)))
     }
 }

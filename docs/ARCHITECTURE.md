@@ -24,6 +24,7 @@ observable behavior. This document explains how the implementation produces it.
 | `MPVRecentDocuments.swift` | Dock recent-documents updates and private link files for URLs |
 | `MPVRecentPresentation.swift` | Pure recent-item labels, target classification, and row actions shared by UI, history, and Dock code |
 | `MPVRecentTitle.swift` | Bounded title-source fields and pure, conservative movie and show/episode resolution |
+| `MPVReleaseName.swift` | Release-filename grammar ported from TitleOracle, an mpv title script |
 | `MPVStartupOutputCapture.swift` | Bounded in-memory startup output capture with a safe post-handoff writer |
 | `Info.plist` | Bundle identity, deployment target, icon, document types, URL scheme |
 | `Package.swift` | Swift Package Manager targets used for compilation and tests |
@@ -508,11 +509,16 @@ checks (`isURLOrPath`) but permits `?`, `#`, and `@` and bounds the result at
 record into `MediaIdentity`; the pending flag stays in the session and is never
 stored. `MPVLaunchPersistence.store` keeps sources that resolve to a label. The pure
 resolver in `MPVRecentTitle` implements the
-[title rules](PRODUCT_BEHAVIOR.md#recent-launches-and-privacy). It separates
-absent, invalid, and parsed episode evidence, validates complete tokens before
-formatting them, and shares an initials-aware separator helper between filename
-and show cleanup. For a movie title with a recognised release suffix, it compares
-the separator-normalized stem with the filename. It accepts an injectable
+[title rules](PRODUCT_BEHAVIOR.md#recent-launches-and-privacy). It ranks the
+sources and decides when a title is a filename. `MPVReleaseName` parses each
+name: a port of TitleOracle's built-in filename grammar, which validates complete
+episode tokens before formatting them. Lua patterns match bytes with ASCII
+classes, so the port reads a Latin-1 view of the UTF-8 bytes and keeps Lua's byte
+offsets. `MPVReleaseNameTests` holds TitleOracle's filename cases with its
+results; a grammar fix adds its case to both projects. The resolver adds its own
+rules for prose titles, `10x10.2018` titles, and names TitleOracle leaves alone.
+For a movie title with a recognised release suffix, it compares the
+separator-normalized stem with the filename. It accepts an injectable
 `currentYear` for deterministic tests; production uses the current calendar year.
 
 History has one label, so no display preference exists; the old

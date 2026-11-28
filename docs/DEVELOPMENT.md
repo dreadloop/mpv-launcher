@@ -40,6 +40,7 @@ Xcode setup before testing.
 ├── MPVRecentDocuments.swift   Dock recent documents and private URL links
 ├── MPVRecentPresentation.swift recent labels and target actions
 ├── MPVRecentTitle.swift       bounded title evidence and local movie/episode labels
+├── MPVReleaseName.swift       release-filename grammar shared with TitleOracle
 ├── MPVPlayerBundle.swift      separate player application identity
 ├── MPVStartupOutputCapture.swift bounded in-memory startup capture
 ├── Info.plist                 bundle metadata and LaunchServices declarations
@@ -320,7 +321,7 @@ Use the rows related to the code you changed:
 | History retry | Reopen an older entry, fail, then retry successfully | Failure preserves history; successful Retry moves the accepted batch to the top and preserves its stored title |
 | Recent title retention | Reopen an older batch with rich title sources while mpv reports only an episode code | Successful reopening promotes the batch and retains its captured sources |
 | Partial history reopen | Reopen a batch with a missing item, then choose Open Remaining; repeat with 25 stored batches | Only the accepted remainder is promoted or recorded after success; original entries keep their data until normal oldest-entry eviction |
-| Recent titles | Open an episode release filename, a bare episode tag with a descriptive filename, explicit show/season/episode tags, and movie release filenames with and without a year; then inspect history | Episode entries use `Show - S01E02` when supported by evidence; movie filenames show readable title/year labels; URL/path fallbacks stay redacted and handoff does not wait without a pending identity record |
+| Recent titles | Open an episode release filename, a bare episode tag with a descriptive filename, explicit show/season/episode tags, and movie release filenames with and without a year; then inspect history | Episode entries use `Show - S01E02`, followed by the episode name when the filename has one, when supported by evidence; movie filenames show readable title/year labels; URL/path fallbacks stay redacted and handoff does not wait without a pending identity record |
 | Script-formatted episode titles | Open a video that reports `Show - S01E02 - Pilot`, then one with an episode range; inspect history without relying on complete TV tags | History keeps the episode name and the code or range, and does not wait for a script's later `media-title` updates |
 | Expanded filename rules | Open files with bracketed episode markers, `S.W.A.T.` initials, and movie edition/language labels in a bracketed technical suffix | Brackets do not enter the show name; initials retain their dots; confirmed movie suffix labels are omitted; descriptive title words survive |
 | Ambiguous episode and movie evidence | Inspect malformed ranges, multiple episode markers, conflicting partial TV tags, yearless edition words, unknown movie suffixes, and out-of-range years | Safe original episode labels survive; conflicting tags do not supply a show; uncertain movie words and numbers stay in the title |

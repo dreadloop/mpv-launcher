@@ -165,7 +165,7 @@ struct RecentLaunchPresentationTests {
     @Test("Script titles keep their episode names while preserving stored evidence", arguments: [
         ("Show - S01E02 - Pilot", "Show - S01E02 - Pilot"),
         ("Show — S01E02 — Pilot", "Show - S01E02 - Pilot"),
-        ("Show - S01E02-E04 - Pilot", "Show - S01E02-04 - Pilot")
+        ("Show - S01E02-E04 - Pilot", "Show - S01E02-E04 - Pilot")
     ])
     func scriptTitles(_ reported: String, _ expected: String) throws {
         let sources = MPVRecentTitle.Sources(mediaTitle: reported)
@@ -197,9 +197,9 @@ struct RecentLaunchPresentationTests {
 
     @Test("Episode labels split before their code so rows can keep it visible")
     func episodeTitleParts() throws {
-        let parts = try #require(RecentLaunchPresentation.episodeTitleParts("Show (2020) - S01E02-04 - Pilot"))
+        let parts = try #require(RecentLaunchPresentation.episodeTitleParts("Show (2020) - S01E02-E04 - Pilot"))
         #expect(parts.show == "Show (2020)")
-        #expect(parts.episode == " - S01E02-04 - Pilot")
+        #expect(parts.episode == " - S01E02-E04 - Pilot")
         #expect(RecentLaunchPresentation.episodeTitleParts("Movie Title (2026)") == nil)
         #expect(RecentLaunchPresentation.episodeTitleParts("S01E02 - Pilot") == nil)
     }
