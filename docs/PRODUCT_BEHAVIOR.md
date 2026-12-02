@@ -59,6 +59,9 @@ Retry, and Back sit in a fixed footer. Buttons and panels use rounded
 rectangles; footer buttons override macOS 26's default capsule shape for large
 controls. Only the floating, icon-only copy button is circular.
 
+The launcher window hides its title and title bar background. The window still
+has the title "mpv Launcher" for the system.
+
 ## Entry points
 
 | Entry point | Value passed into validation | Multi-item behavior |

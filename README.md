@@ -6,6 +6,8 @@ least one item.
 
 The app launches mpv as a separate process and uses your mpv configuration.
 
+<img src="docs/images/launcher.png" width="340" alt="The mpv Launcher window with Open File, Open URL, and Paste URL buttons above a Recently Opened list">
+
 ## Features
 
 - Open one or many files or folders with a picker, Finder, or drag and drop.
@@ -115,6 +117,10 @@ before sharing a download.
 | Copy a recent URL or reveal a local item | Right-click or Control-click a Recently Opened row | — |
 | Forget recent launches | Hover a row and click its ×, or use **Clear History…** above the list | — |
 | Reopen a recent file, folder, or URL | Right-click the launcher's Dock icon, then choose the item | — |
+
+![Clicking a Recently Opened movie, the loading screen, and the movie playing in mpv](docs/images/reopen.gif)
+
+Video shown: [Sintel](https://durian.blender.org/), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 
 You can also:
 
@@ -265,6 +271,11 @@ Move the built bundle to `/Applications`, launch it once, or rebuild it so the
 build script can register it with LaunchServices. The document registration is
 broad, and `.webloc` shortcuts appear under **Open With → mpv Launcher** after
 that registration; mpv still determines whether a resolved target is playable.
+
+## AI-assisted development
+
+AI coding tools helped write and review this project's code, tests, and
+documentation. dreadloop directs the work and is responsible for the result.
 
 ## License
 
