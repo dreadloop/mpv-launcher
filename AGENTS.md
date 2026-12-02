@@ -218,6 +218,8 @@ the player. Preserve user-supplied title and diagnostic capitalization.
 - Observable contract and known limitations: `docs/PRODUCT_BEHAVIOR.md`
 - Implementation model: `docs/ARCHITECTURE.md`
 - Commands and verification: `docs/DEVELOPMENT.md`
+- User-visible changes per release: `CHANGELOG.md`. For a user-visible change, add
+  one line under `## Unreleased` in the same commit.
 - Behavior invariants and durable instructions for future agents: this file
 
 One-off audit and cross-agent review reports are local handoff artifacts. They

@@ -291,6 +291,7 @@ and retains its own license.
   lifecycle, security, and persistence
 - [Development](docs/DEVELOPMENT.md) lists setup, build/test commands, manual
   checks, and release hygiene
+- [Changelog](CHANGELOG.md) lists user-visible changes per release
 - [AGENTS.md](AGENTS.md) contains repository-specific operating instructions for
   coding agents
 

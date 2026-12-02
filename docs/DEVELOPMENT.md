@@ -447,9 +447,10 @@ Run from the repository root:
 ```
 
 `Info.plist` is the version authority. Set `CFBundleShortVersionString` for the
-release version and increment `CFBundleVersion` for a new build. Packaging keeps
-the `com.user.mpvlauncher` bundle identifier, which preserves the app's existing
-preferences domain.
+release version and increment `CFBundleVersion` for a new build. Move the
+`Unreleased` entries in `CHANGELOG.md` into a section named for the version.
+Packaging keeps the `com.user.mpvlauncher` bundle identifier, which preserves
+the app's existing preferences domain.
 
 The script builds in fresh temporary staging with
 `build.sh --output-dir DIR --no-register`, then signs the complete app ad hoc.
