@@ -220,6 +220,9 @@ the player. Preserve user-supplied title and diagnostic capitalization.
 - Commands and verification: `docs/DEVELOPMENT.md`
 - User-visible changes per release: `CHANGELOG.md`. For a user-visible change, add
   one line under `## Unreleased` in the same commit.
+- README images and how to recapture them: `docs/images/CAPTURE.md`. If a change
+  alters anything shown in a README image, recapture it in the same change or say
+  in the handoff which image is now stale.
 - Behavior invariants and durable instructions for future agents: this file
 
 One-off audit and cross-agent review reports are local handoff artifacts. They

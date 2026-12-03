@@ -513,7 +513,9 @@ Before sharing a package:
    Packaging and signature checks do not establish Gatekeeper acceptance.
 4. Review the exact final archive and all source/history that will be uploaded
    for private paths, identities, credentials, and embedded metadata.
-5. After any upload, download the assets into a fresh directory and run
+5. Compare the README images with the release build and recapture any that no
+   longer match, following [the capture notes](images/CAPTURE.md).
+6. After any upload, download the assets into a fresh directory and run
    `shasum -a 256 -c SHA256SUMS` there before testing the extracted app.
 
 The deployment target is macOS 14, but targeting that version does not prove
