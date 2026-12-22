@@ -342,17 +342,35 @@ private struct RecentLaunchRow: View {
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
         .contextMenu {
-            Button("Open in mpv", action: onOpen)
-            ForEach(RecentTargetAction.menuItems(for: launch)) { item in
-                if launch.targets.count == 1 {
-                    targetActionButton(item)
-                } else {
-                    Menu(item.label) { targetActionButton(item) }
-                }
-            }
-            Divider()
-            Button("Remove from Recently Opened", role: .destructive, action: onRemove)
+            RecentLaunchMenu(
+                launch: launch,
+                onOpen: onOpen,
+                onRemove: onRemove,
+                onTargetAction: onTargetAction
+            )
         }
+    }
+}
+
+// SwiftUI evaluates a contextMenu closure with every row redraw. A separate view
+// delays building one entry per item, up to thousands, until the menu opens.
+private struct RecentLaunchMenu: View {
+    let launch: MPVLaunchPersistence.RecentLaunch
+    let onOpen: () -> Void
+    let onRemove: () -> Void
+    let onTargetAction: (Int) -> Void
+
+    var body: some View {
+        Button("Open in mpv", action: onOpen)
+        ForEach(RecentTargetAction.menuItems(for: launch)) { item in
+            if launch.targets.count == 1 {
+                targetActionButton(item)
+            } else {
+                Menu(item.label) { targetActionButton(item) }
+            }
+        }
+        Divider()
+        Button("Remove from Recently Opened", role: .destructive, action: onRemove)
     }
 
     private func targetActionButton(_ item: RecentTargetAction.MenuItem) -> some View {

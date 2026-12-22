@@ -592,7 +592,9 @@ caller cancellation. A syscall cannot be interrupted this way; the probe retains
 its single outstanding slot until the worker returns and rejects further checks
 while that slot is occupied. Late completions cannot resume the caller twice.
 Clipboard and Finder operations run on the main
-actor. Each launcher row is a `RecentLaunchRow` and offers these actions. Reveal completions check the action ID, input ID, idle
+actor. Each launcher row is a `RecentLaunchRow` and offers these actions through
+`RecentLaunchMenu`, a separate view so that a row redraw does not build a menu
+entry for every item in a batch. Reveal completions check the action ID, input ID, idle
 state, and continued presence of the batch. Replacement input, another target action,
 history removal or clearing, config-folder interaction, or shutdown discards
 obsolete results. Input entry points clear recent-action errors, and other
