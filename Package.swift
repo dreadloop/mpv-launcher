@@ -33,6 +33,7 @@ let package = Package(
                 "MPVLaunchSession.swift",
                 "MPVControlChannel.swift",
                 "MPVChildIdentity.swift",
+                "BlockingWork.swift",
                 "MPVIPCMessages.swift",
                 "MPVLaunchPersistence.swift",
                 "MPVChildProcess.swift",

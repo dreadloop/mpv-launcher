@@ -150,9 +150,9 @@ final class LauncherViewModel: ObservableObject {
         static var live: Self {
             Self(
                 validatedTarget: { target in
-                    await Task.detached(priority: .userInitiated) {
+                    await DispatchQueue.filesystemChecks.performBlocking {
                         MPVProcessManager.validatedTarget(target)
-                    }.value
+                    }
                 },
                 launch: { targets, historyMode, onProgress, onReady, onFailure in
                     MPVProcessManager.launch(
@@ -850,7 +850,9 @@ final class RecentLocalItemProbe {
 
     init(
         timeoutNanoseconds: UInt64 = 5_000_000_000,
-        check: @escaping @Sendable (URL) async -> Bool = { existsOnDisk($0) }
+        check: @escaping @Sendable (URL) async -> Bool = { url in
+            await DispatchQueue.filesystemChecks.performBlocking { existsOnDisk(url) }
+        }
     ) {
         self.timeoutNanoseconds = timeoutNanoseconds
         self.check = check
@@ -871,9 +873,9 @@ final class RecentLocalItemProbe {
                 }
                 waiter = continuation
                 let check = self.check
-                Task.detached(priority: .userInitiated) {
+                Task {
                     let result = await check(url)
-                    await self.finishCheck(result, id: id)
+                    self.finishCheck(result, id: id)
                 }
                 timeoutTask = Task {
                     do { try await Task.sleep(nanoseconds: timeoutNanoseconds) }

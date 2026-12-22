@@ -142,6 +142,7 @@ swiftc -O -whole-module-optimization -parse-as-library \
   MPVLaunchSession.swift \
   MPVControlChannel.swift \
   MPVChildIdentity.swift \
+  BlockingWork.swift \
   MPVIPCMessages.swift \
   MPVLaunchPersistence.swift \
   MPVChildProcess.swift \

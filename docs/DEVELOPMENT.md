@@ -37,6 +37,7 @@ Xcode setup before testing.
 ├── MPVLaunchSession.swift     child process, IPC read loop, launch outcome, cleanup
 ├── MPVControlChannel.swift    control connection and wake pipe
 ├── MPVChildIdentity.swift     identity-safe child signaling
+├── BlockingWork.swift         blocking calls outside the cooperative pool
 ├── MPVIPCMessages.swift       IPC requests and event parsing
 ├── MPVLaunchPersistence.swift Recently Opened storage
 ├── MPVChildProcess.swift      posix_spawn child start and reaping

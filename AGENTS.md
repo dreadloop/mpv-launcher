@@ -39,8 +39,9 @@ If no row fits or the effect is unclear, start with the
 - `Package.swift` exists for package compilation and Swift Testing.
 - mpv is a separate child process; this app is a launcher, not a player.
 - UI/process/session mutation is main-actor isolated. Blocking connection waits
-  run on the connection's own dispatch queue, never on the main actor or
-  Swift's cooperative pool, which has about one thread per CPU core.
+  and filesystem checks run on their own dispatch queues through
+  `performBlocking`, never on the main actor or Swift's cooperative pool, which
+  has about one thread per CPU core.
 
 Do not claim that a command passed unless it was run successfully in the
 current environment. Distinguish project failures from environment/toolchain
@@ -132,6 +133,8 @@ product behavior.
   socket reads and writes. Never shut the socket down.
 - `MPVChildIdentity.swift`: identity-safe child signaling from process birth
   time and audit token.
+- `BlockingWork.swift`: running blocking calls on dispatch queues, outside
+  Swift's cooperative pool.
 - `MPVIPCMessages.swift`: mpv IPC requests, event parsing, detach confirmation,
   and the message size bound.
 - `MPVLaunchPersistence.swift`: **Recently Opened** storage.

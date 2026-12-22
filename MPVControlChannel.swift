@@ -17,12 +17,9 @@ final class MPVControlChannel: @unchecked Sendable {
     private let blockingQueue = DispatchQueue(label: "MPVLauncher.control-connection")
 
     /// Runs a call that can wait on the connection on this channel's own
-    /// thread. Swift's cooperative pool has about one thread per CPU core, so
-    /// a waiting reader there can stall every other task on a small machine.
+    /// serial queue, never on Swift's cooperative pool.
     func performBlocking<T: Sendable>(_ body: @escaping @Sendable () -> T) async -> T {
-        await withCheckedContinuation { continuation in
-            blockingQueue.async { continuation.resume(returning: body()) }
-        }
+        await blockingQueue.performBlocking(body)
     }
 
     init() throws {

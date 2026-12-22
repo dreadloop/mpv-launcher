@@ -20,6 +20,7 @@ observable behavior. This document explains how the implementation produces it.
 | `MPVLaunchSession.swift` | Child-process launch, IPC read loop, launch outcomes, timeouts, cancellation, cleanup |
 | `MPVControlChannel.swift` | Control-connection socket pair, wake pipe, and socket reads and writes |
 | `MPVChildIdentity.swift` | Identity-safe child signaling from process birth time and audit token |
+| `BlockingWork.swift` | Runs blocking calls on dispatch queues, outside Swift's cooperative pool |
 | `MPVIPCMessages.swift` | mpv IPC requests, event parsing, detach confirmation, message size bound |
 | `MPVLaunchPersistence.swift` | **Recently Opened** storage |
 | `MPVChildProcess.swift` | `posix_spawn` child start with exact descriptor inheritance, exit watching, and main-actor reaping |
@@ -136,7 +137,7 @@ from being parsed twice.
 Every new submitted input invalidates pending drop callbacks and cancels an
 active session, including input-collection failures such as an empty clipboard.
 Validation tasks are canceled and guarded by the session ID before and after
-awaiting each result. The live validator runs filesystem work in a detached task;
+awaiting each result. The live validator runs filesystem work on a dispatch queue;
 it cannot interrupt a filesystem syscall already in progress. Each drop has an operation ID; callbacks from replaced or canceled operations
 are ignored. Collection uses the loading surface so Cancel also works before
 providers finish. Opening the picker or URL sheet abandons pending drop
@@ -589,7 +590,7 @@ the launch validator's `.webloc` resolution.
 
 `LauncherViewModel.performRecentTargetAction` uses injectable clipboard-write,
 asynchronous local-existence, and Finder-reveal dependencies. Live filesystem
-checks use `lstat` in a detached task so a broken symlink still exists as a
+checks use `lstat` on the same queue so a broken symlink still exists as a
 directory entry. `RecentLocalItemProbe` resumes its caller after five seconds or
 caller cancellation. A syscall cannot be interrupted this way; the probe retains
 its single outstanding slot until the worker returns and rejects further checks
@@ -622,6 +623,10 @@ do not supply an acknowledgement that Finder displayed the item.
   channel's own dispatch queue through `performBlocking`. Swift's cooperative
   pool has about one thread per core, so a waiting reader there could stall
   every other task on a small machine. A wake pipe stops the reader.
+- Launch validation and recent-item checks run on the concurrent
+  `DispatchQueue.filesystemChecks`. A syscall on an unresponsive disk can hold its
+  thread even after Cancel, so later checks and other tasks must not depend on
+  that thread.
 - A dedicated thread waits for child exit without reaping it, and the main actor
   reaps the child.
 - Cross-actor queries and IPC events use `await`.
