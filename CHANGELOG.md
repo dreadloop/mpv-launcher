@@ -5,6 +5,8 @@ Notable user-visible changes to mpv Launcher. Entries for a release move here fr
 
 ## Unreleased
 
+## 1.1.2
+
 - Launch errors, **Open URL…**, and other prompts now restore a minimized launcher window. Before, they stayed hidden, and **Open URL…** could stop responding.
 - Canceled checks of items on an unresponsive disk no longer hold up later launches.
 - **Recently Opened** redraws faster when it holds large batches.
