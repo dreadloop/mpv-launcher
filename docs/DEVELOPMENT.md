@@ -368,11 +368,13 @@ scripts/check.sh
 git status --short
 ```
 
-It takes about 90 seconds. It checks metadata and script syntax, compares the
+It takes about a minute. It checks metadata and script syntax, compares the
 source lists, runs `swift test` with Swift's cooperative pool limited to one
 thread, so a task that blocks it hangs here as it would on a small CI runner,
 runs both shell regression suites, and builds and
-verifies a release package in a temporary copy, so it leaves `dist/` alone. It
+verifies a release package in a temporary copy, so it leaves `dist/` alone. The
+tests, the build-script suite, and packaging run at the same time; the last two
+print their output when the tests end, and every failing stage is reported. It
 does not update `mpv Launcher.app` or register anything with LaunchServices. Run
 `./build.sh` when you want to test the local app.
 
@@ -390,7 +392,8 @@ Also review the diff for:
 on manual runs from GitHub's Actions tab (`gh workflow run CI`). If the tests
 run longer than five minutes there, `scripts/check.sh` prints a stack sample of
 each test process and the remaining child processes, then fails, so a hang
-reports where it is stuck. Ordinary
+reports where it is stuck. The tests run before the other stages there, because
+they have deadlines and the runner has few cores. Ordinary
 pushes and pull requests do not run it, because macOS minutes count ten times
 against the private repository's Actions allowance; run the checks locally for
 everyday changes. It uses an
