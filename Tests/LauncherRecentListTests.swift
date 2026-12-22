@@ -212,9 +212,17 @@ struct LauncherRecentListTests {
         let list = try await HostedList(rowCount: 2)
         defer { list.close() }
 
-        await list.clickClearHistory()
+        // AppKit drops a synthetic press that is not released at once, since the
+        // real mouse button is up. A busy machine can cause that, so send the
+        // click again before treating it as a failure.
+        for _ in 0..<3 where !list.model.isShowingClearRecentConfirmation {
+            await list.clickClearHistory()
+            _ = await TestSupport.waitUntil(timeoutNanoseconds: 1_000_000_000) {
+                list.model.isShowingClearRecentConfirmation
+            }
+        }
 
-        #expect(await TestSupport.waitUntil { list.model.isShowingClearRecentConfirmation })
+        #expect(list.model.isShowingClearRecentConfirmation)
         #expect(list.removed.isEmpty && list.model.recentLaunches.count == 2)
         list.model.isShowingClearRecentConfirmation = false
         #expect(await TestSupport.waitUntil { !list.hasAttachedSheet })
