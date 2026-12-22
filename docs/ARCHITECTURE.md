@@ -100,6 +100,13 @@ See the product contract for drop behavior.
 Finder file events and URL events reuse the same view model and batch pipeline.
 The delegate does not launch one process per target.
 
+AppKit never shows a sheet or alert requested while its window is minimized, and
+activating the app does not restore the window. The view model therefore calls
+its `presentLauncher` dependency before showing a prompt, on every failure, and
+at the start of each menu action that uses the window. The live version is
+`AppDelegate.showLauncherWindow`. It leaves keyboard focus alone while the file
+picker is open.
+
 AppKit delivers a web link dropped on the Dock icon through
 `application(_:open:)`, which forwards its absolute URL string into the same
 view-model launch path. The Dock offers this drop only because the
@@ -629,7 +636,7 @@ for deterministic testing. The main ones are:
 - `MPVLaunchPersistence` can use an isolated `UserDefaults` suite while the app
   continues to use `.standard`.
 - `LauncherViewModel.Dependencies` substitutes validation, session creation,
-  persistence actions, and application activation/termination in view-model
+  persistence actions, window presentation, and termination in view-model
   tests.
 
 The package also builds a test-only `FakeMPV` executable. Integration tests

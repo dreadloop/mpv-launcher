@@ -284,7 +284,7 @@ private final class HostedList {
             },
             clearRecentLaunches: {},
             terminateApplication: {},
-            activateApplication: {}
+            presentLauncher: {}
         ))
         hostingWindow.contentView = NSHostingView(rootView: ContentView(viewModel: model))
         hostingWindow.orderFrontRegardless()

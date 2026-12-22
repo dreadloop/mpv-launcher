@@ -113,7 +113,9 @@ final class LauncherViewModel: ObservableObject {
         var clearRecentLaunches: @MainActor () -> Void
         var reconcileRecentDocuments: @MainActor () -> Void = {}
         var terminateApplication: @MainActor () -> Void
-        var activateApplication: @MainActor () -> Void
+        /// Must restore a minimized window. AppKit never shows a sheet or alert
+        /// that is requested while its window is minimized.
+        var presentLauncher: @MainActor () -> Void
         var loadDropTarget: @MainActor (
             NSItemProvider, @escaping @Sendable (String?, String?) -> Void
         ) -> Void = { provider, completion in
@@ -166,8 +168,8 @@ final class LauncherViewModel: ObservableObject {
                 clearRecentLaunches: MPVProcessManager.clearRecentLaunches,
                 reconcileRecentDocuments: MPVProcessManager.reconcileRecentDocuments,
                 terminateApplication: { NSApp.terminate(nil) },
-                activateApplication: {
-                    NSApp.activate(ignoringOtherApps: true)
+                presentLauncher: {
+                    (NSApp.delegate as? AppDelegate)?.showLauncherWindow()
                 }
             )
         }
@@ -216,7 +218,6 @@ final class LauncherViewModel: ObservableObject {
     }
     @Published var inputURL = ""
     @Published var isTargeted = false
-    @Published var hasRecentLaunches: Bool
     @Published var isShowingClearRecentConfirmation = false
     struct RecentActionError {
         let title: String
@@ -226,6 +227,7 @@ final class LauncherViewModel: ObservableObject {
     @Published private(set) var recentLaunches: [
         MPVLaunchPersistence.RecentLaunch
     ]
+    var hasRecentLaunches: Bool { !recentLaunches.isEmpty }
     @Published var isShowingConfigCreationAlert = false
     @Published var isShowingConfigDirectoryError = false
     @Published var isShowingPartialValidationAlert = false
@@ -250,9 +252,7 @@ final class LauncherViewModel: ObservableObject {
 
     init(dependencies: Dependencies = .live) {
         self.dependencies = dependencies
-        let launches = dependencies.recentLaunches()
-        recentLaunches = launches
-        hasRecentLaunches = !launches.isEmpty
+        recentLaunches = dependencies.recentLaunches()
     }
 
     func launch(_ target: String, historyMode: MPVLaunchPersistence.HistoryMode = .record) {
@@ -340,6 +340,7 @@ final class LauncherViewModel: ObservableObject {
                 skippedItems: skippedItems,
                 validCount: validTargets.count
             )
+            dependencies.presentLauncher()
             isShowingPartialValidationAlert = true
             return
         }
@@ -350,10 +351,7 @@ final class LauncherViewModel: ObservableObject {
                 message: "Choose files or folders, or enter a URL.",
                 details: nil
             )
-            launchState = .failure(
-                targets: targets,
-                error: failure
-            )
+            showFailure(failure, targets: targets)
             return
         }
 
@@ -427,12 +425,8 @@ final class LauncherViewModel: ObservableObject {
                 self.cancelLoadingStatusUpdate()
                 self.launchSession = nil
                 self.sessionID = UUID()
-                self.launchState = .failure(
-                    targets: retryTargets,
-                    error: failure
-                )
+                self.showFailure(failure, targets: retryTargets)
                 self.reloadRecentLaunches()
-                self.dependencies.activateApplication()
             }
         )
         // Production can report a start failure synchronously. Do not install
@@ -469,11 +463,17 @@ final class LauncherViewModel: ObservableObject {
         launch(targets, historyMode: retryHistoryMode)
     }
 
+    private func showFailure(_ failure: MPVLaunchFailure, targets: [String]) {
+        launchState = .failure(targets: targets, error: failure)
+        dependencies.presentLauncher()
+    }
+
     func dismissFailure() {
         launchState = .idle
     }
 
     func openFilePicker() {
+        dependencies.presentLauncher()
         invalidateRecentAction()
         cancelPendingDrop()
         dismissInputAlerts()
@@ -485,6 +485,7 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func showURLInput() {
+        dependencies.presentLauncher()
         guard !isShowingURLSheet else { return }
         invalidateRecentAction()
         inputID = UUID()
@@ -502,19 +503,17 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func launchURLFromClipboard() {
+        dependencies.presentLauncher()
         let target = dependencies.clipboardText()?
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard let target, !target.isEmpty else {
             beginInput()
-            launchState = .failure(
-                targets: [],
-                error: MPVLaunchFailure(
-                    title: "No URL on clipboard",
-                    message: "Copy a URL, then try again.",
-                    details: nil
-                )
-            )
+            showFailure(MPVLaunchFailure(
+                title: "No URL on clipboard",
+                message: "Copy a URL, then try again.",
+                details: nil
+            ), targets: [])
             return
         }
 
@@ -566,14 +565,11 @@ final class LauncherViewModel: ObservableObject {
                         )
                     } else {
                         self.cancelLoadingStatusUpdate()
-                        self.launchState = .failure(
-                            targets: [],
-                            error: MPVLaunchFailure(
-                                title: "Couldn’t read dropped items",
-                                message: "Some dropped items couldn’t be read. Use Open File… or Open URL… instead.",
-                                details: result.errorDescription
-                            )
-                        )
+                        self.showFailure(MPVLaunchFailure(
+                            title: "Couldn’t read dropped items",
+                            message: "Some dropped items couldn’t be read. Use Open File… or Open URL… instead.",
+                            details: result.errorDescription
+                        ), targets: [])
                     }
                 }
             }
@@ -592,6 +588,7 @@ final class LauncherViewModel: ObservableObject {
     }
 
     func reopenMostRecentLaunch() {
+        dependencies.presentLauncher()
         reloadRecentLaunches()
         guard let recentLaunch = recentLaunches.first else { return }
         reopenRecentLaunch(recentLaunch)
@@ -641,6 +638,7 @@ final class LauncherViewModel: ObservableObject {
         switch action {
         case .copyURL(let text):
             if !dependencies.writeClipboard(text) {
+                dependencies.presentLauncher()
                 recentActionError = RecentActionError(
                     title: "Couldn’t copy URL",
                     message: "The clipboard couldn’t accept the URL. Try copying it again."
@@ -653,6 +651,7 @@ final class LauncherViewModel: ObservableObject {
             if exists {
                 dependencies.revealInFinder(url)
             } else {
+                dependencies.presentLauncher()
                 recentActionError = RecentActionError(
                     title: "Couldn’t reveal item",
                     message: "The item no longer exists or is unavailable. Reconnect its disk or check its location, then try again."
@@ -682,6 +681,7 @@ final class LauncherViewModel: ObservableObject {
         )
 
         guard exists, isDirectory.boolValue else {
+            dependencies.presentLauncher()
             isShowingConfigCreationAlert = true
             return
         }
@@ -721,6 +721,7 @@ final class LauncherViewModel: ObservableObject {
 
     private func showConfigDirectoryError(_ message: String) {
         configDirectoryErrorMessage = message
+        dependencies.presentLauncher()
         isShowingConfigDirectoryError = true
     }
 
@@ -796,7 +797,6 @@ final class LauncherViewModel: ObservableObject {
 
     private func reloadRecentLaunches() {
         recentLaunches = dependencies.recentLaunches()
-        hasRecentLaunches = !recentLaunches.isEmpty
     }
 
     private func partialValidationDescription(

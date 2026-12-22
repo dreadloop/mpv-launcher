@@ -90,7 +90,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc func reopenMostRecentLaunch(_ sender: Any?) {
-        showLauncherWindow()
         viewModel.reopenMostRecentLaunch()
     }
 
@@ -105,8 +104,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return true
     }
 
-    private func showLauncherWindow() {
+    /// Also restores a minimized window, which activating the app does not do.
+    func showLauncherWindow() {
         guard showsWindow else { return }
+        // A launch can fail while the file picker is open. Leave its keyboard
+        // focus alone; the picker's own action already restored the window.
+        guard NSApp.modalWindow == nil else {
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
         if let launcherWindow {
             launcherWindow.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)

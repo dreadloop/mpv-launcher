@@ -313,6 +313,10 @@ stops observing, completes the handoff, and leaves mpv running.
 Input-collection failures also cancel any pending launch before replacing its
 loading screen, so a failure never hides that child's Cancel control.
 
+A failure or prompt restores and activates a minimized launcher window, and so do
+**Open File…**, **Open URL…**, **Open URL from Clipboard**, and **Reopen Most
+Recent**.
+
 Both stdout and stderr use one bounded in-memory startup capture, with no log
 file; mpv can report startup errors on either stream. After the JSON IPC connection is established, the launcher requests warning and error log
 events from mpv and keeps only the newest 50 nonempty lines, bounded to 64 KiB.

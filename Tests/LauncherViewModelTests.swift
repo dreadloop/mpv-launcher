@@ -373,7 +373,7 @@ struct LauncherViewModelTests {
 
         recorder.failLaunch(at: 0, with: failure)
 
-        #expect(recorder.activationCount == 1)
+        #expect(recorder.presentCount == 1)
         guard case .failure(let targets, let received) =
                 viewModel.launchState else {
             Issue.record("Expected the failure state")
@@ -782,6 +782,82 @@ struct LauncherViewModelTests {
         #expect(model.recentLaunches == recorder.recentLaunches)
     }
 
+    // AppKit drops a sheet or alert requested while its window is minimized, so
+    // the window must return before the model asks for one.
+    @Test("Actions and problems that need the window restore it first", arguments: [
+        "picker", "sheet", "clipboard", "empty clipboard", "reopen", "invalid", "mixed", "drop",
+        "config", "config error", "reveal"
+    ])
+    func restoresWindowBeforeShowing(_ entry: String) async {
+        let recorder = LaunchRecorder()
+        let recent = MPVLaunchPersistence.RecentLaunch(
+            targets: [entry == "reveal" ? "/tmp/missing.mkv" : "test:recent"]
+        )
+        recorder.recentLaunches = [recent]
+        var dependencies = recorder.dependencies()
+        dependencies.clipboardText = { entry == "clipboard" ? "https://example.com/video" : nil }
+        dependencies.localItemExists = { _ in false }
+        var model: LauncherViewModel?
+        var presentCount = 0
+        var didPromptBeforePresenting = false
+        var pickerPresentCount: Int?
+        dependencies.presentLauncher = {
+            presentCount += 1
+            guard let model else { return }
+            if model.isShowingURLSheet || model.isShowingPartialValidationAlert
+                || model.isShowingConfigCreationAlert || model.isShowingConfigDirectoryError
+                || model.recentActionError != nil {
+                didPromptBeforePresenting = true
+            }
+        }
+        dependencies.chooseFiles = {
+            pickerPresentCount = presentCount
+            return nil
+        }
+        dependencies.configDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("missing-\(UUID().uuidString)", isDirectory: true)
+        if entry == "config error" {
+            // A folder cannot be created inside a device file.
+            dependencies.configDirectory = URL(fileURLWithPath: "/dev/null/mpv", isDirectory: true)
+        }
+        let viewModel = LauncherViewModel(dependencies: dependencies)
+        model = viewModel
+
+        switch entry {
+        case "picker":
+            viewModel.openFilePicker()
+            #expect(pickerPresentCount == 1)
+        case "sheet":
+            viewModel.showURLInput()
+            #expect(viewModel.isShowingURLSheet)
+        case "clipboard", "empty clipboard": viewModel.launchURLFromClipboard()
+        case "reopen": viewModel.reopenMostRecentLaunch()
+        case "invalid":
+            viewModel.launch("missing-without-scheme")
+            #expect(presentCount == 0)
+            #expect(await TestSupport.waitUntil { !viewModel.isValidating })
+        case "mixed":
+            viewModel.launch(["test:item", "missing-without-scheme"])
+            #expect(await TestSupport.waitUntil { viewModel.isShowingPartialValidationAlert })
+        case "drop":
+            #expect(viewModel.handleDrop(providers: [NSItemProvider()]))
+            recorder.dropCallbacks[0](nil, "Unreadable item")
+            await drainMainQueue()
+        case "config error":
+            viewModel.createMPVConfigDirectory()
+            #expect(viewModel.isShowingConfigDirectoryError)
+        case "reveal":
+            await viewModel.performRecentTargetAction(for: recent, at: 0)
+            #expect(viewModel.recentActionError != nil)
+        default:
+            viewModel.openMPVConfigDirectory()
+            #expect(viewModel.isShowingConfigCreationAlert)
+        }
+        #expect(presentCount > 0)
+        #expect(!didPromptBeforePresenting)
+        model = nil
+    }
+
     @Test("Reopening Open URL keeps the current draft")
     func openURLKeepsDraft() {
         let model = LauncherViewModel(dependencies: LaunchRecorder().dependencies())
@@ -1067,7 +1143,7 @@ private final class LaunchRecorder {
     private(set) var reconcileCount = 0
     private(set) var removeCount = 0
     private(set) var terminationCount = 0
-    private(set) var activationCount = 0
+    private(set) var presentCount = 0
     private var readyCallbacks: [
         @MainActor @Sendable () -> Void
     ] = []
@@ -1111,8 +1187,8 @@ private final class LaunchRecorder {
             terminateApplication: { [weak self] in
                 self?.terminationCount += 1
             },
-            activateApplication: { [weak self] in
-                self?.activationCount += 1
+            presentLauncher: { [weak self] in
+                self?.presentCount += 1
             },
             loadDropTarget: { [weak self] _, completion in
                 self?.dropCallbacks.append(completion)

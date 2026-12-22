@@ -5,6 +5,8 @@ Notable user-visible changes to mpv Launcher. Entries for a release move here fr
 
 ## Unreleased
 
+- Launch errors, **Open URL…**, and other prompts now restore a minimized launcher window. Before, they stayed hidden, and **Open URL…** could stop responding.
+
 ## 1.1.1
 
 ### Recently Opened labels

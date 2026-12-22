@@ -380,7 +380,7 @@ struct RecentTargetActionViewModelTests {
                     if !self.keepsHistory { self.history = [] }
                 },
                 terminateApplication: { self.terminationCount += 1 },
-                activateApplication: {},
+                presentLauncher: {},
                 clipboardText: { nil },
                 writeClipboard: { text in
                     self.clipboardWrites.append(text)

@@ -17,7 +17,7 @@ struct AppDelegateOpenEventTests {
             },
             launch: { _, _, _, _, _ in nil },
             recentLaunches: { [] }, removeRecentLaunch: { _ in },
-            clearRecentLaunches: {}, terminateApplication: {}, activateApplication: {}
+            clearRecentLaunches: {}, terminateApplication: {}, presentLauncher: {}
         ))
         return AppDelegate(viewModel: model, showsWindow: false)
     }

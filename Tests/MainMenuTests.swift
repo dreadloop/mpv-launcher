@@ -154,7 +154,7 @@ struct MainMenuTests {
             validatedTarget: MPVProcessManager.validatedTarget,
             launch: { _, _, _, _, _ in nil },
             recentLaunches: { [] }, removeRecentLaunch: { _ in },
-            clearRecentLaunches: {}, terminateApplication: {}, activateApplication: {}
+            clearRecentLaunches: {}, terminateApplication: {}, presentLauncher: {}
         )))
     }
 

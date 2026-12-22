@@ -941,7 +941,7 @@ struct MPVLaunchSessionIntegrationTests {
             removeRecentLaunch: { fixture.persistence.remove($0) },
             clearRecentLaunches: { fixture.persistence.clear() },
             terminateApplication: onHandoff,
-            activateApplication: {}
+            presentLauncher: {}
         )
     }
 
