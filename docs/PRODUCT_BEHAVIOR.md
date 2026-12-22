@@ -591,7 +591,8 @@ A network batch uses its first submitted target's recognisable media basename,
 without borrowing the filename of a later accepted item. Hover text omits a
 filename that is missing or matches the title. Labels never require a network
 request or a read of the target. Internet shortcuts retain their resolved URL
-because the shortcut filename is not stored.
+because the shortcut filename is not stored. Scrolling the list closes an open
+tooltip; hovering shows the current row's again.
 
 Single network rows show the label above the redacted target label, local rows
 show their folder, and batches show their item count. URL/path-like title sources are discarded.

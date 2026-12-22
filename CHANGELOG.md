@@ -5,6 +5,8 @@ Notable user-visible changes to mpv Launcher. Entries for a release move here fr
 
 ## Unreleased
 
+- Scrolling **Recently Opened** closes an open tooltip instead of leaving it showing another row's name.
+
 ## 1.1.2
 
 - Launch errors, **Open URL…**, and other prompts now restore a minimized launcher window. Before, they stayed hidden, and **Open URL…** could stop responding.

@@ -537,7 +537,11 @@ History has one label, so no display preference exists; the old
 splits episode labels at their code with
 `RecentLaunchPresentation.episodeTitleParts` and truncates each side; other labels
 truncate in the middle. `RecentLaunchRow` uses `RecentLaunchPresentation.hoverText`
-for the complete label and the submitted target's name.
+for the complete label and the submitted target's name. AppKit leaves an open
+tooltip on screen when a row scrolls away from the pointer, and SwiftUI's `help`
+modifier cannot close it, so each row owns an AppKit tooltip
+(`RecentLaunchTooltip`) that `RecentLaunchList` removes while scrolling. The same
+text stays available to VoiceOver as the row's hint.
 
 `RecentLaunch` encodes only targets and optional source fields. It ignores the
 removed `title` field when decoding existing batches. `displayTitle` resolves

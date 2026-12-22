@@ -61,9 +61,11 @@ struct RecentLaunchList: View {
     let selectionClearCount: Int
 
     @State private var selection = RecentListSelection()
+    @State private var isScrolling = false
+    @State private var scrollEndTask: Task<Void, Never>?
 
     var body: some View {
-        // The key monitor sits outside the branches so Escape still works after
+        // The event monitor sits outside the branches so Escape still works after
         // the last row is removed.
         ZStack {
             if viewModel.recentLaunches.isEmpty {
@@ -73,11 +75,12 @@ struct RecentLaunchList: View {
             }
         }
         .background(
-            RecentLaunchKeyMonitor(
+            RecentLaunchEventMonitor(
                 onMove: { selection.move($0, in: viewModel.recentLaunches) },
                 onOpen: openSelection,
                 onRemove: removeSelection,
-                onEscape: { selection.clear() }
+                onEscape: { selection.clear() },
+                onScroll: hideTooltipsWhileScrolling
             )
             .frame(width: 0, height: 0)
         )
@@ -112,6 +115,7 @@ struct RecentLaunchList: View {
                         RecentLaunchRow(
                             launch: launch,
                             isSelected: selection.launch == launch,
+                            showsTooltip: !isScrolling,
                             onOpen: { viewModel.reopenRecentLaunch(launch) },
                             onRemove: { remove(launch) },
                             onTargetAction: { index in
@@ -137,6 +141,18 @@ struct RecentLaunchList: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
+    // AppKit closes a tooltip when the pointer moves, not when a row scrolls out
+    // from under it, so an open one would name the wrong row.
+    private func hideTooltipsWhileScrolling() {
+        if !isScrolling { isScrolling = true }
+        scrollEndTask?.cancel()
+        scrollEndTask = Task {
+            do { try await Task.sleep(nanoseconds: 300_000_000) }
+            catch { return }
+            isScrolling = false
+        }
+    }
+
     private func openSelection() {
         guard let launch = selection.launch else { return }
         viewModel.reopenRecentLaunch(launch)
@@ -154,14 +170,15 @@ struct RecentLaunchList: View {
     }
 }
 
-// A local monitor reads the list's keys without taking first responder, so Tab
-// navigation keeps working and no focus needs restoring after a sheet or
-// alert. Sheets are their own key windows, so their keys don't match.
-private struct RecentLaunchKeyMonitor: NSViewRepresentable {
+// A local monitor reads the list's keys and scrolling without taking first
+// responder, so Tab navigation keeps working and no focus needs restoring after
+// a sheet or alert. Sheets are their own key windows, so their keys don't match.
+private struct RecentLaunchEventMonitor: NSViewRepresentable {
     let onMove: (MoveCommandDirection) -> Void
     let onOpen: () -> Void
     let onRemove: () -> Void
     let onEscape: () -> Void
+    let onScroll: () -> Void
 
     func makeNSView(context: Context) -> MonitorView {
         let view = MonitorView()
@@ -178,6 +195,7 @@ private struct RecentLaunchKeyMonitor: NSViewRepresentable {
         view.onOpen = onOpen
         view.onRemove = onRemove
         view.onEscape = onEscape
+        view.onScroll = onScroll
     }
 
     final class MonitorView: NSView {
@@ -185,6 +203,7 @@ private struct RecentLaunchKeyMonitor: NSViewRepresentable {
         var onOpen: (() -> Void)?
         var onRemove: (() -> Void)?
         var onEscape: (() -> Void)?
+        var onScroll: (() -> Void)?
 
         private var monitor: Any?
 
@@ -195,8 +214,12 @@ private struct RecentLaunchKeyMonitor: NSViewRepresentable {
                 self.monitor = nil
             }
             guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
                 guard let self else { return event }
+                if event.type == .scrollWheel {
+                    if event.window === self.window { self.onScroll?() }
+                    return event
+                }
                 return self.handle(event) ? nil : event
             }
         }
@@ -255,6 +278,27 @@ private struct RecentLaunchTitle: View {
     }
 }
 
+// SwiftUI's help modifier keeps an open tooltip on screen after its text is
+// cleared. AppKit closes one when its view's tooltip is removed.
+private struct RecentLaunchTooltip: NSViewRepresentable {
+    let text: String?
+
+    func makeNSView(context: Context) -> NSView {
+        let view = PassthroughView()
+        view.toolTip = text
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        if view.toolTip != text { view.toolTip = text }
+    }
+
+    // Clicks belong to the row's button underneath.
+    private final class PassthroughView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
 private struct RecentLaunchRow: View {
     private enum FocusedControl: Hashable {
         case open
@@ -263,6 +307,7 @@ private struct RecentLaunchRow: View {
 
     let launch: MPVLaunchPersistence.RecentLaunch
     let isSelected: Bool
+    let showsTooltip: Bool
     let onOpen: () -> Void
     let onRemove: () -> Void
     let onTargetAction: (Int) -> Void
@@ -272,6 +317,7 @@ private struct RecentLaunchRow: View {
 
     var body: some View {
         let description = RecentLaunchPresentation.description(for: launch)
+        let hoverText = RecentLaunchPresentation.hoverText(for: launch)
         let showsRemove = isHovered || focusedControl != nil
         HStack(spacing: 4) {
             Button(action: onOpen) {
@@ -312,7 +358,8 @@ private struct RecentLaunchRow: View {
             .buttonStyle(.plain)
             .focused($focusedControl, equals: .open)
             .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-            .help(RecentLaunchPresentation.hoverText(for: launch))
+            .accessibilityHint(hoverText)
+            .overlay(RecentLaunchTooltip(text: showsTooltip ? hoverText : nil))
 
             Button(action: onRemove) {
                 Image(systemName: "xmark.circle.fill")

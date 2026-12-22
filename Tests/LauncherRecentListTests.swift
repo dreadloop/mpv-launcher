@@ -196,6 +196,17 @@ struct LauncherRecentListTests {
         #expect(list.removed == ["/tmp/item-0.mkv"])
     }
 
+    @Test("Scrolling the list closes row tooltips until it stops")
+    func scrollingHidesTooltips() async throws {
+        let list = try await HostedList(rowCount: 10)
+        defer { list.close() }
+        #expect(await TestSupport.waitUntil { list.tooltips.contains { $0.contains("item-0.mkv") } })
+
+        list.sendScroll()
+        #expect(list.tooltips.isEmpty)
+        #expect(await TestSupport.waitUntil { !list.tooltips.isEmpty })
+    }
+
     @Test("Clicking a row still opens it")
     func rowClickOpens() async throws {
         let list = try await HostedList(rowCount: 2)
@@ -344,6 +355,31 @@ private final class HostedList {
     func clickClearHistory() async {
         guard let panel = panelFrame else { return }
         await click(at: NSPoint(x: panel.maxX - 20, y: panel.maxY + 12))
+    }
+
+    func sendScroll() {
+        let scroll = CGEvent(
+            scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -1, wheel2: 0, wheel3: 0
+        )
+        // AppKit reads an event's window number from this field, which has no
+        // public name. Without it the event belongs to no window.
+        if let field = CGEventField(rawValue: 51) {
+            scroll?.setIntegerValueField(field, value: Int64(hostingWindow.windowNumber))
+        }
+        guard let event = scroll.flatMap(NSEvent.init(cgEvent:)), event.window === hostingWindow else {
+            Issue.record("Couldn't aim a scroll event at the test window")
+            return
+        }
+        NSApplication.shared.sendEvent(event)
+        // Apply the update now, before the tooltips can return.
+        hostingWindow.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    var tooltips: [String] {
+        func collect(_ view: NSView) -> [String] {
+            (view.toolTip.map { [$0] } ?? []) + view.subviews.flatMap(collect)
+        }
+        return hostingWindow.contentView.map(collect) ?? []
     }
 
     private var panelFrame: NSRect? {
