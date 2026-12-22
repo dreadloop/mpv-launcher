@@ -140,6 +140,9 @@ swiftc -O -whole-module-optimization -parse-as-library \
   -module-cache-path "${MODULE_CACHE_DIR}" \
   MPVProcessManager.swift \
   MPVLaunchSession.swift \
+  MPVControlChannel.swift \
+  MPVChildIdentity.swift \
+  MPVIPCMessages.swift \
   MPVLaunchPersistence.swift \
   MPVChildProcess.swift \
   MPVRecentDocuments.swift \

@@ -34,7 +34,10 @@ Xcode setup before testing.
 ├── LauncherViewModel.swift    launch state and input coordination
 ├── RecentLaunchViews.swift    Recently Opened list and rows
 ├── MPVProcessManager.swift    validation, mpv discovery, launch setup
-├── MPVLaunchSession.swift     child process, IPC, launch outcome, cleanup
+├── MPVLaunchSession.swift     child process, IPC read loop, launch outcome, cleanup
+├── MPVControlChannel.swift    control connection and wake pipe
+├── MPVChildIdentity.swift     identity-safe child signaling
+├── MPVIPCMessages.swift       IPC requests and event parsing
 ├── MPVLaunchPersistence.swift Recently Opened storage
 ├── MPVChildProcess.swift      posix_spawn child start and reaping
 ├── MPVRecentDocuments.swift   Dock recent documents and private URL links

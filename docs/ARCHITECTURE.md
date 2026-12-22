@@ -17,7 +17,10 @@ observable behavior. This document explains how the implementation produces it.
 | `LauncherViewModel.swift` | Launch-state transitions, input gathering, drop loading, partial-validation decisions, config-folder actions |
 | `RecentLaunchViews.swift` | **Recently Opened** list, rows, selection, and key handling |
 | `MPVProcessManager.swift` | Target normalization/resolution/validation, `.webloc` reading, mpv discovery, launch setup |
-| `MPVLaunchSession.swift` | Child-process launch, IPC observation, launch outcomes, cancellation, cleanup |
+| `MPVLaunchSession.swift` | Child-process launch, IPC read loop, launch outcomes, timeouts, cancellation, cleanup |
+| `MPVControlChannel.swift` | Control-connection socket pair, wake pipe, and socket reads and writes |
+| `MPVChildIdentity.swift` | Identity-safe child signaling from process birth time and audit token |
+| `MPVIPCMessages.swift` | mpv IPC requests, event parsing, detach confirmation, message size bound |
 | `MPVLaunchPersistence.swift` | **Recently Opened** storage |
 | `MPVChildProcess.swift` | `posix_spawn` child start with exact descriptor inheritance, exit watching, and main-actor reaping |
 | `MPVPlayerBundle.swift` | Executable validation and atomic preparation, verification, and bounded recovery of player identity bundles |
@@ -512,8 +515,8 @@ required target batch. Records written before the identity fields existed decode
 with them absent, and encoding omits absent fields. The identity fields use
 `identityText`, which shares `safeText`'s whitespace collapsing and URL/path
 checks (`isURLOrPath`) but permits `?`, `#`, and `@` and bounds the result at
-200 characters. The session parses only `full`, `short`, and `pending` from the
-record into `MediaIdentity`; the pending flag stays in the session and is never
+200 characters. `MPVIPCMessages` parses only `full`, `short`, and `pending` from
+the record into `MediaIdentity`; the pending flag stays in the session and is never
 stored. `MPVLaunchPersistence.store` keeps sources that resolve to a label. The pure
 resolver in `MPVRecentTitle` implements the
 [title rules](PRODUCT_BEHAVIOR.md#recent-launches-and-privacy). It ranks the

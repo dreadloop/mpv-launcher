@@ -110,7 +110,7 @@ struct MPVIPCEventParsingTests {
         let long = String(repeating: "Name ", count: 60_000)
         let event: [String: Any] = ["event": "property-change", "id": 16, "name": "user-data/media-identity",
                                     "data": ["full": long, "short": long, "pending": false]]
-        let parsed = MPVLaunchSession.parseIPCEvent(try JSONSerialization.data(withJSONObject: event))
+        let parsed = MPVIPCMessages.parse(try JSONSerialization.data(withJSONObject: event))
         guard case .mediaIdentity(let identity?) = parsed else {
             Issue.record("Expected an identity record")
             return
@@ -120,7 +120,7 @@ struct MPVIPCEventParsingTests {
         #expect(sources.shortTitle?.count == 200)
     }
 
-    private func parse(_ json: String) -> MPVLaunchSession.IPCEvent? {
-        MPVLaunchSession.parseIPCEvent(Data(json.utf8))
+    private func parse(_ json: String) -> MPVIPCMessages.Event? {
+        MPVIPCMessages.parse(Data(json.utf8))
     }
 }

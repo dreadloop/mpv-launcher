@@ -1063,14 +1063,14 @@ struct MPVLaunchSessionIntegrationTests {
             FileManager.default.fileExists(atPath: fixture.argumentRecordURL.path + ".before-exec")
         })
         if action == "grace" || action == "pending-shutdown" { session.cancel() }
-        let initialVersion = MPVLaunchSession.auditToken(for: session.processIdentifier)?.val.7
+        let initialVersion = MPVChildIdentity.auditToken(for: session.processIdentifier)?.val.7
         try Data().write(to: URL(fileURLWithPath: fixture.argumentRecordURL.path + ".exec"))
         // Canceled sessions no longer connect IPC, so use the changed image token.
         let didExec = await TestSupport.waitUntil {
             FileManager.default.fileExists(atPath: fixture.argumentRecordURL.path + ".after-exec")
         }
         try #require(didExec)
-        let newToken = try #require(MPVLaunchSession.auditToken(for: session.processIdentifier))
+        let newToken = try #require(MPVChildIdentity.auditToken(for: session.processIdentifier))
         #expect(newToken.val.7 != initialVersion)
         #expect(session.isProcessRunning)
         switch action {

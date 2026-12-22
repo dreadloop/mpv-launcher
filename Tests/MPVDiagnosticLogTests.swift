@@ -13,7 +13,7 @@ struct MPVDiagnosticLogTests {
         )
 
         #expect(
-            MPVLaunchSession.parseIPCEvent(data)
+            MPVIPCMessages.parse(data)
                 == .logMessage(
                     prefix: "ytdl_hook",
                     level: "error",

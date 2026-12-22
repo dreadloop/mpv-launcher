@@ -126,8 +126,14 @@ product behavior.
   handling.
 - `MPVProcessManager.swift`: normalization, `.webloc`, validation, mpv discovery,
   and launch setup.
-- `MPVLaunchSession.swift`: child process, IPC observation, launch outcome,
-  cancellation, and cleanup.
+- `MPVLaunchSession.swift`: child process, IPC read loop, launch outcome,
+  timeouts, cancellation, and cleanup.
+- `MPVControlChannel.swift`: control connection descriptors, wake pipe, and
+  socket reads and writes. Never shut the socket down.
+- `MPVChildIdentity.swift`: identity-safe child signaling from process birth
+  time and audit token.
+- `MPVIPCMessages.swift`: mpv IPC requests, event parsing, detach confirmation,
+  and the message size bound.
 - `MPVLaunchPersistence.swift`: **Recently Opened** storage.
 - `MPVChildProcess.swift`: `posix_spawn` start, inherited descriptors, exit
   watching, and reaping.

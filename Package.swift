@@ -31,6 +31,9 @@ let package = Package(
             sources: [
                 "MPVProcessManager.swift",
                 "MPVLaunchSession.swift",
+                "MPVControlChannel.swift",
+                "MPVChildIdentity.swift",
+                "MPVIPCMessages.swift",
                 "MPVLaunchPersistence.swift",
                 "MPVChildProcess.swift",
                 "MPVRecentDocuments.swift",

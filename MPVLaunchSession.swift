@@ -1,6 +1,5 @@
 import Foundation
 import AppKit
-import Darwin
 
 struct MPVDiagnosticLogBuffer: Sendable {
     private let maximumLineCount: Int
@@ -127,79 +126,6 @@ struct MPVLaunchOutcomeTracker: Sendable {
     }
 }
 
-// A process birth time survives exec, whereas an audit token identifies one
-// executable image. Obtain the image token BEFORE rechecking the birth time;
-// the kernel then atomically rejects exit/reuse or another intervening exec.
-struct MPVChildIdentity: Sendable {
-    enum SignalResult: Equatable {
-        case sent
-        case exitedOrReplaced
-        case unavailable
-        case failed(Int32)
-    }
-
-    let pid: pid_t
-    let birthTime: UInt64
-
-    static func capture(pid: pid_t) -> Self? {
-        guard pid > 0, case .success(let birthTime) = processBirthTime(pid) else { return nil }
-        return Self(pid: pid, birthTime: birthTime)
-    }
-
-    private typealias SignalFunction = @convention(c) (
-        UnsafeMutablePointer<audit_token_t>?, Int32
-    ) -> Int32
-
-    // The SDK declaration has no availability annotation, but macOS 14.0's
-    // libproc does not export this symbol. Do not create a hard dyld dependency.
-    private static let signalFunction: SignalFunction? = {
-        guard let symbol = dlsym(
-            UnsafeMutableRawPointer(bitPattern: -2), // RTLD_DEFAULT
-            "proc_signal_with_audittoken"
-        ) else { return nil }
-        return unsafeBitCast(symbol, to: SignalFunction.self)
-    }()
-
-    func send(_ signal: Int32) -> SignalResult {
-        guard let function = Self.signalFunction else { return .unavailable }
-        for _ in 0..<3 {
-            guard var token = MPVLaunchSession.auditToken(for: pid) else {
-                return verifiedLifetimeFailure() ?? .failed(EACCES)
-            }
-            if let failure = verifiedLifetimeFailure() { return failure }
-            let error = function(&token, signal)
-            if error == 0 { return .sent }
-            // exec may race token acquisition. Retry with a new image token,
-            // always checking the original process birth identity again.
-            if error != ESRCH { return .failed(error) }
-        }
-        return .failed(ESRCH)
-    }
-
-    private func verifiedLifetimeFailure() -> SignalResult? {
-        switch Self.processBirthTime(pid) {
-        case .success(let current):
-            return current == birthTime ? nil : .exitedOrReplaced
-        case .failure(let error):
-            return error.code == .ESRCH ? .exitedOrReplaced : .failed(error.code.rawValue)
-        }
-    }
-
-    private static func processBirthTime(_ pid: pid_t) -> Result<UInt64, POSIXError> {
-        var usage = rusage_info_v0()
-        let result = withUnsafeMutablePointer(to: &usage) { pointer in
-            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
-                proc_pid_rusage(pid, RUSAGE_INFO_V0, $0)
-            }
-        }
-        guard result == 0 else {
-            return .failure(POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO))
-        }
-        guard usage.ri_proc_start_abstime != 0 else { return .failure(POSIXError(.EIO)) }
-        return .success(usage.ri_proc_start_abstime)
-    }
-}
-
 @MainActor
 protocol MPVLaunchSessionControlling: AnyObject {
     func cancel()
@@ -229,41 +155,11 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         }
     }
 
-    private enum IPCRequestID {
-        static let videoTrackProbe = 1
-        static let idleStateProbe = 2
-        static let audioTrackProbe = 3
-        static let detachConfirmation = 900
-    }
-
     /// How long a handoff waits for mpv to confirm the detach requests. mpv
     /// normally answers within milliseconds, even after a megabyte of backlog.
     /// The bound keeps a stuck mpv from holding the launcher open; past it, the
     /// quit hang the drain prevents could return.
     static let detachDrainNanoseconds: UInt64 = 500_000_000
-
-    private enum IPCObserverID {
-        static let idleState = 1
-        static let mediaTitle = 2
-        static let filename = 3
-        static let firstMetadataTag = 4
-        static let mediaIdentity = firstMetadataTag + MPVRecentTitle.metadataKeys.count
-    }
-
-    private enum IPCProtocol {
-        // MPV's normal JSON messages are only a few kilobytes. One mebibyte
-        // leaves ample room for future fields while preventing an unterminated
-        // or corrupt message from growing memory without bound.
-        static let maximumMessageSize = 1_048_576
-    }
-
-    /// The display fields of an mpv script's `user-data/media-identity` record.
-    /// Other keys are ignored. Strings are unsanitized until stored in Sources.
-    struct MediaIdentity: Equatable, Sendable {
-        var fullTitle: String?
-        var shortTitle: String?
-        var isPending = false
-    }
 
     /// How long a successful handoff waits for a pending identity record to
     /// settle. A lookup slower than this keeps the best names available.
@@ -272,19 +168,6 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     /// mpv reports tags and script updates just after file-loaded. A window that
     /// already exists must not end observation before they arrive.
     static let loadedMetadataSettleNanoseconds: UInt64 = 150_000_000
-
-    enum IPCEvent: Equatable, Sendable {
-        case fileLoaded
-        case fileStarted
-        case mediaTitle(String?)
-        case filename(String?)
-        case metadataTag(key: String, value: String?)
-        case mediaIdentity(MediaIdentity?)
-        case idleWithoutLoadedFile
-        case loadFailed(String?)
-        case logMessage(prefix: String?, level: String?, text: String)
-        case monitoringFailed(String)
-    }
 
     enum Progress: Equatable, Sendable {
         case connected
@@ -323,7 +206,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
     private var currentMetadataTags: [String: String] = [:]
     private var acceptedTitleSources = MPVRecentTitle.Sources()
     private var acceptedFileIsCurrent = false
-    private var currentIdentity: MediaIdentity?
+    private var currentIdentity: MPVIPCMessages.MediaIdentity?
     private var canonicalTitleWaitTask: Task<Void, Never>?
     private var diagnosticLog = MPVDiagnosticLogBuffer()
     private var ipcTask: Task<Void, Never>?
@@ -563,20 +446,6 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         ))
     }
 
-    nonisolated static func auditToken(for pid: pid_t) -> audit_token_t? {
-        var port: mach_port_name_t = 0
-        guard task_name_for_pid(mach_task_self_, pid, &port) == KERN_SUCCESS else { return nil }
-        defer { mach_port_deallocate(mach_task_self_, port) }
-        var token = audit_token_t()
-        var count = mach_msg_type_number_t(MemoryLayout<audit_token_t>.size / MemoryLayout<integer_t>.size)
-        let result = withUnsafeMutablePointer(to: &token) { pointer in
-            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(port, task_flavor_t(TASK_AUDIT_TOKEN), $0, &count)
-            }
-        }
-        return result == KERN_SUCCESS ? token : nil
-    }
-
     var processIdentifier: Int32 {
         process.processIdentifier
     }
@@ -617,7 +486,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         ipcTask = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self else { return }
             // A failed send can mean mpv already exited; its events still need reading.
-            _ = await control.performBlocking { Self.sendMonitoringRequests(over: control) }
+            _ = await control.performBlocking { control.send(MPVIPCMessages.monitoringRequests) }
             if let unread = await Self.readIPCEvents(from: control, session: self),
                await self.phase == .succeeded {
                 await control.performBlocking { Self.drainUntilDetached(control, startingWith: unread) }
@@ -647,75 +516,13 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         }
     }
 
-    private nonisolated static func sendMonitoringRequests(
-        over control: MPVControlChannel
-    ) -> Bool {
-        // The target is passed directly to MPV. These probes recover the current
-        // state if a very fast load or failure completed before IPC connected.
-        let requests: [[String: Any]] = [
-            [
-                "command": ["request_log_messages", "warn"]
-            ],
-            [
-                "command": [
-                    "observe_property", IPCObserverID.mediaTitle, "media-title"
-                ]
-            ],
-            [
-                "command": ["observe_property", IPCObserverID.filename, "filename"]
-            ],
-            // Do not probe file-format: mpv reports it once a demuxer opens,
-            // even for a file that then fails with no playable track.
-            [
-                "command": ["get_property", "current-tracks/video/id"],
-                "request_id": IPCRequestID.videoTrackProbe
-            ],
-            [
-                "command": ["get_property", "current-tracks/audio/id"],
-                "request_id": IPCRequestID.audioTrackProbe
-            ],
-            [
-                "command": ["get_property", "idle-active"],
-                "request_id": IPCRequestID.idleStateProbe
-            ],
-            [
-                "command": [
-                    "observe_property",
-                    IPCObserverID.idleState,
-                    "idle-active"
-                ]
-            ]
-        ] + MPVRecentTitle.metadataKeys.enumerated().map { index, key in
-            ["command": ["observe_property", IPCObserverID.firstMetadataTag + index,
-                         "metadata/by-key/\(key)"]]
-        } + [
-            // Published only by an optional mpv script. Without it, mpv reports
-            // the property without data, which the parser treats as no record.
-            ["command": ["observe_property", IPCObserverID.mediaIdentity, "user-data/media-identity"]]
-        ]
-
-        return control.send(requests.compactMap(encodedIPCMessage).reduce(Data(), +))
-    }
-
-    /// Sent at handoff so mpv stops writing to a connection nobody reads.
-    private nonisolated static var detachRequests: Data {
-        let observers = Array(IPCObserverID.idleState...IPCObserverID.mediaIdentity)
-        let commands: [[Any]] = [["disable_event", "all"], ["request_log_messages", "no"]]
-            + observers.map { ["unobserve_property", $0] }
-        let confirmation: [String: Any] = [
-            "command": ["get_property", "pid"], "request_id": IPCRequestID.detachConfirmation
-        ]
-        return (commands.map { ["command": $0] } + [confirmation])
-            .compactMap(encodedIPCMessage).reduce(Data(), +)
-    }
-
     /// mpv's control thread blocks writing once nobody reads, and mpv waits for
     /// that thread before quitting. After handoff, discard everything until mpv
     /// answers the detach requests' last command; nothing follows that reply.
     private nonisolated static func drainUntilDetached(
         _ control: MPVControlChannel, startingWith unread: [UInt8]
     ) {
-        let marker = detachMarker
+        let marker = MPVIPCMessages.detachMarker
         var window = unread
         if window.firstRange(of: marker) != nil { return }
         while let chunk = control.receive(maximumCount: 65_536), !chunk.isEmpty {
@@ -723,22 +530,6 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
             if window.firstRange(of: marker) != nil { return }
             window = Array(window.suffix(marker.count - 1))
         }
-    }
-
-    private nonisolated static let detachMarker =
-        Array(#""request_id":\#(IPCRequestID.detachConfirmation)"#.utf8)
-
-    /// Matches only a top-level reply, not a script value that nests the same key.
-    private nonisolated static func isDetachConfirmation(_ line: Data) -> Bool {
-        guard line.firstRange(of: detachMarker) != nil,
-              let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return false }
-        return object["request_id"] as? Int == IPCRequestID.detachConfirmation
-    }
-
-    private nonisolated static func encodedIPCMessage(_ message: [String: Any]) -> Data? {
-        guard var data = try? JSONSerialization.data(withJSONObject: message) else { return nil }
-        data.append(0x0A)
-        return data
     }
 
     private func scheduleIPCStartupTimeout() {
@@ -783,25 +574,25 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
 
             while let newline = pending[searchStart...].firstIndex(of: 0x0A) {
                 let line = pending.prefix(upTo: newline)
-                guard line.count <= IPCProtocol.maximumMessageSize else {
+                guard line.count <= MPVIPCMessages.maximumMessageSize else {
                     await session.handleIPCEvent(.monitoringFailed(
                         "mpv’s control socket sent an oversized message."
                     ))
                     return unread(pending)
                 }
-                if isDetachConfirmation(Data(line)) { return nil }
+                if MPVIPCMessages.isDetachConfirmation(Data(line)) { return nil }
                 pending.removeSubrange(...newline)
                 searchStart = pending.startIndex
                 if !didReceiveMessage {
                     didReceiveMessage = true
                     await session.recordIPCConnected()
                 }
-                if let event = parseIPCEvent(Data(line)) {
+                if let event = MPVIPCMessages.parse(Data(line)) {
                     await session.handleIPCEvent(event)
                 }
             }
 
-            guard pending.count <= IPCProtocol.maximumMessageSize else {
+            guard pending.count <= MPVIPCMessages.maximumMessageSize else {
                 await session.handleIPCEvent(.monitoringFailed(
                     "mpv’s control socket sent an oversized unterminated message."
                 ))
@@ -811,92 +602,11 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         return unread(pending)
 
         func unread(_ pending: Data) -> [UInt8] {
-            Array(pending.suffix(detachMarker.count - 1))
+            Array(pending.suffix(MPVIPCMessages.detachMarker.count - 1))
         }
     }
 
-    nonisolated static func parseIPCEvent(_ data: Data) -> IPCEvent? {
-        guard
-            let object = try? JSONSerialization.jsonObject(with: data),
-            let event = object as? [String: Any]
-        else {
-            return nil
-        }
-
-        if let requestID = event["request_id"] as? Int,
-           requestID == IPCRequestID.videoTrackProbe || requestID == IPCRequestID.audioTrackProbe {
-            return event["error"] as? String == "success" && event["data"] is NSNumber
-                ? .fileLoaded : nil
-        }
-
-        // mpv leaves idle before loading a submitted playlist. Before any
-        // acceptance, returning to idle means no remaining entry is loading.
-        if event["request_id"] as? Int == IPCRequestID.idleStateProbe {
-            if event["error"] as? String == "success",
-               event["data"] as? Bool == true {
-                return .idleWithoutLoadedFile
-            }
-            return nil
-        }
-
-        if event["event"] as? String == "property-change",
-           event["id"] as? Int == IPCObserverID.idleState,
-           event["name"] as? String == "idle-active",
-           event["data"] as? Bool == true {
-            return .idleWithoutLoadedFile
-        }
-
-        if event["event"] as? String == "property-change",
-           event["id"] as? Int == IPCObserverID.mediaTitle,
-           event["name"] as? String == "media-title" {
-            return .mediaTitle(event["data"] as? String)
-        }
-        if event["event"] as? String == "property-change",
-           event["id"] as? Int == IPCObserverID.filename,
-           event["name"] as? String == "filename" {
-            return .filename(event["data"] as? String)
-        }
-        if event["event"] as? String == "property-change",
-           let id = event["id"] as? Int,
-           id >= IPCObserverID.firstMetadataTag,
-           id < IPCObserverID.firstMetadataTag + MPVRecentTitle.metadataKeys.count {
-            let key = MPVRecentTitle.metadataKeys[id - IPCObserverID.firstMetadataTag]
-            guard event["name"] as? String == "metadata/by-key/\(key)" else { return nil }
-            return .metadataTag(key: key, value: event["data"] as? String)
-        }
-        if event["event"] as? String == "property-change",
-           event["id"] as? Int == IPCObserverID.mediaIdentity,
-           event["name"] as? String == "user-data/media-identity" {
-            // Null, absent, and non-object data all mean there is no record.
-            guard let record = event["data"] as? [String: Any] else { return .mediaIdentity(nil) }
-            return .mediaIdentity(MediaIdentity(
-                fullTitle: record["full"] as? String,
-                shortTitle: record["short"] as? String,
-                isPending: record["pending"] as? Bool ?? false
-            ))
-        }
-        if event["event"] as? String == "start-file" {
-            return .fileStarted
-        }
-
-        if event["event"] as? String == "file-loaded" {
-            return .fileLoaded
-        } else if event["event"] as? String == "end-file",
-                  event["reason"] as? String == "error" {
-            return .loadFailed(event["file_error"] as? String)
-        } else if event["event"] as? String == "log-message",
-                  let text = event["text"] as? String,
-                  !text.isEmpty {
-            return .logMessage(
-                prefix: event["prefix"] as? String,
-                level: event["level"] as? String,
-                text: text
-            )
-        }
-        return nil
-    }
-
-    private func handleIPCEvent(_ event: IPCEvent) {
+    private func handleIPCEvent(_ event: MPVIPCMessages.Event) {
         guard phase == .observing else { return }
         switch event {
         case .fileLoaded:
@@ -1064,7 +774,7 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         phase = .succeeded
         // Keep the reader until mpv confirms it will send nothing more; see
         // drainUntilDetached. The bound covers an mpv that never answers.
-        control.sendWithoutWaiting(Self.detachRequests)
+        control.sendWithoutWaiting(MPVIPCMessages.detachRequests)
         let reader = ipcTask
         ipcTask = nil
         stopObserving(keepingReader: true)
@@ -1232,136 +942,4 @@ final class MPVLaunchSession: MPVLaunchSessionControlling {
         }
     }
 
-}
-
-/// The launcher's end of mpv's control connection, plus a pipe that wakes a
-/// reader blocked waiting for it. mpv quits when the connection closes, so it
-/// also holds a copy of this end; the launcher can exit without stopping it.
-/// Never shut the socket down: that would close mpv's copy too.
-final class MPVControlChannel: @unchecked Sendable {
-    static let childDescriptorNumber: Int32 = 3
-
-    let descriptor: Int32
-    let childDescriptor: Int32
-    private let wakeReader: Int32
-    private let wakeWriter: Int32
-    private let lock = NSLock()
-    private var childCopyIsOpen = true
-    private let blockingQueue = DispatchQueue(label: "MPVLauncher.control-connection")
-
-    /// Runs a call that can wait on the connection on this channel's own
-    /// thread. Swift's cooperative pool has about one thread per CPU core, so
-    /// a waiting reader there can stall every other task on a small machine.
-    func performBlocking<T: Sendable>(_ body: @escaping @Sendable () -> T) async -> T {
-        await withCheckedContinuation { continuation in
-            blockingQueue.async { continuation.resume(returning: body()) }
-        }
-    }
-
-    init() throws {
-        var pair: [Int32] = [-1, -1]
-        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { throw Self.setupError(errno) }
-        var wake: [Int32] = [-1, -1]
-        guard pipe(&wake) == 0 else {
-            let code = errno
-            pair.forEach { Darwin.close($0) }
-            throw Self.setupError(code)
-        }
-        var noSignal: Int32 = 1
-        let configured = (pair + wake).allSatisfy { fcntl($0, F_SETFD, FD_CLOEXEC) == 0 }
-            && fcntl(wake[1], F_SETFL, O_NONBLOCK) == 0
-            && setsockopt(pair[0], SOL_SOCKET, SO_NOSIGPIPE, &noSignal,
-                          socklen_t(MemoryLayout.size(ofValue: noSignal))) == 0
-        guard configured else {
-            let code = errno
-            (pair + wake).forEach { Darwin.close($0) }
-            throw Self.setupError(code)
-        }
-        descriptor = pair[0]
-        childDescriptor = pair[1]
-        wakeReader = wake[0]
-        wakeWriter = wake[1]
-    }
-
-    deinit {
-        closeChildCopy()
-        [descriptor, wakeReader, wakeWriter].forEach { Darwin.close($0) }
-    }
-
-    /// The parent's copy of mpv's end must close after spawning, or mpv's exit
-    /// would never reach the reader as end-of-file.
-    func closeChildCopy() {
-        lock.lock()
-        defer { lock.unlock() }
-        guard childCopyIsOpen else { return }
-        childCopyIsOpen = false
-        Darwin.close(childDescriptor)
-    }
-
-    /// Ends any current or later wait. The wake stays pending once sent.
-    func wake() {
-        var byte: UInt8 = 1
-        _ = Darwin.write(wakeWriter, &byte, 1)
-    }
-
-    /// Waits for data. Returns nil once woken or on error, and no bytes at
-    /// end-of-file. Call it only through performBlocking.
-    func receive(maximumCount: Int) -> [UInt8]? {
-        var buffer = [UInt8](repeating: 0, count: maximumCount)
-        while waitUntilReady(events: Int16(POLLIN)) {
-            let count = buffer.withUnsafeMutableBytes {
-                Darwin.recv(descriptor, $0.baseAddress, $0.count, MSG_DONTWAIT)
-            }
-            if count >= 0 { return Array(buffer.prefix(count)) }
-            guard errno == EINTR || errno == EAGAIN else { return nil }
-        }
-        return nil
-    }
-
-    /// Writes all of `data`, unless the connection fails or a wake arrives.
-    /// Call it only through performBlocking.
-    func send(_ data: Data) -> Bool {
-        data.withUnsafeBytes { bytes in
-            guard let base = bytes.baseAddress else { return true }
-            var sent = 0
-            while sent < bytes.count {
-                guard waitUntilReady(events: Int16(POLLOUT)) else { return false }
-                let result = Darwin.send(descriptor, base + sent, bytes.count - sent, MSG_DONTWAIT)
-                if result > 0 { sent += result; continue }
-                if result < 0, errno == EINTR || errno == EAGAIN { continue }
-                return false
-            }
-            return true
-        }
-    }
-
-    /// Writes what fits now. Used on the main actor, which must never block.
-    func sendWithoutWaiting(_ data: Data) {
-        data.withUnsafeBytes { bytes in
-            guard let base = bytes.baseAddress else { return }
-            _ = Darwin.send(descriptor, base, bytes.count, MSG_DONTWAIT)
-        }
-    }
-
-    private func waitUntilReady(events: Int16) -> Bool {
-        var descriptors = [
-            pollfd(fd: descriptor, events: events, revents: 0),
-            pollfd(fd: wakeReader, events: Int16(POLLIN), revents: 0)
-        ]
-        while true {
-            let result = poll(&descriptors, 2, -1)
-            if result < 0, errno == EINTR { continue }
-            guard result > 0, descriptors[1].revents == 0 else { return false }
-            // A hang-up still lets recv report end-of-file.
-            return descriptors[0].revents & Int16(POLLNVAL) == 0
-        }
-    }
-
-    private static func setupError(_ code: Int32) -> NSError {
-        NSError(
-            domain: NSPOSIXErrorDomain,
-            code: Int(code),
-            userInfo: [NSLocalizedDescriptionKey: "mpv Launcher couldn’t prepare its connection to mpv."]
-        )
-    }
 }
