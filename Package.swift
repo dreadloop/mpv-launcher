@@ -13,6 +13,8 @@ let package = Package(
                 "AppIcon.icon",
                 "Assets.car",
                 "AGENTS.md",
+                "CHANGELOG.md",
+                "CLAUDE.md",
                 "Info.plist",
                 "LICENSE",
                 "mpv Launcher.app",
