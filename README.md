@@ -272,10 +272,10 @@ build script can register it with LaunchServices. The document registration is
 broad, and `.webloc` shortcuts appear under **Open With → mpv Launcher** after
 that registration; mpv still determines whether a resolved target is playable.
 
-## AI-assisted development
+## AI use
 
-AI coding tools helped write and review this project's code, tests, and
-documentation. dreadloop directs the work and is responsible for the result.
+This project was written entirely by AI. I made most of the product and design
+calls, but I haven't read or written a single line in this repo... except this one.
 
 ## License
 
