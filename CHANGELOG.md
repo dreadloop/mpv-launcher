@@ -5,6 +5,8 @@ Notable user-visible changes to mpv Launcher. Entries for a release move here fr
 
 ## Unreleased
 
+- mpv Launcher can be installed with Homebrew: `brew install --cask dreadloop/tap/mpv-launcher`.
+
 ## 1.1.3
 
 - Scrolling **Recently Opened** closes an open tooltip instead of leaving it showing another row's name.

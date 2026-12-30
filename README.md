@@ -42,6 +42,14 @@ Xcode installation. Neither is needed to use a packaged app.
 
 ## Install a packaged app
 
+To install with [Homebrew](https://brew.sh), which also installs mpv if it is missing:
+
+```sh
+brew install --cask dreadloop/tap/mpv-launcher
+```
+
+To install without Homebrew:
+
 1. Install mpv separately. The app ZIP does not include it.
 2. Download the app ZIP and its accompanying `SHA256SUMS` into the same folder.
    In Terminal, change to that folder and verify the download:
