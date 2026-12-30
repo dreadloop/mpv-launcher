@@ -527,6 +527,16 @@ Before sharing a package:
 6. After any upload, download the assets into a fresh directory and run
    `shasum -a 256 -c SHA256SUMS` there before testing the extracted app.
 
+Right after publishing the release on GitHub, start the Homebrew tap's update:
+
+```sh
+gh workflow run update-casks.yml --repo dreadloop/homebrew-tap
+```
+
+It updates the cask, audits it, test-installs the app, and pushes the change to the
+tap. Confirm that the run succeeds. The tap also checks for new releases once a day, so
+a missed step delays the Homebrew update instead of losing it.
+
 The deployment target is macOS 14, but targeting that version does not prove
 runtime compatibility. Record the macOS versions actually tested in release
 notes. Developer ID signing and notarization require separate work if adopted;
