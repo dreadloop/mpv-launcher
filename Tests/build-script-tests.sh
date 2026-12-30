@@ -226,4 +226,34 @@ else
     cmp "$WORK_DIR/previous-executable" "$LEGACY_APP/Contents/MacOS/mpv Launcher"
 fi
 check_unchanged
-echo 'Build parsing, source lists, rebuild, and failure-preservation checks passed.'
+
+# A build registers with macOS only when no other copy is installed. Point the
+# copied script at a disposable install location and a recording stand-in.
+INSTALLED="$WORK_DIR/Applications/mpv Launcher.app"
+REGISTRATIONS="$WORK_DIR/registrations"
+cat > "$WORK_DIR/bin/lsregister" <<REGISTER
+#!/bin/bash
+printf '%s\n' "\$*" >> "$REGISTRATIONS"
+REGISTER
+chmod +x "$WORK_DIR/bin/lsregister"
+/usr/bin/sed -i '' \
+    -e "s|^INSTALLED_APP=.*|INSTALLED_APP=\"$INSTALLED\"|" \
+    -e "s|^LSREGISTER=.*|LSREGISTER=\"$WORK_DIR/bin/lsregister\"|" "$TEST_ROOT/build.sh"
+grep -Fxq "INSTALLED_APP=\"$INSTALLED\"" "$TEST_ROOT/build.sh"
+grep -Fxq "LSREGISTER=\"$WORK_DIR/bin/lsregister\"" "$TEST_ROOT/build.sh"
+
+run_build --output-dir "$OUTPUT_DIR"
+[ "$(cat "$REGISTRATIONS")" = "-f $(cd "$OUTPUT_DIR" && pwd -P)/mpv Launcher.app" ]
+rm "$REGISTRATIONS"
+
+mkdir -p "$INSTALLED"
+run_build --output-dir "$OUTPUT_DIR"
+[ ! -e "$REGISTRATIONS" ]
+grep -q 'Not registering this build' "$WORK_DIR/run.log"
+rmdir "$INSTALLED"
+
+# Building straight into the install location still registers it.
+run_build --output-dir "$WORK_DIR/Applications"
+[ -s "$REGISTRATIONS" ]
+
+echo 'Build parsing, source lists, rebuild, registration, and failure-preservation checks passed.'

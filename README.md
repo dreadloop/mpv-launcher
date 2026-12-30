@@ -275,8 +275,8 @@ an unusable executable or a failure to create the actual player process.
 
 ### Finder does not show the app
 
-Move the built bundle to `/Applications`, launch it once, or rebuild it so the
-build script can register it with LaunchServices. The document registration is
+Move the built bundle to `/Applications` and launch it once. If no copy is installed
+there, rebuilding also registers the build with LaunchServices. The document registration is
 broad, and `.webloc` shortcuts appear under **Open With → mpv Launcher** after
 that registration; mpv still determines whether a resolved target is playable.
 

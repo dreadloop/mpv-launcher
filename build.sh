@@ -32,6 +32,8 @@ cd "$SOURCE_DIR"
 
 APP_NAME="mpv Launcher"
 BUNDLE_DIR="${OUTPUT_DIR}/${APP_NAME}.app"
+INSTALLED_APP="/Applications/${APP_NAME}.app"
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
 # Rebuild only a recognizable generated bundle. Unknown files and symlinks may
 # belong to the user; never remove them while replacing a build.
@@ -168,10 +170,16 @@ fi
 mv "$STAGED_BUNDLE" "$BUNDLE_DIR"
 PUBLISHED=1
 
-# Touch bundle and notify LaunchServices to force Finder icon cache refresh
+# Touch bundle and notify LaunchServices to force Finder icon cache refresh.
+# Both copies share a bundle ID, so registering this one while another is
+# installed can make macOS open the user's videos with the development build.
 touch "${BUNDLE_DIR}"
 if [ "$REGISTER_APP" -eq 1 ]; then
-    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "${BUNDLE_DIR}" > /dev/null 2>&1 || true
+    if [ -d "$INSTALLED_APP" ] && ! [ "$BUNDLE_DIR" -ef "$INSTALLED_APP" ]; then
+        echo "Not registering this build with macOS, because ${INSTALLED_APP} is installed."
+    else
+        "$LSREGISTER" -f "${BUNDLE_DIR}" > /dev/null 2>&1 || true
+    fi
 fi
 
 echo "Successfully built ${BUNDLE_DIR}"

@@ -78,7 +78,8 @@ This command:
 3. compiles the production Swift sources with whole-module optimization, Swift 6, the
    active macOS SDK, and an `arm64-apple-macosx14.0` target;
 4. replaces the previous recognized bundle only after compilation succeeds; and
-5. asks LaunchServices to refresh the local app registration.
+5. asks LaunchServices to refresh the local app registration, unless another copy is
+   installed in `/Applications`, so your files keep opening with the installed app.
 
 The result is ignored by Git and has only the linker's ad hoc signature. The
 build does not apply a Developer ID signature, notarize, package, or produce a
@@ -348,7 +349,7 @@ Use the rows related to the code you changed:
 | Finder integration | Use **Open With** on a media file | Existing/new launcher window handles the file |
 | Bundle recovery | With isolated storage/history, damage a slot, then separately block the primary root | Verified recovery and secondary bundles retain mpv identity and Finder location; reuse adds no further slots; failed recovery preserves history |
 | Player identity | Open a video through the built launcher, then inspect mpv's Dock name and **Options → Show in Finder** | mpv is named **mpv**; Finder reveals the managed `mpv.app`, whose executable links to the discovered mpv; launcher exits and player remains alive |
-| `.webloc` via Finder | Right-click an internet shortcut and choose **Open With → mpv Launcher** (app must be in `/Applications` or freshly rebuilt) | The app is listed; opening it resolves the URL, sends it to mpv, and stores the resolved value |
+| `.webloc` via Finder | Right-click an internet shortcut and choose **Open With → mpv Launcher** (the app must be in `/Applications`, or freshly rebuilt with no copy installed there) | The app is listed; opening it resolves the URL, sends it to mpv, and stores the resolved value |
 | `.webloc` via Dock | Drag a `.webloc` file onto the launcher's Dock icon | Same resolution and storage as the window drop |
 | `.webloc` default unchanged | Double-click a `.webloc` in Finder | It still opens in the default browser; the launcher never takes over the default handler |
 | App shutdown | Close the launcher while a target is pending | Pending child is terminated |
