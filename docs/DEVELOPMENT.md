@@ -399,11 +399,9 @@ run longer than five minutes there, `scripts/check.sh` prints a stack sample of
 each test process and the remaining child processes, then fails, so a hang
 reports where it is stuck. The tests run before the other stages there, because
 they have deadlines and the runner has few cores. Ordinary
-pushes and pull requests do not run it, because macOS minutes count ten times
-against the private repository's Actions allowance; run the checks locally for
-everyday changes. It uses an
-Apple Silicon `macos-15` runner with full Xcode 16.4 and the checked-in icon
-resources.
+pushes and pull requests do not run it; run the checks locally for everyday
+changes. It uses an Apple Silicon `macos-15` runner with full Xcode 16.4 and the
+checked-in icon resources.
 
 The workflow runs `scripts/check.sh`, then confirms that generated files leave
 the tracked source unchanged. The packaging script owns the release checks.

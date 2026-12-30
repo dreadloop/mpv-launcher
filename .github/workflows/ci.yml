@@ -1,8 +1,7 @@
 name: CI
 
-# Runs for version tags and on demand. macOS minutes count ten times against
-# this private repository's Actions allowance; run the checks locally for
-# everyday changes.
+# Runs for version tags and on demand. Run the checks locally for everyday
+# changes.
 on:
   push:
     tags: ['v*']

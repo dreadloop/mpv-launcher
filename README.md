@@ -292,6 +292,9 @@ and retains its own license.
 - [Development](docs/DEVELOPMENT.md) lists setup, build/test commands, manual
   checks, and release hygiene
 - [Changelog](CHANGELOG.md) lists user-visible changes per release
+- [Contributing](CONTRIBUTING.md) explains how to report bugs, suggest ideas, and
+  propose code
+- [Security policy](SECURITY.md) explains how to report a vulnerability privately
 - [AGENTS.md](AGENTS.md) contains repository-specific operating instructions for
   coding agents
 
