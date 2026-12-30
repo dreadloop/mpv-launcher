@@ -396,15 +396,19 @@ Also review the diff for:
 
 ## GitHub checks
 
-[CI](../.github/workflows/ci.yml) runs when a `v*` version tag is pushed and
-on manual runs from GitHub's Actions tab (`gh workflow run CI`). If the tests
+[CI](../.github/workflows/ci.yml) runs for each pull request, for each `v*`
+version tag, and on manual runs from GitHub's Actions tab (`gh workflow run CI`).
+[Nightly](../.github/workflows/nightly.yml) runs it for `main` once a night if
+the latest commit has not been tested. Pushes to `main` do not start it, so run
+the checks locally too.
+
+If the tests
 run longer than five minutes there, `scripts/check.sh` prints a stack sample of
 each test process and the remaining child processes, then fails, so a hang
 reports where it is stuck. The tests run before the other stages there, because
-they have deadlines and the runner has few cores. Ordinary
-pushes and pull requests do not run it; run the checks locally for everyday
-changes. It uses an Apple Silicon `macos-15` runner with full Xcode 16.4 and the
-checked-in icon resources.
+they have deadlines and the runner has few cores. CI uses an
+Apple Silicon `macos-15` runner with full Xcode 16.4 and the checked-in icon
+resources.
 
 The workflow runs `scripts/check.sh`, then confirms that generated files leave
 the tracked source unchanged. The packaging script owns the release checks.
