@@ -257,7 +257,9 @@ detection.
 
 1. Run `swift test`.
 2. Run `./build.sh`.
-3. Launch the built app and open a known-good local video.
+3. Launch a scratch copy of the built app with its own bundle identifier and a
+   private `MPV_HOME`, as in the [capture notes](images/CAPTURE.md#app), and open
+   a known-good disposable video.
 4. Confirm the loading screen stays visible until mpv accepts the file, then the
    launcher exits without closing mpv.
 5. Open the app again and confirm that clicking a launcher row and **Reopen Most

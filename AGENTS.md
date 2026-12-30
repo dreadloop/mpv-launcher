@@ -149,6 +149,9 @@ product behavior.
   actions.
 - `MPVRecentTitle.swift`: bounded title evidence and local movie and episode
   labels. Keep matching safe against crafted titles.
+- `MPVReleaseName.swift`: release-filename grammar, ported from the TitleOracle
+  mpv script. A grammar fix goes into both projects, with its case in both test
+  tables.
 - `MPVStartupOutputCapture.swift`: bounded in-memory stdout/stderr capture and
   descriptor ownership; writes must remain nonblocking and SIGPIPE-safe after
   the launcher exits.
@@ -214,8 +217,11 @@ also run the
 [real mpv smoke tests](docs/DEVELOPMENT.md#optional-real-mpv-smoke-tests).
 
 At minimum, manually exercise one successful video launch, one failure, cancel
-during loading, and **Recently Opened**. Use the targeted matrix in
-`docs/DEVELOPMENT.md` for the area changed.
+during loading, and **Recently Opened**. Use disposable media, a private
+`MPV_HOME`, and a scratch copy of the app with its own bundle identifier, so
+these checks never touch the user's launch history or mpv configuration. The
+[capture notes](docs/images/CAPTURE.md#app) show how to set one up. Use the
+targeted matrix in `docs/DEVELOPMENT.md` for the area changed.
 
 ## Documentation contract
 
