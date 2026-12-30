@@ -202,8 +202,12 @@ struct LauncherRecentListTests {
         defer { list.close() }
         #expect(await TestSupport.waitUntil { list.tooltips.contains { $0.contains("item-0.mkv") } })
 
-        list.sendScroll()
-        #expect(list.tooltips.isEmpty)
+        // Older macOS versions apply the change on a later update. Keep scrolling,
+        // so the tooltips can't return before the check sees them closed.
+        #expect(await TestSupport.waitUntil {
+            list.sendScroll()
+            return list.tooltips.isEmpty
+        })
         #expect(await TestSupport.waitUntil { !list.tooltips.isEmpty })
     }
 
@@ -371,8 +375,6 @@ private final class HostedList {
             return
         }
         NSApplication.shared.sendEvent(event)
-        // Apply the update now, before the tooltips can return.
-        hostingWindow.contentView?.layoutSubtreeIfNeeded()
     }
 
     var tooltips: [String] {
