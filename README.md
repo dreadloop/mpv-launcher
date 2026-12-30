@@ -93,11 +93,11 @@ From the repository root:
 The command reads the version and build number from `Info.plist`, builds a fresh
 app, signs the complete bundle ad hoc, and verifies it after ZIP extraction.
 It produces a versioned ZIP and `SHA256SUMS` under Git-ignored `dist/`. For
-version `1.1.2`, the files are:
+version `1.1.3`, the files are:
 
 ```text
-dist/v1.1.2/mpv-launcher-1.1.2-macos-arm64.zip
-dist/v1.1.2/SHA256SUMS
+dist/v1.1.3/mpv-launcher-1.1.3-macos-arm64.zip
+dist/v1.1.3/SHA256SUMS
 ```
 
 Packaging uses macOS's installed tools and does not register its temporary app

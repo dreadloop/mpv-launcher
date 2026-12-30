@@ -5,6 +5,8 @@ Notable user-visible changes to mpv Launcher. Entries for a release move here fr
 
 ## Unreleased
 
+## 1.1.3
+
 - Scrolling **Recently Opened** closes an open tooltip instead of leaving it showing another row's name.
 
 ## 1.1.2
