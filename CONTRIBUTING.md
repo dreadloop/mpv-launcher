@@ -4,6 +4,15 @@ mpv Launcher is a personal project. I build it for my own use and share it in
 case it's useful to you. I read issues, but I may not reply to or act on all of
 them.
 
+## Before you open anything
+
+Search open and closed issues and pull requests first. If yours is already
+there, add any new details to it instead of opening another.
+
+If I've already turned an idea down, please don't request it again or send a
+pull request for it. If something has changed since then, comment on the
+original issue. I close duplicates.
+
 ## Bugs
 
 If the same file or URL also fails when you open it directly in mpv, the problem
