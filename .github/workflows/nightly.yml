@@ -25,16 +25,24 @@ jobs:
       untested: ${{ steps.check.outputs.untested }}
     steps:
       # A failed run counts as tested, so an unchanged failure is reported once.
+      # A run does not count if its only problem is a job that never got a runner,
+      # which happens when GitHub is short of Macs.
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          tested=$(gh run list --commit "$GITHUB_SHA" --limit 100 \
-            --json workflowName,conclusion \
-            --jq 'any(.[]; (.workflowName == "CI" or .workflowName == "Nightly")
-              and (.conclusion == "success" or .conclusion == "failure"))')
-          if [ "$tested" = true ]; then untested=false; else untested=true; fi
+          untested=true
+          runs=$(gh run list --commit "$GITHUB_SHA" --limit 100 \
+            --json databaseId,workflowName,conclusion \
+            --jq '.[] | select(.workflowName == "CI" or .workflowName == "Nightly")
+              | select(.conclusion == "success" or .conclusion == "failure") | .databaseId')
+          for run in $runs; do
+            tested=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs?per_page=100" --jq '
+              any(.jobs[]; .conclusion == "failure")
+              or all(.jobs[]; .conclusion != "cancelled" or (.runner_name // "") != "")')
+            if [ "$tested" = true ]; then untested=false; fi
+          done
           echo "untested=$untested" >> "$GITHUB_OUTPUT"
 
   test:
