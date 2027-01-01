@@ -1,12 +1,21 @@
-# mpv Launcher
+<p align="center">
+  <img src="icon.png" width="112" alt="">
+</p>
 
-mpv Launcher opens files, folders, playlists, and network URLs in
-[mpv](https://mpv.io/). It validates the input and closes after mpv loads at
-least one item.
+<h1 align="center">mpv Launcher</h1>
 
-The app launches mpv as a separate process and uses your mpv configuration.
+<p align="center">A home screen for mpv. For those allergic to terminals.</p>
 
-<img src="docs/images/launcher.png" width="340" alt="The mpv Launcher window with Open File, Open URL, and Paste URL buttons above a Recently Opened list">
+<p align="center">
+  <img src="docs/images/launcher.png" width="340" alt="The mpv Launcher window with Open File, Open URL, and Paste URL buttons above a Recently Opened list">
+</p>
+
+mpv Launcher is a small Mac window for opening files, folders, playlists, and
+network URLs in [mpv](https://mpv.io/). It also lists what you opened recently,
+so you can open it again with a click.
+
+The app checks what you open, starts mpv as a separate process with your own mpv
+configuration, and closes after mpv loads at least one item.
 
 ## Features
 
